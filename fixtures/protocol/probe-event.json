@@ -1,0 +1,10 @@
+{
+  "protocol_version": 1,
+  "request_id": "foundation-smoke-001",
+  "event": {
+    "type": "foundation_ready",
+    "nonce": "stage-00",
+    "engine_version": "0.1.0"
+  }
+}
+

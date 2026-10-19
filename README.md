@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** specifications and staged build instructions only. No application implementation or release is included in this handoff.
+**Current status:** Stage 00 repository foundation implemented. The portable Rust protocol core and macOS Swift harness compile and pass their smoke checks; Markdown parsing, terminal integration, command execution, persistence, MCP behavior, and the operator application are not implemented.
 
 ## Intended behavior
 
@@ -47,7 +47,28 @@ macOS first: SwiftUI/AppKit host, portable Rust engine, replaceable Ghostty term
 
 ## Build and run
 
-There are no application build commands yet. Stage 00 establishes actual targets and replaces this paragraph with verified prerequisites and commands. Do not treat illustrative directory layouts or planned checks as existing tools.
+The tested development toolchain is Rust 1.90.0, Apple Swift 6.3.3, Xcode 26.6 with the macOS 26.5 SDK, and the bundled `swift format` 6.3.0. Rust is pinned by `rust-toolchain.toml`; the tested Xcode version is recorded in `.xcode-version`. Install prerequisites explicitly through their normal toolchain managers—the repository does not change global tools.
+
+Run the portable checks independently of the macOS harness:
+
+```sh
+make check-portable
+```
+
+Build and exercise the Swift-to-Rust boundary on macOS:
+
+```sh
+make build-macos
+make smoke-macos
+```
+
+Run all Stage 00 checks:
+
+```sh
+make check
+```
+
+`make format` rewrites Rust and Swift sources; `make check-format` only verifies formatting. The macOS harness sends a non-executing foundation probe through the C ABI. It is not the final application and cannot execute runbooks.
 
 ## Execution and data boundaries
 

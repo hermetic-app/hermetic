@@ -28,3 +28,9 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 .DS_Store
 Thumbs.db
 
+# Rust and Swift build output
+/target/
+/.build/
+/.swiftpm/
+/DerivedData/
+
