@@ -17,7 +17,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 00 | Repository foundation: Establish a reproducible development workspace and documentation conventions without pretending the application already exists. | Complete | STAGE-00-001; portable checks and the macOS Swift/Rust smoke path passed. Stage 01 is next. |
 | 01 | Persistent terminal and shell prototype: Resolve terminal embedding and persistent execution with real evidence; establish the contract the production engine can rely on. | Complete | STAGE-01-001; P1–P4 passed with a controller-owned PTY and replaceable SwiftTerm fallback. Stage 02 is next. |
 | 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Complete | STAGE-02-001; parser/history/diff checks and the full repository regression pass. Stage 03 is next. |
-| 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Not started | Read [stage prompt](docs/stages/03-execution-engine.md); verify prerequisites first. |
+| 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Complete | STAGE-03-001; all operator-intent, recovery, real-PTY, and full repository checks pass. Stage 04 is next. |
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Not started | Read [stage prompt](docs/stages/04-secrets-capture-recovery.md); verify prerequisites first. |
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Not started | Read [stage prompt](docs/stages/05-native-operator-ui.md); verify prerequisites first. |
 | 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Not started | Read [stage prompt](docs/stages/06-mcp-integration.md); verify prerequisites first. |
@@ -36,8 +36,82 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | FOUND-01 | Use a portable Rust core, a separate panic-contained C ABI adapter, and a Swift native host; pass only versioned messages and opaque owned responses across FFI. | Accepted for the foundation | [ADR 0001](docs/decisions/0001-rust-swift-foundation.md) and [Stage 00 validation](docs/validation/stage-00-foundation.md). |
 | TERM-01 | Let one serialized Rust controller own the Bash PTY, explicit completion socket, gated writes, resize, and process-group signals. Never infer completion from terminal text. | Accepted for the shell contract | [ADR 0002](docs/decisions/0002-terminal-shell-prototype.md) and [Stage 01 validation](docs/validation/terminal-shell-prototype.md). |
 | TERM-02 | Reject Ghostty v1.3.1 for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | Ghostty has no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
+| EXEC-01 | Keep the execution engine behind a local operator-only API; bind approvals to immutable versions/settings and persist prepared/dispatched transitions before controller effects. | Accepted for Stage 03 | [ADR 0004](docs/decisions/0004-operator-execution-engine.md) and [Stage 03 validation](docs/validation/stage-03-execution-engine.md). |
+| EXEC-02 | Until Stage 04 secure environments/capture exist, permit only explicitly synthetic disposable runs and mark capture limited while retaining observation metadata rather than terminal bytes. | Accepted Stage 03 safety boundary | Production settings are rejected; the agent FFI has no engine dependency or operator intent surface. |
 
 ## Change entries
+
+### STAGE-03-001 — 2026-10-20T07:57:19Z — Operator-authorized execution engine
+
+Objective: connect immutable Stage 02 version snapshots to the proven Stage 01 controller through a durable, operator-only run/approval state machine without adding any agent or MCP execution path.
+
+Status: in progress.
+
+Planned scope:
+
+- Add durable run, approval, step-attempt, event, and manual-interval records with separate lifecycle, controller-readiness, advancement, and capture state.
+- Snapshot version/settings and bind every approval digest to ordered stable step IDs and hashes, environment revision identity, shell/version/flags, cwd, host, and timeout policy.
+- Persist prepared/dispatched/running/ended transitions before their external effects, integrate exact stored execution text with the real controller, and conservatively recover uncertain crash windows without replay.
+- Implement a local operator-only intent service for one/selected/all approvals, multiple units in one live shell, retry, skip/continue, manual gating/resume, cancellation, timeout, escalation, finish, and independent concurrent runs.
+- Verify all public intents with state tests and exercise real PTYs for persistent multi-unit state, retry versus restart, failure pause, cancellation, timeout/shell loss, manual resume, version immutability, and cross-run isolation.
+- Keep the harness synthetic/disposable until Stage 04 provides secure environment resolution and encrypted transcript capture; do not expose execution through the existing agent-facing protocol.
+
+Initial evidence:
+
+- Clean worktree at Stage 03 start on commit `f498e00` (`STAGE 02`).
+- Stage 02 stores immutable version snapshots and exact extracted execution text with eligibility flags. Stage 01 exposes a serialized controller with correlated start/completion/unknown events, manual gate epochs, foreground signals, and independently observed shell exit.
+- The Stage 01 controller currently owns its own fixed synthetic environment and temporary cwd. Stage 03 can integrate it only as an explicitly disposable local harness; configurable environments, secure values, and durable encrypted transcript capture remain Stage 04 work.
+
+Initial next action: add the execution schema/domain and portable transition repository, then place the macOS controller behind the operator service and validate crash-window recovery before running real PTY scenarios.
+
+Material decisions at 2026-10-20T08:12:45Z:
+
+- Accepted [ADR 0004](docs/decisions/0004-operator-execution-engine.md). The new `hermetic-engine` crate is local/operator-only and is intentionally absent from `hermetic-ffi`; preparation never spawns a run shell, and approval is the first action that can do so.
+- Added transactional schema v2 with orthogonal run lifecycle, controller readiness, advancement, and capture state plus immutable approvals, append-only attempts/events, and manual intervals. Approval SHA-256 binds the version, ordered stable IDs and execution hashes, environment revision identity, host, observed shell/version/flags, initial cwd, and timeout.
+- Persist `prepared` before shell creation/dispatch and `dispatched` plus an externally assigned controller correlation ID before writing the exact stored execution text. Recovery converts all non-ended attempts and formerly live runs to unknown/interrupted/incomplete without spawning or retrying.
+- Treat the controller's attempt-start event as a write/start observation, not proof of command semantics. Store terminal byte sequence boundaries and byte counts without claiming process causality; terminal bytes are deliberately not retained until Stage 04 encryption/capture exists.
+- Require a fresh control-channel ready/completion observation after non-empty manual input before scripted resumption. Bash prompt records reset to off-script correlation ID zero, so a foreground manual command cannot be overtaken merely because the checkbox was disabled.
+- Run `/bin/bash --noprofile --norc -n` in an environment-cleared diagnostic process before creating a run, snapshot the observed Bash version, enforce the tested flags and explicit existing cwd, and reject every non-disposable Stage 03 settings request.
+
+Focused evidence at 2026-10-20T08:12:45Z:
+
+- `cargo clippy --offline --locked --package hermetic-engine --all-targets -- -D warnings` passed.
+- `cargo test --offline --locked --package hermetic-engine -- --test-threads=1` passed 11 real-adapter integration tests.
+- Tests cover all public operator intents; one/selected/all approval; multi-unit persistent exports/cwd; retry versus restart; distinct skip/continue; manual intervals/no raw keystrokes/fresh readiness; cancellation, timeout, termination, force-kill, shell exit, and finish; schema upgrade; active-version immutability; concurrent input/completion/event isolation; and both persist-before-send and send-before-completion recovery windows.
+
+Status: complete at 2026-10-20T08:14:40Z.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/migrations/0002_execution_engine.sql`, core repository migration runner | Added transactional schema v2 for runs, approvals, attempts, events, and manual intervals; schema 1 now upgrades in order to schema 2. | Make execution intent and uncertain outcomes durable with foreign keys before process effects. |
+| `crates/hermetic-engine/src/model.rs`, `store.rs` | Added orthogonal run/readiness/advancement/capture state, immutable settings and approval records, digest binding, attempt transitions, event sequences, manual intervals, conservative recovery, and query models. | Keep approval, execution tracking, and recovery independent of UI and agent submission. |
+| `crates/hermetic-engine/src/lib.rs` | Added the local operator-only service, Bash syntax/version validation, one/selected/all/retry approvals, automatic units, skip/continue, manual input/resume, cancellation/timeout/escalation/finish, concurrent live controllers, and exact snapshot dispatch. | Connect Stage 02 reviewed text to Stage 01 only after durable human authorization. |
+| `crates/hermetic-shell/src/macos.rs` | Added explicit initial cwd, externally assigned attempt IDs, clean idle Finish, off-script prompt correlation reset, and fresh-readiness gating after human input. | Bind actual controller settings to approvals and prevent automation from overtaking an off-script foreground command. |
+| `crates/hermetic-engine/tests/execution_engine.rs` | Added 11 real-PTY integration tests covering every public intent, lifecycle paths, migration, isolation, immutable active versions, and both crash windows. | Establish actual controller behavior rather than mock-only state evidence. |
+| Cargo workspace/lockfile and `Makefile` | Added the engine crate and `check-engine`; included it in `make check`. | Make Stage 03 checks reproducible and part of regression validation. |
+| README, [ADR 0004](docs/decisions/0004-operator-execution-engine.md), [Stage 03 validation](docs/validation/stage-03-execution-engine.md) | Updated project status, decisions, tested commands, claims, and remaining safety boundary. | Keep operator/development evidence distinct from production readiness. |
+
+Verification:
+
+| Command | Target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo clippy --offline --locked --package hermetic-engine --all-targets -- -D warnings` | Stage 03 engine and adapter | Passed | Library and real-adapter integration target compiled without warnings. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo test --offline --locked --package hermetic-engine -- --test-threads=1` | Real `/bin/bash` 3.2.57 PTYs | Passed: 11 integration tests | All public intents, settings/approval binding, state persistence, recovery, isolation, and adverse control paths. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo test --offline --locked --package hermetic-core --package hermetic-shell -- --test-threads=1` | Stage 01–02 regression | Passed: 31 tests | Parser/history behavior and all original controller adverse cases remain green after schema/controller changes. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin make check` | Full Stage 00–03 repository on arm64 macOS | Passed | Toolchain/format checks, strict Clippy, 46 Rust tests, Swift build, and correlated macOS foundation smoke; see [validation report](docs/validation/stage-03-execution-engine.md). |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers:
+
+- Stage 03 runs are rejected unless explicitly synthetic/disposable. The shell still receives only the Stage 01 fixed minimal environment; environment persistence, Keychain references, allowlisted effective values, and missing-secret startup failures remain Stage 04.
+- Capture state is intentionally `limited`. Terminal observation sequence/count metadata is durable, but terminal bytes are not retained, encrypted, replayable, or disclosed; Stage 04 must add bounded durable capture and storage-failure behavior.
+- The Rust operator service is not yet connected to a native operator UI. It is deliberately absent from the FFI/agent protocol, so no MCP or Swift caller can execute through this stage.
+- Bash syntax validation is diagnostic only. Commands run with operator privileges without sandbox, rollback, exactly-once guarantees, or causal attribution of background PTY bytes.
+- Recovery assumes one application metadata writer and never reconnects to a prior shell. All formerly live state is interrupted/unknown/incomplete on reopen, even if a process may briefly survive the application boundary.
+
+Next action: Stage 04 — add revisioned environments, Keychain-backed secure references, bounded encrypted transcript capture, capture-failure pausing, and durable recovery/reconciliation while preserving Stage 03 approval and uncertainty rules.
 
 ### STAGE-02-001 — 2026-10-20T07:41:47Z — Runbook core
 

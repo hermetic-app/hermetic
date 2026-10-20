@@ -126,6 +126,7 @@ enum Command {
     Interrupt,
     Terminate,
     ForceKill,
+    Finish,
     Shutdown,
 }
 
@@ -164,6 +165,7 @@ pub struct ShellController {
     ready: Arc<AtomicBool>,
     in_flight: Arc<AtomicBool>,
     resume_required: Arc<AtomicBool>,
+    resume_confirmed: Arc<AtomicBool>,
     next_attempt: AtomicU64,
     steps_dir: TempDir,
     worker: Option<JoinHandle<()>>,
@@ -171,6 +173,15 @@ pub struct ShellController {
 
 impl ShellController {
     pub fn spawn() -> Result<Self, ControllerError> {
+        Self::spawn_in(std::env::current_dir()?)
+    }
+
+    pub fn spawn_in(initial_cwd: PathBuf) -> Result<Self, ControllerError> {
+        if !initial_cwd.is_absolute() || !initial_cwd.is_dir() {
+            return Err(ControllerError::InvalidInput(
+                "initial working directory must be an existing absolute directory",
+            ));
+        }
         let steps_dir = tempfile::Builder::new()
             .prefix("hermetic-shell-")
             .tempdir()?;
@@ -182,11 +193,13 @@ impl ShellController {
         let ready = Arc::new(AtomicBool::new(false));
         let in_flight = Arc::new(AtomicBool::new(false));
         let resume_required = Arc::new(AtomicBool::new(false));
+        let resume_confirmed = Arc::new(AtomicBool::new(false));
         let enabled_for_worker = Arc::clone(&manual_enabled);
         let epoch_for_worker = Arc::clone(&manual_epoch);
         let ready_for_worker = Arc::clone(&ready);
         let flight_for_worker = Arc::clone(&in_flight);
         let resume_for_worker = Arc::clone(&resume_required);
+        let confirmed_for_worker = Arc::clone(&resume_confirmed);
         let child_home = steps_dir.path().to_path_buf();
         let worker = thread::Builder::new()
             .name("hermetic-shell-controller".into())
@@ -199,7 +212,9 @@ impl ShellController {
                     ready_for_worker,
                     flight_for_worker,
                     resume_for_worker,
+                    confirmed_for_worker,
                     child_home,
+                    initial_cwd,
                 )
             })?;
         Ok(Self {
@@ -210,6 +225,7 @@ impl ShellController {
             ready,
             in_flight,
             resume_required,
+            resume_confirmed,
             next_attempt: AtomicU64::new(1),
             steps_dir,
             worker: Some(worker),
@@ -217,6 +233,17 @@ impl ShellController {
     }
 
     pub fn dispatch(&self, source: &[u8]) -> Result<u64, ControllerError> {
+        let attempt_id = self.next_attempt.fetch_add(1, Ordering::Relaxed);
+        self.dispatch_with_id(attempt_id, source)?;
+        Ok(attempt_id)
+    }
+
+    pub fn dispatch_with_id(&self, attempt_id: u64, source: &[u8]) -> Result<(), ControllerError> {
+        if attempt_id == 0 {
+            return Err(ControllerError::InvalidInput(
+                "attempt correlation ID must be nonzero",
+            ));
+        }
         if source.contains(&0) {
             return Err(ControllerError::InvalidInput("step contains NUL"));
         }
@@ -235,7 +262,8 @@ impl ShellController {
             self.ready.store(false, Ordering::SeqCst);
             return Err(ControllerError::NotReady);
         }
-        let attempt_id = self.next_attempt.fetch_add(1, Ordering::Relaxed);
+        self.next_attempt
+            .fetch_max(attempt_id + 1, Ordering::Relaxed);
         let path = self
             .steps_dir
             .path()
@@ -264,13 +292,15 @@ impl ShellController {
             self.ready.store(true, Ordering::SeqCst);
             return Err(error);
         }
-        Ok(attempt_id)
+        Ok(())
     }
 
     pub fn set_manual_input(&self, enabled: bool) -> Result<(), ControllerError> {
         self.manual_enabled.store(enabled, Ordering::SeqCst);
         if enabled {
             self.resume_required.store(true, Ordering::SeqCst);
+            self.resume_confirmed
+                .store(self.ready.load(Ordering::SeqCst), Ordering::SeqCst);
             self.ready.store(false, Ordering::SeqCst);
         }
         let epoch = self.manual_epoch.fetch_add(1, Ordering::SeqCst) + 1;
@@ -280,6 +310,7 @@ impl ShellController {
     pub fn resume_automation(&self) -> Result<(), ControllerError> {
         if self.manual_enabled.load(Ordering::SeqCst)
             || !self.resume_required.load(Ordering::SeqCst)
+            || !self.resume_confirmed.load(Ordering::SeqCst)
         {
             return Err(ControllerError::NotReady);
         }
@@ -316,6 +347,17 @@ impl ShellController {
     pub fn force_kill(&self) -> Result<(), ControllerError> {
         self.send(Command::ForceKill)
     }
+    pub fn finish(&self) -> Result<(), ControllerError> {
+        if !self.ready.load(Ordering::SeqCst) || self.in_flight.load(Ordering::SeqCst) {
+            return Err(ControllerError::NotReady);
+        }
+        self.ready.store(false, Ordering::SeqCst);
+        if let Err(error) = self.send(Command::Finish) {
+            self.ready.store(true, Ordering::SeqCst);
+            return Err(error);
+        }
+        Ok(())
+    }
 
     pub fn recv_timeout(&self, timeout: Duration) -> Result<Event, mpsc::RecvTimeoutError> {
         self.events.recv_timeout(timeout)
@@ -349,7 +391,7 @@ struct ChildProcess {
     control: RawFd,
 }
 
-fn spawn_bash(home: &Path) -> io::Result<ChildProcess> {
+fn spawn_bash(home: &Path, initial_cwd: &Path) -> io::Result<ChildProcess> {
     let mut sockets = [-1; 2];
     // SAFETY: valid pointer to two descriptors and supported socket parameters.
     if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sockets.as_mut_ptr()) } != 0 {
@@ -370,6 +412,8 @@ fn spawn_bash(home: &Path) -> io::Result<ChildProcess> {
         std::ptr::null(),
     ];
     let home_value = format!("HOME={}", home.display());
+    let initial_cwd = CString::new(initial_cwd.as_os_str().as_encoded_bytes())
+        .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "cwd contains NUL"))?;
     let env_values = [
         CString::new(home_value).unwrap(),
         CString::new("PATH=/usr/bin:/bin").unwrap(),
@@ -414,6 +458,9 @@ fn spawn_bash(home: &Path) -> io::Result<ChildProcess> {
         // Child: only async-signal-safe operations before execve.
         unsafe {
             libc::close(sockets[0]);
+            if libc::chdir(initial_cwd.as_ptr()) != 0 {
+                libc::_exit(126);
+            }
             if sockets[1] != CONTROL_FD {
                 libc::dup2(sockets[1], CONTROL_FD);
                 libc::close(sockets[1]);
@@ -440,9 +487,11 @@ fn worker_main(
     ready: Arc<AtomicBool>,
     in_flight: Arc<AtomicBool>,
     resume_required: Arc<AtomicBool>,
+    resume_confirmed: Arc<AtomicBool>,
     home: PathBuf,
+    initial_cwd: PathBuf,
 ) {
-    let child = match spawn_bash(&home) {
+    let child = match spawn_bash(&home, &initial_cwd) {
         Ok(child) => child,
         Err(error) => {
             emit(
@@ -456,7 +505,7 @@ fn worker_main(
         }
     };
     set_terminal_echo(child.master, false);
-    let startup = b"__hermetic_generation=1; __hermetic_attempt=0; PS1=''; PS2=''; PROMPT_COMMAND='__hermetic_status=$?; __hermetic_cwd=$PWD; printf \"H1 %s %s %s %s\\n%s\" \"$__hermetic_generation\" \"$__hermetic_attempt\" \"$__hermetic_status\" \"${#__hermetic_cwd}\" \"$__hermetic_cwd\" >&9'; stty echo\n";
+    let startup = b"__hermetic_generation=1; __hermetic_attempt=0; PS1=''; PS2=''; PROMPT_COMMAND='__hermetic_status=$?; __hermetic_cwd=$PWD; printf \"H1 %s %s %s %s\\n%s\" \"$__hermetic_generation\" \"$__hermetic_attempt\" \"$__hermetic_status\" \"${#__hermetic_cwd}\" \"$__hermetic_cwd\" >&9; __hermetic_attempt=0'; stty echo\n";
     if let Err(error) = write_all_fd(child.master, startup) {
         emit(
             &events,
@@ -482,6 +531,7 @@ fn worker_main(
                 &ready,
                 &in_flight,
                 &resume_required,
+                &resume_confirmed,
                 control_open,
                 &mut current_attempt,
             );
@@ -499,6 +549,7 @@ fn worker_main(
                 &ready,
                 &in_flight,
                 &resume_required,
+                &resume_confirmed,
             );
             if !control_open {
                 ready.store(false, Ordering::SeqCst);
@@ -563,6 +614,7 @@ fn handle_command(
     ready: &AtomicBool,
     in_flight: &AtomicBool,
     resume_required: &AtomicBool,
+    resume_confirmed: &AtomicBool,
     control_open: bool,
     current_attempt: &mut Option<u64>,
 ) -> bool {
@@ -625,8 +677,13 @@ fn handle_command(
             emit(events, Event::ManualInputChanged { enabled, epoch })
         }
         Command::Resume => {
-            if control_open && current_attempt.is_none() && !manual_enabled.load(Ordering::SeqCst) {
+            if control_open
+                && current_attempt.is_none()
+                && !manual_enabled.load(Ordering::SeqCst)
+                && resume_confirmed.load(Ordering::SeqCst)
+            {
                 resume_required.store(false, Ordering::SeqCst);
+                resume_confirmed.store(false, Ordering::SeqCst);
                 ready.store(true, Ordering::SeqCst);
                 emit(events, Event::AdvancementResumed);
             }
@@ -634,6 +691,9 @@ fn handle_command(
         Command::HumanInput { bytes, epoch } => {
             if manual_enabled.load(Ordering::SeqCst) && manual_epoch.load(Ordering::SeqCst) == epoch
             {
+                if !bytes.is_empty() {
+                    resume_confirmed.store(false, Ordering::SeqCst);
+                }
                 match write_all_fd(child.master, &bytes) {
                     Ok(()) => emit(
                         events,
@@ -707,6 +767,19 @@ fn handle_command(
         Command::Interrupt => signal_foreground(child.master, libc::SIGINT, events),
         Command::Terminate => signal_foreground(child.master, libc::SIGTERM, events),
         Command::ForceKill => force_kill_shell(child, events),
+        Command::Finish => {
+            if current_attempt.is_none()
+                && let Err(error) = write_all_fd(child.master, b"builtin exit\n")
+            {
+                emit(
+                    events,
+                    Event::Error {
+                        operation: "finish",
+                        message: error.to_string(),
+                    },
+                );
+            }
+        }
         Command::Shutdown => return false,
     }
     true
@@ -742,6 +815,7 @@ fn drain_control(
     ready: &AtomicBool,
     in_flight: &AtomicBool,
     resume_required: &AtomicBool,
+    resume_confirmed: &AtomicBool,
 ) -> bool {
     let mut input = [0_u8; 4096];
     loop {
@@ -810,6 +884,9 @@ fn drain_control(
         let cwd = buffer[newline + 1..record_len].to_vec();
         buffer.drain(..record_len);
         if attempt_id == 0 {
+            if resume_required.load(Ordering::SeqCst) {
+                resume_confirmed.store(true, Ordering::SeqCst);
+            }
             if !resume_required.load(Ordering::SeqCst) {
                 ready.store(true, Ordering::SeqCst);
             }
@@ -819,6 +896,9 @@ fn drain_control(
             in_flight.store(false, Ordering::SeqCst);
             if status != 0 {
                 resume_required.store(true, Ordering::SeqCst);
+            }
+            if resume_required.load(Ordering::SeqCst) {
+                resume_confirmed.store(true, Ordering::SeqCst);
             }
             if !resume_required.load(Ordering::SeqCst) {
                 ready.store(true, Ordering::SeqCst);

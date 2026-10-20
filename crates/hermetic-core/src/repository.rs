@@ -17,6 +17,8 @@ use crate::model::{
 use crate::parser::{ParseError, parse_runbook};
 
 const MIGRATION_1: &str = include_str!("../migrations/0001_runbook_core.sql");
+const MIGRATION_2: &str = include_str!("../migrations/0002_execution_engine.sql");
+const SCHEMA_VERSION: i64 = 2;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -124,14 +126,18 @@ impl Repository {
                 connection.transaction_with_behavior(TransactionBehavior::Immediate)?;
             let version: i64 =
                 transaction.pragma_query_value(None, "user_version", |row| row.get(0))?;
-            if version == 0 {
-                transaction.execute_batch(MIGRATION_1)?;
-                transaction.pragma_update(None, "user_version", 1)?;
-            } else if version != 1 {
+            if version > SCHEMA_VERSION {
                 return Err(RepositoryError::InvalidRequest(format!(
                     "unsupported repository schema version {version}"
                 )));
             }
+            if version < 1 {
+                transaction.execute_batch(MIGRATION_1)?;
+            }
+            if version < 2 {
+                transaction.execute_batch(MIGRATION_2)?;
+            }
+            transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;
         }
         Ok(Self {

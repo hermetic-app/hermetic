@@ -1,0 +1,876 @@
+//! Local operator-only Stage 03 execution engine.
+//!
+//! This crate is intentionally absent from the agent protocol. It accepts only
+//! explicitly disposable synthetic settings until secure environments and
+//! encrypted transcript capture arrive in Stage 04.
+
+#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+
+mod model;
+mod store;
+
+pub use model::*;
+pub use store::StoreError;
+
+#[cfg(not(target_os = "macos"))]
+compile_error!("the Stage 03 execution adapter currently supports macOS only");
+
+#[cfg(target_os = "macos")]
+mod macos {
+    use std::collections::{HashMap, HashSet, VecDeque};
+    use std::fmt;
+    use std::path::{Path, PathBuf};
+    use std::process::{Command, Stdio};
+    use std::sync::mpsc::RecvTimeoutError;
+    use std::time::{Duration, Instant};
+
+    use hermetic_core::model::{StepDefinition, VersionSnapshot};
+    use hermetic_core::repository::{Repository, RepositoryError};
+    use hermetic_shell::{ControllerError, Event as ShellEvent, ShellController};
+    use serde_json::json;
+
+    use crate::model::{
+        AdvancementState, ApprovalScope, AttemptOutcome, ControllerReadiness, IntentResult,
+        OperatorIntent, RunEventRecord, RunRecord, RunSettings, StepAttemptRecord, StepSelection,
+    };
+    use crate::store::{ExecutionStore, StoreError};
+
+    #[derive(Debug)]
+    pub enum EngineError {
+        Repository(RepositoryError),
+        Store(StoreError),
+        Controller(ControllerError),
+        InvalidIntent(String),
+        SyntaxCheck { step_id: String, diagnostic: String },
+    }
+
+    impl fmt::Display for EngineError {
+        fn fmt(&self, formatter: &mut fmt::Formatter<'_>) -> fmt::Result {
+            match self {
+                Self::Repository(error) => error.fmt(formatter),
+                Self::Store(error) => error.fmt(formatter),
+                Self::Controller(error) => error.fmt(formatter),
+                Self::InvalidIntent(message) => formatter.write_str(message),
+                Self::SyntaxCheck {
+                    step_id,
+                    diagnostic,
+                } => write!(
+                    formatter,
+                    "step '{step_id}' failed Bash syntax validation: {diagnostic}"
+                ),
+            }
+        }
+    }
+
+    impl std::error::Error for EngineError {}
+
+    impl From<RepositoryError> for EngineError {
+        fn from(value: RepositoryError) -> Self {
+            Self::Repository(value)
+        }
+    }
+
+    impl From<StoreError> for EngineError {
+        fn from(value: StoreError) -> Self {
+            Self::Store(value)
+        }
+    }
+
+    impl From<ControllerError> for EngineError {
+        fn from(value: ControllerError) -> Self {
+            Self::Controller(value)
+        }
+    }
+
+    #[derive(Clone, Copy, Debug, PartialEq, Eq)]
+    enum CancellationReason {
+        Operator,
+        Timeout,
+        Termination,
+    }
+
+    struct LiveRun {
+        controller: ShellController,
+        version: VersionSnapshot,
+        queue_approval_id: String,
+        remaining: VecDeque<String>,
+        active: Option<StepAttemptRecord>,
+        cancellation: Option<CancellationReason>,
+        deadline: Option<Instant>,
+        terminal_sequence: u64,
+        cwd: String,
+        manual_enabled: bool,
+        resume_target: AdvancementState,
+    }
+
+    pub struct ExecutionEngine {
+        versions: Repository,
+        store: ExecutionStore,
+        live: HashMap<String, LiveRun>,
+    }
+
+    impl ExecutionEngine {
+        /// Open the local execution service and conservatively recover abandoned attempts.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the repository cannot migrate or recovery cannot commit.
+        pub fn open(path: impl AsRef<Path>) -> Result<Self, EngineError> {
+            let path = path.as_ref();
+            let versions = Repository::open(path)?;
+            let mut store = ExecutionStore::open(path)?;
+            store.recover_uncertain()?;
+            Ok(Self {
+                versions,
+                store,
+                live: HashMap::new(),
+            })
+        }
+
+        /// Create an immutable synthetic run snapshot without starting a shell.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error for an absent/ineligible version or unsupported settings.
+        #[allow(clippy::needless_pass_by_value)]
+        pub fn prepare_run(
+            &mut self,
+            version_id: &str,
+            mut settings: RunSettings,
+        ) -> Result<RunRecord, EngineError> {
+            let version = self.versions.load_version(version_id)?;
+            validate_bash_syntax(&version)?;
+            let observed_version = observe_shell_version()?;
+            if settings.shell_version == "detect-at-prepare" {
+                settings.shell_version = observed_version;
+            } else if settings.shell_version != observed_version {
+                return Err(EngineError::InvalidIntent(format!(
+                    "configured shell version does not match the observed adapter: {observed_version}"
+                )));
+            }
+            Ok(self.store.create_run(&version, &settings)?)
+        }
+
+        /// Apply a native/operator intent. No agent-facing protocol calls this API.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error when the intent is invalid for the durable current state.
+        #[allow(clippy::too_many_lines)]
+        pub fn apply(&mut self, intent: OperatorIntent) -> Result<IntentResult, EngineError> {
+            match intent {
+                OperatorIntent::Approve {
+                    run_id,
+                    operator_id,
+                    selection,
+                } => self.approve(&run_id, &operator_id, selection),
+                OperatorIntent::Retry {
+                    run_id,
+                    operator_id,
+                    step_id,
+                } => self.retry(&run_id, &operator_id, &step_id),
+                OperatorIntent::Skip { run_id, step_id } => {
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    let Some(front) = live.remaining.front() else {
+                        return Err(EngineError::InvalidIntent(
+                            "no remaining step to skip".into(),
+                        ));
+                    };
+                    if front != &step_id {
+                        return Err(EngineError::InvalidIntent(
+                            "only the next approved step can be skipped".into(),
+                        ));
+                    }
+                    let run = self.store.get_run(&run_id)?;
+                    if run.advancement != AdvancementState::PausedFailure {
+                        return Err(EngineError::InvalidIntent(
+                            "skip is available only while paused after failure".into(),
+                        ));
+                    }
+                    self.store
+                        .mark_skipped(&run_id, &live.queue_approval_id, &step_id)?;
+                    live.remaining.pop_front();
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Continue { run_id } => {
+                    let run = self.store.get_run(&run_id)?;
+                    if run.advancement != AdvancementState::PausedFailure {
+                        return Err(EngineError::InvalidIntent(
+                            "continue requires a failure pause".into(),
+                        ));
+                    }
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    live.resume_target = if live.remaining.is_empty() {
+                        AdvancementState::AwaitingApproval
+                    } else {
+                        AdvancementState::Automatic
+                    };
+                    live.controller.resume_automation()?;
+                    self.store
+                        .append_observation(&run_id, "continue_requested", json!({}))?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::SetManualInput { run_id, enabled } => {
+                    let run = self.store.get_run(&run_id)?;
+                    if !matches!(
+                        run.controller_readiness,
+                        ControllerReadiness::Ready | ControllerReadiness::Executing
+                    ) {
+                        return Err(EngineError::InvalidIntent(
+                            "manual input requires a ready or executing live shell".into(),
+                        ));
+                    }
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if enabled && run.manual_enabled {
+                        return Err(EngineError::InvalidIntent(
+                            "manual input is already enabled".into(),
+                        ));
+                    }
+                    if !enabled && !run.manual_enabled {
+                        return Err(EngineError::InvalidIntent(
+                            "manual input is already disabled".into(),
+                        ));
+                    }
+                    if enabled && run.advancement != AdvancementState::PausedManual {
+                        live.resume_target = run.advancement;
+                    }
+                    let affected = live.active.as_ref().map(|attempt| attempt.id.as_str());
+                    self.store.set_manual(&run_id, enabled, affected)?;
+                    live.controller.set_manual_input(enabled)?;
+                    live.manual_enabled = enabled;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Resume { run_id } => {
+                    let run = self.store.get_run(&run_id)?;
+                    let resumable_manual = run.advancement == AdvancementState::PausedManual;
+                    let resumable_cancellation = run.advancement == AdvancementState::PausedUnknown
+                        && run.controller_readiness == ControllerReadiness::Ready;
+                    if (!resumable_manual && !resumable_cancellation) || run.manual_enabled {
+                        return Err(EngineError::InvalidIntent(
+                            "resume requires a disabled manual gate and a ready paused shell"
+                                .into(),
+                        ));
+                    }
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if resumable_cancellation {
+                        live.resume_target = AdvancementState::AwaitingApproval;
+                    }
+                    live.controller.resume_automation()?;
+                    self.store
+                        .append_observation(&run_id, "manual_resume_requested", json!({}))?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Cancel { run_id } => {
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if live.active.is_none() {
+                        return Err(EngineError::InvalidIntent(
+                            "cancel requires an active attempt".into(),
+                        ));
+                    }
+                    self.store
+                        .append_observation(&run_id, "cancellation_requested", json!({}))?;
+                    live.cancellation = Some(CancellationReason::Operator);
+                    live.controller.interrupt()?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Finish { run_id } => {
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if live.active.is_some() {
+                        return Err(EngineError::InvalidIntent(
+                            "finish requires no active attempt".into(),
+                        ));
+                    }
+                    self.store.mark_finishing(&run_id)?;
+                    live.controller.finish()?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::HumanInput { run_id, bytes } => {
+                    self.live
+                        .get(&run_id)
+                        .ok_or_else(|| no_live(&run_id))?
+                        .controller
+                        .send_human_input(bytes)?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::ProtocolReply { run_id, bytes } => {
+                    self.live
+                        .get(&run_id)
+                        .ok_or_else(|| no_live(&run_id))?
+                        .controller
+                        .send_protocol_reply(bytes)?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Resize {
+                    run_id,
+                    rows,
+                    columns,
+                } => {
+                    self.live
+                        .get(&run_id)
+                        .ok_or_else(|| no_live(&run_id))?
+                        .controller
+                        .resize(rows, columns)?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::Terminate { run_id } => {
+                    self.store
+                        .append_observation(&run_id, "termination_requested", json!({}))?;
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if live.active.is_none() {
+                        return Err(EngineError::InvalidIntent(
+                            "termination requires an active attempt".into(),
+                        ));
+                    }
+                    live.cancellation = Some(CancellationReason::Termination);
+                    live.controller.terminate()?;
+                    Ok(IntentResult::Accepted)
+                }
+                OperatorIntent::ForceKill { run_id } => {
+                    self.store
+                        .append_observation(&run_id, "force_kill_requested", json!({}))?;
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                    if live.active.is_none() {
+                        return Err(EngineError::InvalidIntent(
+                            "force kill requires an active attempt".into(),
+                        ));
+                    }
+                    live.cancellation = Some(CancellationReason::Termination);
+                    live.controller.force_kill()?;
+                    Ok(IntentResult::Accepted)
+                }
+            }
+        }
+
+        /// Pump controller events and configured deadlines for all independent runs.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if a controller observation cannot be committed.
+        pub fn poll(&mut self, wait: Duration) -> Result<usize, EngineError> {
+            let deadline = Instant::now() + wait;
+            let mut handled = 0;
+            loop {
+                let run_ids: Vec<_> = self.live.keys().cloned().collect();
+                let mut observed = Vec::new();
+                for run_id in &run_ids {
+                    let live = &self.live[run_id];
+                    match live.controller.recv_timeout(Duration::ZERO) {
+                        Ok(event) => observed.push((run_id.clone(), event)),
+                        Err(RecvTimeoutError::Timeout) => {}
+                        Err(RecvTimeoutError::Disconnected) => observed.push((
+                            run_id.clone(),
+                            ShellEvent::Error {
+                                operation: "event_queue",
+                                message: "controller event queue disconnected".into(),
+                            },
+                        )),
+                    }
+                }
+                for (run_id, event) in observed {
+                    self.handle_shell_event(&run_id, event)?;
+                    handled += 1;
+                }
+                self.check_timeouts()?;
+                if handled > 0 || Instant::now() >= deadline {
+                    return Ok(handled);
+                }
+                std::thread::sleep(Duration::from_millis(2));
+            }
+        }
+
+        /// Load the durable orthogonal state for one run.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if the run is absent or storage is unavailable.
+        pub fn get_run(&self, run_id: &str) -> Result<RunRecord, EngineError> {
+            Ok(self.store.get_run(run_id)?)
+        }
+
+        /// List immutable attempts in preparation order.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if stored attempt data cannot be loaded.
+        pub fn list_attempts(&self, run_id: &str) -> Result<Vec<StepAttemptRecord>, EngineError> {
+            Ok(self.store.list_attempts(run_id)?)
+        }
+
+        /// List append-only metadata events for a run.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if stored event data cannot be loaded.
+        pub fn list_events(&self, run_id: &str) -> Result<Vec<RunEventRecord>, EngineError> {
+            Ok(self.store.list_events(run_id)?)
+        }
+
+        /// List manual-input intervals without raw human input bytes.
+        ///
+        /// # Errors
+        ///
+        /// Returns an error if stored interval data cannot be loaded.
+        pub fn list_manual_intervals(
+            &self,
+            run_id: &str,
+        ) -> Result<Vec<crate::ManualIntervalRecord>, EngineError> {
+            Ok(self.store.list_manual_intervals(run_id)?)
+        }
+
+        fn approve(
+            &mut self,
+            run_id: &str,
+            operator_id: &str,
+            selection: StepSelection,
+        ) -> Result<IntentResult, EngineError> {
+            let run = self.store.get_run(run_id)?;
+            let version = self.versions.load_version(&run.version_id)?;
+            let (scope, ids, hashes) = resolve_selection(&version, selection)?;
+            let (approval, attempt) =
+                self.store
+                    .create_approval(&run, scope, operator_id, &ids, &hashes, "approval")?;
+            let remaining = ids.iter().skip(1).cloned().collect();
+            let existing_live = self.live.contains_key(run_id);
+            if let Some(live) = self.live.get_mut(run_id) {
+                live.queue_approval_id.clone_from(&approval.id);
+                live.remaining = remaining;
+                live.active = Some(attempt);
+                live.resume_target = AdvancementState::Automatic;
+            } else {
+                let controller =
+                    match ShellController::spawn_in(PathBuf::from(&run.settings.initial_cwd)) {
+                        Ok(controller) => controller,
+                        Err(error) => {
+                            self.store.mark_prepared_unknown(
+                                run_id,
+                                &attempt.id,
+                                "shell spawn failed",
+                            )?;
+                            return Err(error.into());
+                        }
+                    };
+                self.live.insert(
+                    run_id.into(),
+                    LiveRun {
+                        controller,
+                        version,
+                        queue_approval_id: approval.id.clone(),
+                        remaining,
+                        active: Some(attempt),
+                        cancellation: None,
+                        deadline: None,
+                        terminal_sequence: 0,
+                        cwd: run.settings.initial_cwd,
+                        manual_enabled: false,
+                        resume_target: AdvancementState::Automatic,
+                    },
+                );
+            }
+            if existing_live {
+                self.dispatch_active(run_id)?;
+            }
+            Ok(IntentResult::Approval(approval))
+        }
+
+        fn retry(
+            &mut self,
+            run_id: &str,
+            operator_id: &str,
+            step_id: &str,
+        ) -> Result<IntentResult, EngineError> {
+            let run = self.store.get_run(run_id)?;
+            if run.advancement != AdvancementState::PausedFailure {
+                return Err(EngineError::InvalidIntent(
+                    "retry requires a failure pause".into(),
+                ));
+            }
+            let version = self.versions.load_version(&run.version_id)?;
+            let step = step_by_id(&version, step_id)?;
+            let (approval, attempt) = self.store.create_approval(
+                &run,
+                ApprovalScope::Retry,
+                operator_id,
+                &[step_id.into()],
+                std::slice::from_ref(&step.execution_sha256),
+                "retry",
+            )?;
+            let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+            live.active = Some(attempt);
+            live.resume_target = AdvancementState::Automatic;
+            live.controller.resume_automation()?;
+            Ok(IntentResult::Approval(approval))
+        }
+
+        fn dispatch_active(&mut self, run_id: &str) -> Result<(), EngineError> {
+            let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+            let attempt = live
+                .active
+                .as_ref()
+                .ok_or_else(|| EngineError::InvalidIntent("no prepared attempt".into()))?;
+            let step = step_by_id(&live.version, &attempt.step_id)?;
+            let correlation = self.store.mark_dispatched(run_id, &attempt.id)?;
+            if let Err(error) = live
+                .controller
+                .dispatch_with_id(correlation, step.execution_text.as_bytes())
+            {
+                self.store
+                    .mark_attempt_unknown(run_id, correlation, "dispatch send failed")?;
+                return Err(error.into());
+            }
+            live.deadline = self
+                .store
+                .get_run(run_id)?
+                .settings
+                .timeout_ms
+                .map(|milliseconds| Instant::now() + Duration::from_millis(milliseconds));
+            Ok(())
+        }
+
+        #[allow(clippy::too_many_lines)]
+        fn handle_shell_event(
+            &mut self,
+            run_id: &str,
+            event: ShellEvent,
+        ) -> Result<(), EngineError> {
+            match event {
+                ShellEvent::Ready { cwd, .. } => {
+                    let cwd = String::from_utf8_lossy(&cwd).into_owned();
+                    let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+                    live.cwd.clone_from(&cwd);
+                    self.store.mark_ready(run_id, &cwd)?;
+                    if live.active.is_some() {
+                        self.dispatch_active(run_id)?;
+                    }
+                }
+                ShellEvent::PtyOutput { sequence, bytes } => {
+                    let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+                    live.terminal_sequence = sequence;
+                    self.store.append_observation(
+                        run_id,
+                        "terminal_bytes_observed",
+                        json!({
+                            "controller_sequence": sequence,
+                            "byte_count": bytes.len(),
+                            "capture": "not_retained_until_stage_04",
+                            "causal_ownership": "unknown",
+                        }),
+                    )?;
+                }
+                ShellEvent::AttemptStarted { attempt_id, sha256 } => {
+                    let live = self.live.get(run_id).ok_or_else(|| no_live(run_id))?;
+                    let active = live.active.as_ref().ok_or_else(|| {
+                        EngineError::InvalidIntent("start had no active attempt".into())
+                    })?;
+                    let expected = &step_by_id(&live.version, &active.step_id)?.execution_sha256;
+                    if &sha256 != expected {
+                        self.store.mark_attempt_unknown(
+                            run_id,
+                            attempt_id,
+                            "controller execution hash differed from approved snapshot",
+                        )?;
+                        return Ok(());
+                    }
+                    self.store.mark_started(
+                        run_id,
+                        attempt_id,
+                        &sha256,
+                        &live.cwd,
+                        live.terminal_sequence,
+                    )?;
+                }
+                ShellEvent::AttemptCompleted {
+                    attempt_id,
+                    status,
+                    cwd,
+                } => {
+                    let cwd = String::from_utf8_lossy(&cwd).into_owned();
+                    let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+                    live.cwd.clone_from(&cwd);
+                    live.deadline = None;
+                    let reason = live.cancellation.take();
+                    let outcome = match reason {
+                        Some(CancellationReason::Operator) => AttemptOutcome::Cancelled,
+                        Some(CancellationReason::Timeout) => AttemptOutcome::TimedOut,
+                        Some(CancellationReason::Termination) => AttemptOutcome::Interrupted,
+                        None if status == 0 => AttemptOutcome::Succeeded,
+                        None => AttemptOutcome::Failed,
+                    };
+                    let was_retry = live
+                        .active
+                        .as_ref()
+                        .is_some_and(|attempt| attempt.initiating_reason == "retry");
+                    let desired = if live.manual_enabled {
+                        AdvancementState::PausedManual
+                    } else if reason.is_some() {
+                        AdvancementState::PausedUnknown
+                    } else if status != 0 || (was_retry && !live.remaining.is_empty()) {
+                        AdvancementState::PausedFailure
+                    } else if live.remaining.is_empty() {
+                        AdvancementState::AwaitingApproval
+                    } else {
+                        AdvancementState::Automatic
+                    };
+                    if live.manual_enabled {
+                        live.resume_target = if status == 0 && !live.remaining.is_empty() {
+                            AdvancementState::Automatic
+                        } else if status == 0 {
+                            AdvancementState::AwaitingApproval
+                        } else {
+                            AdvancementState::PausedFailure
+                        };
+                    }
+                    self.store.mark_completed(
+                        run_id,
+                        attempt_id,
+                        status,
+                        &cwd,
+                        outcome,
+                        desired,
+                        live.terminal_sequence,
+                    )?;
+                    live.active = None;
+                    if desired == AdvancementState::Automatic {
+                        self.prepare_and_dispatch_next(run_id)?;
+                    }
+                }
+                ShellEvent::AttemptUnknown { attempt_id, reason } => {
+                    self.store
+                        .mark_attempt_unknown(run_id, attempt_id, &format!("{reason:?}"))?;
+                    if let Some(live) = self.live.get_mut(run_id) {
+                        live.active = None;
+                        live.deadline = None;
+                    }
+                }
+                ShellEvent::ShellExited { status, signal } => {
+                    self.store.mark_shell_exit(run_id, status, signal)?;
+                    self.live.remove(run_id);
+                }
+                ShellEvent::ManualInputChanged { enabled, epoch } => {
+                    self.store.append_observation(
+                        run_id,
+                        "manual_gate_observed",
+                        json!({"enabled": enabled, "epoch": epoch}),
+                    )?;
+                }
+                ShellEvent::AdvancementResumed => {
+                    let target = self
+                        .live
+                        .get(run_id)
+                        .ok_or_else(|| no_live(run_id))?
+                        .resume_target;
+                    self.store
+                        .set_advancement(run_id, target, "advancement_resumed")?;
+                    if target == AdvancementState::Automatic {
+                        if self.live[run_id].active.is_some() {
+                            self.dispatch_active(run_id)?;
+                        } else {
+                            self.prepare_and_dispatch_next(run_id)?;
+                        }
+                    }
+                }
+                ShellEvent::HumanInputRejected { byte_count } => {
+                    self.store.append_observation(
+                        run_id,
+                        "human_input_rejected",
+                        json!({"byte_count": byte_count}),
+                    )?;
+                }
+                ShellEvent::HumanInputWritten { byte_count } => {
+                    self.store.append_observation(
+                        run_id,
+                        "human_input_written",
+                        json!({"byte_count": byte_count, "raw_input_retained": false}),
+                    )?;
+                }
+                ShellEvent::ProtocolReplyWritten { byte_count }
+                | ShellEvent::ProtocolReplyRejected { byte_count } => {
+                    self.store.append_observation(
+                        run_id,
+                        "protocol_reply_observed",
+                        json!({"byte_count": byte_count}),
+                    )?;
+                }
+                ShellEvent::Resized { rows, columns } => {
+                    self.store.append_observation(
+                        run_id,
+                        "terminal_resized",
+                        json!({"rows": rows, "columns": columns}),
+                    )?;
+                }
+                ShellEvent::InterruptSent { process_group } => {
+                    self.store.append_observation(
+                        run_id,
+                        "interrupt_sent",
+                        json!({"process_group": process_group}),
+                    )?;
+                }
+                ShellEvent::TerminationSent {
+                    signal,
+                    process_group,
+                } => {
+                    self.store.append_observation(
+                        run_id,
+                        "termination_sent",
+                        json!({"signal": signal, "process_group": process_group}),
+                    )?;
+                }
+                ShellEvent::Error { operation, message } => {
+                    self.store.append_observation(
+                        run_id,
+                        "controller_error",
+                        json!({"operation": operation, "message": message}),
+                    )?;
+                }
+            }
+            Ok(())
+        }
+
+        fn prepare_and_dispatch_next(&mut self, run_id: &str) -> Result<(), EngineError> {
+            let (approval_id, next) = {
+                let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+                (live.queue_approval_id.clone(), live.remaining.pop_front())
+            };
+            let Some(step_id) = next else {
+                self.store.set_advancement(
+                    run_id,
+                    AdvancementState::AwaitingApproval,
+                    "approval_unit_completed",
+                )?;
+                return Ok(());
+            };
+            let attempt = self
+                .store
+                .prepare_next(run_id, &approval_id, &step_id, "automatic")?;
+            self.live
+                .get_mut(run_id)
+                .ok_or_else(|| no_live(run_id))?
+                .active = Some(attempt);
+            self.dispatch_active(run_id)
+        }
+
+        fn check_timeouts(&mut self) -> Result<(), EngineError> {
+            let timed_out: Vec<_> = self
+                .live
+                .iter()
+                .filter(|(_, live)| {
+                    live.deadline
+                        .is_some_and(|deadline| deadline <= Instant::now())
+                        && live.cancellation.is_none()
+                })
+                .map(|(run_id, _)| run_id.clone())
+                .collect();
+            for run_id in timed_out {
+                let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
+                live.cancellation = Some(CancellationReason::Timeout);
+                live.deadline = None;
+                self.store
+                    .append_observation(&run_id, "timeout_elapsed", json!({}))?;
+                live.controller.interrupt()?;
+            }
+            Ok(())
+        }
+    }
+
+    fn resolve_selection(
+        version: &VersionSnapshot,
+        selection: StepSelection,
+    ) -> Result<(ApprovalScope, Vec<String>, Vec<String>), EngineError> {
+        let document_ids: Vec<_> = version
+            .steps
+            .iter()
+            .map(|step| step.step_id.clone())
+            .collect();
+        let (scope, ids) = match selection {
+            StepSelection::One(id) => (ApprovalScope::One, vec![id]),
+            StepSelection::Selected(ids) => (ApprovalScope::Selected, ids),
+            StepSelection::All => (ApprovalScope::All, document_ids.clone()),
+        };
+        if ids.is_empty() || ids.iter().collect::<HashSet<_>>().len() != ids.len() {
+            return Err(EngineError::InvalidIntent(
+                "execution selection must contain distinct step IDs".into(),
+            ));
+        }
+        let selected_in_document_order: Vec<_> = document_ids
+            .iter()
+            .filter(|id| ids.contains(id))
+            .cloned()
+            .collect();
+        if selected_in_document_order != ids {
+            return Err(EngineError::InvalidIntent(
+                "selected steps must exist and be supplied in document order".into(),
+            ));
+        }
+        let hashes = ids
+            .iter()
+            .map(|id| Ok(step_by_id(version, id)?.execution_sha256.clone()))
+            .collect::<Result<_, EngineError>>()?;
+        Ok((scope, ids, hashes))
+    }
+
+    fn step_by_id<'a>(
+        version: &'a VersionSnapshot,
+        step_id: &str,
+    ) -> Result<&'a StepDefinition, EngineError> {
+        version
+            .steps
+            .iter()
+            .find(|step| step.step_id == step_id)
+            .ok_or_else(|| {
+                EngineError::InvalidIntent(format!("step '{step_id}' is not in the run snapshot"))
+            })
+    }
+
+    fn no_live(run_id: &str) -> EngineError {
+        EngineError::InvalidIntent(format!("run '{run_id}' has no live shell"))
+    }
+
+    fn validate_bash_syntax(version: &VersionSnapshot) -> Result<(), EngineError> {
+        use std::io::Write as _;
+
+        for step in &version.steps {
+            let mut child = Command::new("/bin/bash")
+                .args(["--noprofile", "--norc", "-n"])
+                .env_clear()
+                .stdin(Stdio::piped())
+                .stdout(Stdio::null())
+                .stderr(Stdio::piped())
+                .spawn()
+                .map_err(ControllerError::Io)?;
+            child
+                .stdin
+                .take()
+                .expect("piped stdin exists")
+                .write_all(step.execution_text.as_bytes())
+                .map_err(ControllerError::Io)?;
+            let output = child.wait_with_output().map_err(ControllerError::Io)?;
+            if !output.status.success() {
+                return Err(EngineError::SyntaxCheck {
+                    step_id: step.step_id.clone(),
+                    diagnostic: String::from_utf8_lossy(&output.stderr).trim().into(),
+                });
+            }
+        }
+        Ok(())
+    }
+
+    fn observe_shell_version() -> Result<String, EngineError> {
+        let output = Command::new("/bin/bash")
+            .arg("--version")
+            .env_clear()
+            .output()
+            .map_err(ControllerError::Io)?;
+        if !output.status.success() {
+            return Err(EngineError::InvalidIntent(
+                "could not identify the configured Bash adapter".into(),
+            ));
+        }
+        Ok(String::from_utf8_lossy(&output.stdout)
+            .lines()
+            .next()
+            .unwrap_or("unknown Bash version")
+            .into())
+    }
+}
+
+#[cfg(target_os = "macos")]
+pub use macos::{EngineError, ExecutionEngine};

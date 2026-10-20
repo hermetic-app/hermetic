@@ -238,6 +238,20 @@ dependencies = [
 ]
 
 [[package]]
+name = "hermetic-engine"
+version = "0.1.0"
+dependencies = [
+ "hermetic-core",
+ "hermetic-shell",
+ "rusqlite",
+ "serde",
+ "serde_json",
+ "sha2",
+ "tempfile",
+ "uuid",
+]
+
+[[package]]
 name = "hermetic-ffi"
 version = "0.1.0"
 dependencies = [

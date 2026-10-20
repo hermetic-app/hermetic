@@ -1,6 +1,7 @@
 [workspace]
 members = [
     "crates/hermetic-core",
+    "crates/hermetic-engine",
     "crates/hermetic-ffi",
     "crates/hermetic-shell",
 ]
