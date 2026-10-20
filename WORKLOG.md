@@ -16,7 +16,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | --- | --- | --- | --- |
 | 00 | Repository foundation: Establish a reproducible development workspace and documentation conventions without pretending the application already exists. | Complete | STAGE-00-001; portable checks and the macOS Swift/Rust smoke path passed. Stage 01 is next. |
 | 01 | Persistent terminal and shell prototype: Resolve terminal embedding and persistent execution with real evidence; establish the contract the production engine can rely on. | Complete | STAGE-01-001; P1–P4 passed with a controller-owned PTY and replaceable SwiftTerm fallback. Stage 02 is next. |
-| 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Not started | Read [stage prompt](docs/stages/02-runbook-core.md); verify prerequisites first. |
+| 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Complete | STAGE-02-001; parser/history/diff checks and the full repository regression pass. Stage 03 is next. |
 | 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Not started | Read [stage prompt](docs/stages/03-execution-engine.md); verify prerequisites first. |
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Not started | Read [stage prompt](docs/stages/04-secrets-capture-recovery.md); verify prerequisites first. |
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Not started | Read [stage prompt](docs/stages/05-native-operator-ui.md); verify prerequisites first. |
@@ -38,6 +38,75 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TERM-02 | Reject Ghostty v1.3.1 for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | Ghostty has no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
 
 ## Change entries
+
+### STAGE-02-001 — 2026-10-20T07:41:47Z — Runbook core
+
+Objective: build the portable parser, immutable runbook version repository, and full-source/command comparison APIs without adding any process-launch or execution authority.
+
+Status: in progress.
+
+Planned scope:
+
+- Parse original UTF-8 Markdown once through a CommonMark-compatible event/AST path for both rendering data and executable extraction.
+- Enforce the exact marked-fence grammar, Bash-only v1 dialect, stable step IDs, source/block/step limits, NUL rules, source spans, parser version, and separate source/execution hashes.
+- Store projects, sessions, multiple runbooks, immutable versions, steps, findings, author metadata, idempotency receipts, and explicit execution-reference metadata in transactional SQLite migrations with foreign keys.
+- Make runbook creation/update atomic: compare-and-swap the head and store the receipt in the same transaction; identical retries return the original receipt while changed retries and stale parents append nothing.
+- Produce full-source and stable-ID command comparisons covering additions, removals, modifications, reorder, shell changes, parser-version warnings, and prose-only changes.
+- Test invalid stored documents separately from request-level failures, concurrent updates, immutable run snapshots, default-prior/last-executed lookup, partial execution context, and the absence of any process-launch path.
+
+Initial evidence:
+
+- Clean worktree at stage start on commit `f956b46` (`STAGE 01`).
+- Stage 00 protocol and Stage 01 shell/controller checks are implemented; Stage 02 will not call or depend on `hermetic-shell`.
+- `rusqlite` 0.32.1 and its native dependencies are locally cached. A CommonMark parser dependency still needs to be pinned and resolved before implementation.
+
+Initial next action: select and pin the CommonMark parser, then implement parser/domain types before the transactional repository.
+
+Material decisions at 2026-10-20T07:52:42Z:
+
+- Accepted [ADR 0003](docs/decisions/0003-runbook-core-contract.md). One `pulldown-cmark` 0.13.4 event stream owns rendering spans and executable extraction; stored parser version is `hermetic-commonmark-1`.
+- Preserve exact source bytes/hash separately from the CommonMark LF-normalized literal/hash. Only exact Bash markers become executable; invalid UTF-8 and limits reject the request, while document grammar, duplicate-ID, and executable-NUL findings are stored but execution-ineligible.
+- Keep duplicate extracted candidates in invalid snapshots by ordinal rather than enforcing a database step-ID uniqueness constraint that would discard review evidence.
+- Serialize writers with an immediate SQLite transaction. Idempotency lookup precedes head validation, so an identical late retry returns its original receipt; append, CAS head/revision, and receipt commit atomically.
+- Interpret reorder as a change in relative order among matched stable IDs. Added/removed steps do not make every shifted ordinal look reordered. Cross-lineage comparison remains an explicit mode.
+- Stage 02 records validated partial execution references only as diff context and contains no process-launch path. The proposed clean-process Bash syntax diagnostic remains for the later execution-adapter boundary.
+
+Focused evidence at 2026-10-20T07:54:31Z:
+
+- `cargo clippy --offline --locked --package hermetic-core --all-targets -- -D warnings` passed.
+- `cargo test --offline --locked --package hermetic-core` passed: 4 foundation unit tests and 12 runbook-core integration tests.
+- The integration suite includes a two-connection SQLite race with one winner/one stale-parent conflict, late idempotent replay after a newer head, invalid stored versions, immutable detached snapshots, exact source/execution hashes, explicit baseline context, and a process-launch surface guard.
+
+Status: complete at 2026-10-20T07:54:31Z.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/src/model.rs`, `parser.rs` | Added the versioned CommonMark runbook model, exact source/execution hashes, spans, limits, Bash marker validation, inert-fence handling, findings, and LF-normalized extraction from one parser event stream. | Make reviewed source and future dispatched bytes share one parsing contract without regular-expression extraction. |
+| `crates/hermetic-core/migrations/0001_runbook_core.sql`, `repository.rs` | Added transactional schema migration, per-connection foreign keys, WAL file repositories, projects/sessions/multiple runbooks, immutable versions/steps/findings/authors, head revisions, atomic CAS/idempotency, detached snapshots, and validated partial execution references. | Preserve history and make retry/race outcomes explicit without granting execution authority. |
+| `crates/hermetic-core/src/diff.rs` | Added exact full-source and stable-ID command comparisons for add/remove/text/shell/relative-order changes, prose-only classification, parser warnings, and explicit cross-lineage scope. | Give later operator interfaces honest review data without semantic-equivalence claims. |
+| `fixtures/runbooks`, `crates/hermetic-core/tests/runbook_core.rs` | Added textual/hex edge fixtures and 12 integration tests, including a real two-connection writer race, durable replay across changed parser limits, and static process-launch guard. | Exercise the named Stage 02 happy paths and failure boundaries with harmless data. |
+| Cargo manifests/lockfile | Pinned `pulldown-cmark` 0.13.4, `rusqlite` 0.32.1 with bundled SQLite, and `uuid` 1.23.2. | Make the portable parse/storage contract reproducible. |
+| README, [ADR 0003](docs/decisions/0003-runbook-core-contract.md), [Stage 02 validation](docs/validation/stage-02-runbook-core.md) | Updated status, commands, decisions, evidence, and boundaries. | Keep the documented project state aligned with the implementation. |
+
+Verification:
+
+| Command | Target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo clippy --offline --locked --package hermetic-core --all-targets -- -D warnings` | Portable Stage 02 core | Passed | Library and all test targets compiled without warnings. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo test --offline --locked --package hermetic-core` | Portable Stage 02 core | Passed: 4 foundation unit tests and 12 runbook-core integration tests | Parser fixtures, invalid/request separation, hash/diff behavior, migrations/history, CAS/idempotency race, durable replay, snapshots, baselines, cross-lineage scope, and no-process surface. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin make check` | Full Stage 00–02 repository on arm64 macOS | Passed | Toolchain/format checks, strict Clippy, 35 Rust tests, Swift build, and correlated macOS foundation smoke passed; see [validation report](docs/validation/stage-02-runbook-core.md). |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers:
+
+- Stage 02 has no process-launch or execution API. The proposed clean-process Bash syntax diagnostic is intentionally deferred to the Stage 03 shell-adapter validation boundary; it was not run and is not claimed here.
+- Rendering nodes/spans are portable data only. The future native renderer must enforce raw-HTML suppression, remote-resource blocking, and operator-only link opening.
+- The line diff is exact and bounded but does not promise a minimal edit script or semantic equivalence. Only Bash markers are executable; preserved `Other` shell labels exist solely for imported/future historical comparison.
+- Execution references are validated comparison metadata, not evidence that a run occurred. Stage 03 must attach actual lifecycle records to immutable version snapshots.
+
+Next action: Stage 03 — implement the explicit run/approval lifecycle and connect immutable reviewed execution text to the proven Stage 01 controller without giving submission an execution path.
 
 ### STAGE-01-001 — 2026-10-19T05:17:51Z — Persistent shell prototype
 

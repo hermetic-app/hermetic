@@ -1,7 +1,13 @@
 //! Portable command/event boundary for Hermetic.
 //!
-//! Stage 00 intentionally implements only a foundation probe. It does not
-//! parse Markdown, launch processes, or grant execution authority.
+//! The core owns the versioned protocol plus portable runbook parsing,
+//! immutable history, and comparison behavior. It has no process-launch or
+//! execution-authority API.
+
+pub mod diff;
+pub mod model;
+pub mod parser;
+pub mod repository;
 
 use std::fmt;
 

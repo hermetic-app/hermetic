@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–01 are implemented. A disposable macOS harness proves a controller-owned Bash PTY, explicit completion channel, manual-input gate, and replaceable SwiftTerm renderer. It is prototype evidence, not the operator application; Markdown parsing, persistence, MCP behavior, and production execution orchestration remain unimplemented.
+**Current status:** Stages 00–02 are implemented. The portable core now parses marked CommonMark fences through one extraction path, stores immutable runbook history in transactional SQLite, and produces source/stable-step diffs. The Stage 01 macOS shell/terminal path remains prototype evidence; approvals, run lifecycle orchestration, secrets, MCP behavior, and the production operator UI are not implemented.
 
 ## Intended behavior
 
@@ -53,6 +53,13 @@ Run the portable checks independently of the macOS harness:
 
 ```sh
 make check-portable
+```
+
+Run only the Stage 02 parser, history, and diff checks:
+
+```sh
+cargo clippy --locked --package hermetic-core --all-targets -- -D warnings
+cargo test --locked --package hermetic-core
 ```
 
 Build and exercise the Swift-to-Rust boundary on macOS:
