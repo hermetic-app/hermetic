@@ -1,0 +1,1 @@
+test "$PWD" = "$HOME/nested"

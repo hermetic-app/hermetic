@@ -33,4 +33,5 @@ Thumbs.db
 /.build/
 /.swiftpm/
 /DerivedData/
+/prototypes/macos-terminal/.build/
 

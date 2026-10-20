@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stage 00 repository foundation implemented. The portable Rust protocol core and macOS Swift harness compile and pass their smoke checks; Markdown parsing, terminal integration, command execution, persistence, MCP behavior, and the operator application are not implemented.
+**Current status:** Stages 00–01 are implemented. A disposable macOS harness proves a controller-owned Bash PTY, explicit completion channel, manual-input gate, and replaceable SwiftTerm renderer. It is prototype evidence, not the operator application; Markdown parsing, persistence, MCP behavior, and production execution orchestration remain unimplemented.
 
 ## Intended behavior
 
@@ -62,13 +62,30 @@ make build-macos
 make smoke-macos
 ```
 
-Run all Stage 00 checks:
+Run all implemented checks:
 
 ```sh
 make check
 ```
 
-`make format` rewrites Rust and Swift sources; `make check-format` only verifies formatting. The macOS harness sends a non-executing foundation probe through the C ABI. It is not the final application and cannot execute runbooks.
+Run the Stage 01 real-PTY checks on macOS:
+
+```sh
+make check-shell
+cargo run --locked --package hermetic-shell --example validate
+```
+
+Build and manually exercise the disposable terminal renderer:
+
+```sh
+make setup-terminal-prototype
+make build-terminal-prototype
+make run-terminal-prototype
+```
+
+The setup target clones SwiftTerm at the exact tested commit and applies the committed one-line adapter patch. The build emits an unsigned local `.app` under ignored prototype build output. The Demo, Restore, Pager, Manual input, Resume, and Interrupt controls exercise the Stage 01 boundary; this harness must not be treated as production UI.
+
+`make format` rewrites Rust and Swift sources; `make check-format` only verifies formatting. The Stage 00 macOS harness sends a non-executing foundation probe through the C ABI. The Stage 01 shell harness executes only the committed harmless fixtures or text deliberately entered into the local prototype.
 
 ## Execution and data boundaries
 

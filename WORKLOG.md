@@ -15,7 +15,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | Stage | Objective | Status | Evidence / next action |
 | --- | --- | --- | --- |
 | 00 | Repository foundation: Establish a reproducible development workspace and documentation conventions without pretending the application already exists. | Complete | STAGE-00-001; portable checks and the macOS Swift/Rust smoke path passed. Stage 01 is next. |
-| 01 | Persistent terminal and shell prototype: Resolve terminal embedding and persistent execution with real evidence; establish the contract the production engine can rely on. | Not started | Read [stage prompt](docs/stages/01-terminal-shell-prototype.md); verify prerequisites first. |
+| 01 | Persistent terminal and shell prototype: Resolve terminal embedding and persistent execution with real evidence; establish the contract the production engine can rely on. | Complete | STAGE-01-001; P1–P4 passed with a controller-owned PTY and replaceable SwiftTerm fallback. Stage 02 is next. |
 | 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Not started | Read [stage prompt](docs/stages/02-runbook-core.md); verify prerequisites first. |
 | 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Not started | Read [stage prompt](docs/stages/03-execution-engine.md); verify prerequisites first. |
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Not started | Read [stage prompt](docs/stages/04-secrets-capture-recovery.md); verify prerequisites first. |
@@ -34,8 +34,72 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | PLAN-01 | SwiftUI/AppKit, portable Rust engine, replaceable Ghostty adapter, Bash, SQLite, Keychain, stdio bridge. | Proposed; validate during implementation | Technical specification section 3; not an implemented stack. |
 | PLAN-02 | Shell integration/embedding mechanisms are engineering choices to resolve through working options. | Agreed engineering discretion | Technical specification section 2.1. |
 | FOUND-01 | Use a portable Rust core, a separate panic-contained C ABI adapter, and a Swift native host; pass only versioned messages and opaque owned responses across FFI. | Accepted for the foundation | [ADR 0001](docs/decisions/0001-rust-swift-foundation.md) and [Stage 00 validation](docs/validation/stage-00-foundation.md). |
+| TERM-01 | Let one serialized Rust controller own the Bash PTY, explicit completion socket, gated writes, resize, and process-group signals. Never infer completion from terminal text. | Accepted for the shell contract | [ADR 0002](docs/decisions/0002-terminal-shell-prototype.md) and [Stage 01 validation](docs/validation/terminal-shell-prototype.md). |
+| TERM-02 | Reject Ghostty v1.3.1 for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | Ghostty has no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
 
 ## Change entries
+
+### STAGE-01-001 — 2026-10-19T05:17:51Z — Persistent shell prototype
+
+Objective: prove a controller-owned Bash PTY, explicit completion channel, write-time manual-input gate, and replaceable native terminal renderer contract with real adverse-case evidence.
+
+Status: complete at 2026-10-19T05:41:39Z.
+
+Planned scope:
+
+- Add a disposable Rust shell-controller prototype whose single worker owns the PTY, control channel, process group signalling, resize operations, and bounded command/event queues.
+- Source exact, integrity-checked step files at Bash top level; recognize completion only through a bounded control record rather than prompt text.
+- Exercise at least 20 stateful blocks plus shell-loss, tampering, redirection, trap, background-output, stopped-job, signal, cancellation, escalation, and manual-gate cases.
+- Add a pinned SwiftTerm renderer experiment because Ghostty v1.3.1 cannot accept an externally owned PTY byte stream; keep the adapter replaceable and record the evidence in an ADR.
+- Publish P1–P4 results without treating unperformed manual checks as passes.
+
+Initial evidence:
+
+- Clean worktree at stage start on commit `6124498` (`STAGE 00`).
+- `/bin/bash` 3.2.57, Rust 1.90.0, Swift 6.3.3, Xcode 26.6, and the macOS 26.5 SDK are locally available.
+- Installed Ghostty v1.3.1 and its matching source commit `332b2aefc6e72d363aa93ab6ecfc86eeeeb5ed28` were inspected. Its surface API creates and owns the PTY and exposes no supported external-PTY/raw-output adapter.
+- SwiftTerm v1.99.0 commit `2dad6a1e516f755bed77cf9bbd09455062f54758` accepts external terminal bytes. A one-line access-level patch can separate human keyboard delivery from terminal protocol replies.
+
+Initial next action: implement and test the Rust controller contract, then connect the disposable macOS renderer harness and record validation.
+
+Decisions and rationale:
+
+- Accepted [ADR 0002](docs/decisions/0002-terminal-shell-prototype.md). The supported Ghostty v1.3.1 API cannot consume an externally owned PTY, so the prototype uses SwiftTerm behind a narrow, replaceable byte/input/resize adapter.
+- Completion uses bounded records on inherited fd 9 with generation, attempt ID, status, and cwd. PTY bytes, prompts, and fake control text cannot complete an attempt.
+- Source bytes are stored mode 0600 under a mode-0700 run directory, SHA-256 checked at dispatch, and sourced at Bash top level. Nonzero completion and manual mode close readiness until explicit resume.
+- Human input carries a gate epoch checked by the serialized writer. Protocol replies use a separate command, bypass the human gate only during an active attempt, and are rejected at an idle prompt.
+- Interrupt, terminate, and force-kill are explicit distinct operations. No timer automatically escalates and no shell/control loss becomes success or retry.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-shell` | Added the macOS real-PTY controller, Bash/control-channel lifecycle, bounded event contract, source integrity checks, gate/resume behavior, process signalling, JSON-lines prototype bridge, runnable fixture validator, 14 integration tests, and an integrity fault-injection test. | Establish a working shell contract before the production execution engine. |
+| `fixtures/shell` | Added 26 representative exact source blocks and isolated fixtures for control loss, `exit`, `exec`, `set -e`, read/no-echo, stopped Bash, and ignored SIGINT. | Exercise state persistence and named adverse/interactive semantics with harmless reviewed text. |
+| `prototypes/macos-terminal` and prototype scripts | Added the pinned SwiftTerm checkout/patch workflow, AppKit renderer harness, unsigned local app bundle, build/run scripts, and pinned transitive resolution. | Prove the controller-owned PTY can drive a native terminal without giving the renderer execution authority. |
+| `Makefile`, `README.md`, Cargo workspace/lockfile, `.gitignore` | Added Stage 01 check/build/run entry points, exact Rust dependencies, instructions, and ignored generated prototype output. | Make evidence reproducible while keeping vendored/build output out of source control. |
+| ADR 0002 and Stage 01 validation report | Recorded the Ghostty rejection, SwiftTerm fallback, stable controller contract, P1–P4 outcomes, exact versions, procedures, and limits. | Preserve the evidence and prevent the prototype from being mistaken for production UI. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo test --offline --locked --package hermetic-shell -- --test-threads=1` | arm64 macOS 26.3.1; real `/bin/bash` 3.2.57 PTYs | Passed: 14 integration tests plus 1 integrity fault-injection test | 26 exact blocks, tampering, real resize, state/isolation, gate/reply paths, shell/control loss, signals, no-echo, stopped shell, and explicit escalation. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo clippy --offline --locked --package hermetic-shell --all-targets -- -D warnings` | Rust 1.90.0 | Passed | Library, bridge, example, and tests compiled without warnings. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin cargo run --offline --locked --package hermetic-shell --example validate` | Real Bash PTY | Passed | All 26 fixture names reported expected statuses: 23 zero; pipefail/final failure 1; top-level return 7. |
+| `make setup-terminal-prototype` then `./scripts/build-terminal-prototype.sh` | SwiftTerm `2dad6a1e…`; Swift 6.3.3/Xcode 26.6 | Passed | Exact source/patch verified; unsigned AppKit app and Rust bridge built. |
+| Manual AppKit Demo/Restore/Pager/Manual/Resume/Interrupt/full-screen sequence | Real Bash PTY rendered by SwiftTerm | Passed | Unicode, alternate screen, DSR reply, selection/copy action, resize, pager, disabled/enabled typing, off-script history, and explicit resume observed; details in validation report. |
+| `RUSTUP_TOOLCHAIN=stable-aarch64-apple-darwin make check` | Full Stage 00–01 repository | Passed | Formatting, both Stage 00 crates (8 tests), shell crate (14 integration plus 1 fault-injection test), Swift/Rust foundation build and smoke all passed. |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers:
+
+- The renderer is SwiftTerm with a one-line access-level patch because Ghostty v1.3.1 has no supported external-PTY feed. Re-evaluate Ghostty if that public API changes; do not couple production engine code to SwiftTerm.
+- The JSON-lines bridge and unsigned AppKit window are disposable. They provide no Markdown parser, approval workflow, transcript persistence/encryption, recovery, secure environment resolution, MCP behavior, or release packaging.
+- Controller injection and terminal device replies can be visibly echoed by the TTY/application. Human byte contents are absent from controller events, but arbitrary terminal output is not secret.
+- Only arm64 macOS 26.3.1 and Bash 3.2.57 were tested. Clipboard copy was invoked on visibly selected synthetic text without reading the user-global clipboard back. Editor behavior was not separately run because the required real pager path passed.
+
+Next action: Stage 02 — implement the portable runbook parser, immutable version model, and differences without connecting submissions to the Stage 01 execution prototype.
 
 ### STAGE-00-001 — 2026-10-19T04:58:36Z — Repository foundation
 

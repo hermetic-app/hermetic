@@ -1,0 +1,1 @@
+export HERMETIC_FIXTURE=survives

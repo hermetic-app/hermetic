@@ -1,19 +1,32 @@
-.PHONY: doctor format check-format check-portable build-macos smoke-macos check
+.PHONY: doctor format check-format check-portable check-shell setup-terminal-prototype build-terminal-prototype run-terminal-prototype build-macos smoke-macos check
 
 doctor:
 	./scripts/check-toolchain.sh
 
 format:
 	cargo fmt --all
-	swift format format --in-place --recursive Package.swift apps/macos
+	swift format format --in-place --recursive Package.swift apps/macos prototypes/macos-terminal/Package.swift prototypes/macos-terminal/Sources
 
 check-format:
 	cargo fmt --all --check
-	swift format lint --strict --recursive Package.swift apps/macos
+	swift format lint --strict --recursive Package.swift apps/macos prototypes/macos-terminal/Package.swift prototypes/macos-terminal/Sources
 
 check-portable: doctor check-format
-	cargo clippy --workspace --all-targets --locked -- -D warnings
-	cargo test --workspace --locked
+	cargo clippy --package hermetic-core --package hermetic-ffi --all-targets --locked -- -D warnings
+	cargo test --package hermetic-core --package hermetic-ffi --locked
+
+check-shell: doctor check-format
+	cargo clippy --package hermetic-shell --all-targets --locked -- -D warnings
+	cargo test --package hermetic-shell --locked -- --test-threads=1
+
+setup-terminal-prototype:
+	./scripts/setup-swiftterm-prototype.sh
+
+build-terminal-prototype: doctor
+	./scripts/build-terminal-prototype.sh
+
+run-terminal-prototype: build-terminal-prototype
+	./scripts/run-terminal-prototype.sh
 
 build-macos: doctor
 	./scripts/build-macos.sh
@@ -21,5 +34,5 @@ build-macos: doctor
 smoke-macos: build-macos
 	./scripts/smoke-macos.sh
 
-check: check-portable smoke-macos
+check: check-portable check-shell smoke-macos
 

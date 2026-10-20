@@ -1,0 +1,13 @@
+diff --git a/Sources/SwiftTerm/Apple/AppleTerminalView.swift b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
+index f5a9f34..d370298 100644
+--- a/Sources/SwiftTerm/Apple/AppleTerminalView.swift
++++ b/Sources/SwiftTerm/Apple/AppleTerminalView.swift
+@@ -1147,7 +1147,7 @@ public final class TerminalInputSender: Sendable {
+     }
+ 
+     @MainActor
+-    func replaceDelivery(
++    public func replaceDelivery(
+         _ deliver: @escaping @Sendable ([UInt8]) -> Void
+     ) {
+         state.withLock { state in
