@@ -19,7 +19,8 @@ use crate::parser::{ParseError, parse_runbook};
 const MIGRATION_1: &str = include_str!("../migrations/0001_runbook_core.sql");
 const MIGRATION_2: &str = include_str!("../migrations/0002_execution_engine.sql");
 const MIGRATION_3: &str = include_str!("../migrations/0003_secure_environments_capture.sql");
-const SCHEMA_VERSION: i64 = 3;
+const MIGRATION_4: &str = include_str!("../migrations/0004_operator_ui.sql");
+const SCHEMA_VERSION: i64 = 4;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -140,6 +141,9 @@ impl Repository {
             }
             if version < 3 {
                 transaction.execute_batch(MIGRATION_3)?;
+            }
+            if version < 4 {
+                transaction.execute_batch(MIGRATION_4)?;
             }
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;
@@ -376,6 +380,106 @@ impl Repository {
             )
             .optional()?
             .ok_or_else(|| not_found("runbook", id))
+    }
+
+    /// List projects for operator navigation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a repository error when the database cannot be queried.
+    pub fn list_projects(&self) -> Result<Vec<Project>, RepositoryError> {
+        let connection = self.lock()?;
+        let mut statement = connection
+            .prepare("SELECT id, name, created_at FROM projects ORDER BY name, created_at")?;
+        Ok(statement
+            .query_map([], |row| {
+                Ok(Project {
+                    id: row.get(0)?,
+                    name: row.get(1)?,
+                    created_at: row.get(2)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// List sessions in one project for operator navigation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a repository error when the database cannot be queried.
+    pub fn list_sessions(&self, project_id: &str) -> Result<Vec<Session>, RepositoryError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, project_id, title, created_at FROM sessions
+             WHERE project_id = ?1 ORDER BY created_at DESC, title",
+        )?;
+        Ok(statement
+            .query_map([project_id], |row| {
+                Ok(Session {
+                    id: row.get(0)?,
+                    project_id: row.get(1)?,
+                    title: row.get(2)?,
+                    created_at: row.get(3)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// List runbooks in one session for operator navigation.
+    ///
+    /// # Errors
+    ///
+    /// Returns a repository error when the database cannot be queried.
+    pub fn list_runbooks(&self, session_id: &str) -> Result<Vec<Runbook>, RepositoryError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT id, session_id, title, head_version_id, revision FROM runbooks
+             WHERE session_id = ?1 ORDER BY title, id",
+        )?;
+        Ok(statement
+            .query_map([session_id], |row| {
+                Ok(Runbook {
+                    id: row.get(0)?,
+                    session_id: row.get(1)?,
+                    title: row.get(2)?,
+                    head_version_id: row.get(3)?,
+                    revision: row.get(4)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    /// List lightweight immutable versions in newest-first order.
+    ///
+    /// # Errors
+    ///
+    /// Returns a repository error when the database cannot be queried.
+    pub fn list_versions(
+        &self,
+        runbook_id: &str,
+    ) -> Result<Vec<crate::model::VersionSummary>, RepositoryError> {
+        let connection = self.lock()?;
+        let mut statement = connection.prepare(
+            "SELECT rv.id, rv.runbook_id, rv.parent_version_id, rv.source_sha256,
+                    rv.created_at, rv.valid, rv.execution_eligible,
+                    EXISTS(SELECT 1 FROM version_reviews vr WHERE vr.version_id = rv.id)
+             FROM runbook_versions rv WHERE rv.runbook_id = ?1
+             ORDER BY rv.created_at DESC, rv.rowid DESC",
+        )?;
+        Ok(statement
+            .query_map([runbook_id], |row| {
+                Ok(crate::model::VersionSummary {
+                    id: row.get(0)?,
+                    runbook_id: row.get(1)?,
+                    parent_version_id: row.get(2)?,
+                    source_sha256: row.get(3)?,
+                    created_at: row.get(4)?,
+                    valid: row.get(5)?,
+                    execution_eligible: row.get(6)?,
+                    reviewed: row.get(7)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
     }
 
     /// Load a detached immutable snapshot.

@@ -49,7 +49,7 @@ pub struct EnvironmentEntry {
     pub value: EnvironmentValue,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct EnvironmentSummary {
     pub id: String,
     pub project_id: String,
@@ -57,14 +57,14 @@ pub struct EnvironmentSummary {
     pub current_revision_id: String,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct EnvironmentRevisionSummary {
     pub id: String,
     pub environment_id: String,
     pub revision: u64,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct EnvironmentVariableDescriptor {
     pub name: String,
     pub secret_backed: bool,
@@ -177,9 +177,9 @@ impl EnvironmentService {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 3 {
+        if version != 4 {
             return Err(EnvironmentError::Invalid(format!(
-                "environment service requires schema version 3, found {version}"
+                "environment service requires schema version 4, found {version}"
             )));
         }
         let key = secrets.get(MASTER_KEY_ID)?;

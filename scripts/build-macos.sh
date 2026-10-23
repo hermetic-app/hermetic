@@ -3,6 +3,12 @@ set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 swift_state="$repository_root/.build/swift-state"
+swiftterm_cache="$repository_root/prototypes/macos-terminal/.build/state/cache"
+
+if [ ! -d "$repository_root/prototypes/macos-terminal/.build/vendor/SwiftTerm" ]; then
+  echo "SwiftTerm is not prepared; run: make setup-terminal-prototype" >&2
+  exit 1
+fi
 
 mkdir -p "$swift_state/cache" "$swift_state/config" "$swift_state/security" \
   "$swift_state/module-cache" "$swift_state/scratch"
@@ -10,12 +16,18 @@ export CLANG_MODULE_CACHE_PATH="$swift_state/module-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$swift_state/module-cache"
 
 cd "$repository_root"
-cargo build --package hermetic-ffi --locked
+cargo build --package hermetic-ffi --package hermetic-engine --bin operator-bridge --locked
 swift build \
   --disable-sandbox \
-  --cache-path "$swift_state/cache" \
+  --cache-path "$swiftterm_cache" \
   --config-path "$swift_state/config" \
   --security-path "$swift_state/security" \
   --scratch-path "$swift_state/scratch" \
   -Xlinker "$repository_root/target/debug/libhermetic_ffi.a"
+
+app="$repository_root/.build/Hermetic Operator.app"
+mkdir -p "$app/Contents/MacOS"
+cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Contents/Info.plist"
+cp "$swift_state/scratch/debug/hermetic-operator" "$app/Contents/MacOS/hermetic-operator"
+echo "built $app"
 

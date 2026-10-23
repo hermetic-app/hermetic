@@ -10,8 +10,8 @@ use uuid::Uuid;
 
 use crate::model::{
     AdvancementState, ApprovalRecord, ApprovalScope, AttemptLifecycle, AttemptOutcome,
-    CaptureState, ControllerReadiness, ManualIntervalRecord, RunEventRecord, RunLifecycle,
-    RunRecord, RunSettings, StepAttemptRecord,
+    CaptureState, ControllerReadiness, ManualIntervalRecord, RunAnnotationRecord, RunEventRecord,
+    RunLifecycle, RunRecord, RunSettings, StepAttemptRecord, VersionReviewRecord,
 };
 
 #[derive(Debug)]
@@ -61,9 +61,9 @@ impl ExecutionStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 3 {
+        if version != 4 {
             return Err(StoreError::InvalidRequest(format!(
-                "execution store requires schema version 3, found {version}"
+                "execution store requires schema version 4, found {version}"
             )));
         }
         Ok(Self { connection })
@@ -737,6 +737,96 @@ impl ExecutionStore {
                     end_event_sequence: row.get(3)?,
                     affected_attempt_id: row.get(4)?,
                     created_at: row.get(5)?,
+                })
+            })?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn list_runs(&self) -> Result<Vec<RunRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, version_id, environment_revision_id, host_id, shell_path,
+                    shell_version, shell_flags_json, initial_cwd, timeout_ms,
+                    CASE WHEN production_secure = 0 THEN 1 ELSE 0 END,
+                    lifecycle, controller_readiness, advancement, capture_state,
+                    manual_enabled, revision, started_at, finished_at,
+                    shell_exit_status, shell_exit_signal, created_at
+             FROM runs ORDER BY created_at DESC, rowid DESC",
+        )?;
+        Ok(statement
+            .query_map([], run_from_row)?
+            .collect::<Result<_, _>>()?)
+    }
+
+    pub fn mark_reviewed(
+        &mut self,
+        version_id: &str,
+        operator_id: &str,
+    ) -> Result<VersionReviewRecord, StoreError> {
+        if operator_id.trim().is_empty() {
+            return Err(StoreError::InvalidRequest(
+                "review requires a nonempty operator ID".into(),
+            ));
+        }
+        let reviewed_at = utc_now(&self.connection)?;
+        self.connection.execute(
+            "INSERT INTO version_reviews(version_id, operator_id, reviewed_at)
+             VALUES (?1, ?2, ?3)
+             ON CONFLICT(version_id) DO UPDATE SET operator_id = excluded.operator_id,
+                 reviewed_at = excluded.reviewed_at",
+            params![version_id, operator_id, reviewed_at],
+        )?;
+        Ok(VersionReviewRecord {
+            version_id: version_id.into(),
+            operator_id: operator_id.into(),
+            reviewed_at,
+        })
+    }
+
+    pub fn add_annotation(
+        &mut self,
+        run_id: &str,
+        operator_id: &str,
+        body: &str,
+    ) -> Result<RunAnnotationRecord, StoreError> {
+        if operator_id.trim().is_empty() || body.trim().is_empty() {
+            return Err(StoreError::InvalidRequest(
+                "annotation requires a nonempty operator and body".into(),
+            ));
+        }
+        let annotation = RunAnnotationRecord {
+            id: new_id(),
+            run_id: run_id.into(),
+            operator_id: operator_id.into(),
+            body: body.into(),
+            created_at: utc_now(&self.connection)?,
+        };
+        self.connection.execute(
+            "INSERT INTO run_annotations(id, run_id, operator_id, body, created_at)
+             VALUES (?1, ?2, ?3, ?4, ?5)",
+            params![
+                annotation.id,
+                annotation.run_id,
+                annotation.operator_id,
+                annotation.body,
+                annotation.created_at
+            ],
+        )?;
+        Ok(annotation)
+    }
+
+    pub fn list_annotations(&self, run_id: &str) -> Result<Vec<RunAnnotationRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT id, run_id, operator_id, body, created_at FROM run_annotations
+             WHERE run_id = ?1 ORDER BY created_at, rowid",
+        )?;
+        Ok(statement
+            .query_map([run_id], |row| {
+                Ok(RunAnnotationRecord {
+                    id: row.get(0)?,
+                    run_id: row.get(1)?,
+                    operator_id: row.get(2)?,
+                    body: row.get(3)?,
+                    created_at: row.get(4)?,
                 })
             })?
             .collect::<Result<_, _>>()?)

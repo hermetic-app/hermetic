@@ -22,6 +22,7 @@ pub use store::StoreError;
 compile_error!("the Stage 03 execution adapter currently supports macOS only");
 
 #[cfg(target_os = "macos")]
+#[allow(clippy::missing_errors_doc)]
 mod macos {
     use std::collections::{HashMap, HashSet, VecDeque};
     use std::fmt;
@@ -32,7 +33,11 @@ mod macos {
     use std::thread;
     use std::time::{Duration, Instant};
 
-    use hermetic_core::model::{StepDefinition, VersionSnapshot};
+    use hermetic_core::diff::{ComparisonScope, VersionComparison};
+    use hermetic_core::model::{
+        ComparisonBaselines, Project, Runbook, Session, StepDefinition, VersionSnapshot,
+        VersionSummary,
+    };
     use hermetic_core::repository::{Repository, RepositoryError};
     use hermetic_shell::{ControllerError, Event as ShellEvent, ShellController};
     use serde_json::json;
@@ -45,6 +50,9 @@ mod macos {
         OperatorIntent, RunEventRecord, RunRecord, RunSettings, StepAttemptRecord, StepSelection,
     };
     use crate::store::{ExecutionStore, StoreError};
+    use crate::{
+        LiveOutputBatch, RunAnnotationRecord, StreamingMasker, VersionReviewRecord, masked_view,
+    };
 
     #[derive(Debug)]
     pub enum EngineError {
@@ -227,6 +235,10 @@ mod macos {
         manual_enabled: bool,
         resume_target: AdvancementState,
         capture: Option<CaptureWorker>,
+        view_masker: StreamingMasker,
+        live_view: VecDeque<Vec<u8>>,
+        live_view_bytes: usize,
+        live_view_dropped: bool,
     }
 
     pub struct ExecutionEngine {
@@ -625,6 +637,112 @@ mod macos {
             Ok(self.store.list_manual_intervals(run_id)?)
         }
 
+        pub fn list_projects(&self) -> Result<Vec<Project>, EngineError> {
+            Ok(self.versions.list_projects()?)
+        }
+
+        pub fn list_sessions(&self, project_id: &str) -> Result<Vec<Session>, EngineError> {
+            Ok(self.versions.list_sessions(project_id)?)
+        }
+
+        pub fn list_runbooks(&self, session_id: &str) -> Result<Vec<Runbook>, EngineError> {
+            Ok(self.versions.list_runbooks(session_id)?)
+        }
+
+        pub fn list_versions(&self, runbook_id: &str) -> Result<Vec<VersionSummary>, EngineError> {
+            Ok(self.versions.list_versions(runbook_id)?)
+        }
+
+        pub fn load_version(&self, version_id: &str) -> Result<VersionSnapshot, EngineError> {
+            Ok(self.versions.load_version(version_id)?)
+        }
+
+        pub fn compare_versions(
+            &self,
+            before_id: &str,
+            after_id: &str,
+        ) -> Result<VersionComparison, EngineError> {
+            Ok(self
+                .versions
+                .compare(before_id, after_id, ComparisonScope::SameRunbook)?)
+        }
+
+        pub fn comparison_baselines(
+            &self,
+            version_id: &str,
+        ) -> Result<ComparisonBaselines, EngineError> {
+            Ok(self.versions.comparison_baselines(version_id)?)
+        }
+
+        pub fn list_runs(&self) -> Result<Vec<RunRecord>, EngineError> {
+            Ok(self.store.list_runs()?)
+        }
+
+        pub fn mark_reviewed(
+            &mut self,
+            version_id: &str,
+            operator_id: &str,
+        ) -> Result<VersionReviewRecord, EngineError> {
+            Ok(self.store.mark_reviewed(version_id, operator_id)?)
+        }
+
+        pub fn add_annotation(
+            &mut self,
+            run_id: &str,
+            operator_id: &str,
+            body: &str,
+        ) -> Result<RunAnnotationRecord, EngineError> {
+            Ok(self.store.add_annotation(run_id, operator_id, body)?)
+        }
+
+        pub fn list_annotations(
+            &self,
+            run_id: &str,
+        ) -> Result<Vec<RunAnnotationRecord>, EngineError> {
+            Ok(self.store.list_annotations(run_id)?)
+        }
+
+        #[must_use]
+        pub fn live_run_ids(&self) -> Vec<String> {
+            self.live.keys().cloned().collect()
+        }
+
+        pub fn take_live_output(&mut self, run_id: &str) -> Result<LiveOutputBatch, EngineError> {
+            let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
+            let mut bytes = Vec::with_capacity(live.live_view_bytes);
+            while let Some(chunk) = live.live_view.pop_front() {
+                bytes.extend_from_slice(&chunk);
+            }
+            live.live_view_bytes = 0;
+            let dropped = std::mem::take(&mut live.live_view_dropped);
+            Ok(LiveOutputBatch {
+                bytes,
+                older_bytes_dropped_from_live_view: dropped,
+            })
+        }
+
+        pub fn read_masked_transcript(&self, run_id: &str) -> Result<Vec<u8>, EngineError> {
+            let run = self.store.get_run(run_id)?;
+            let secrets = self.secrets.as_ref().ok_or_else(|| {
+                EngineError::InvalidIntent("secure environment resolution is unavailable".into())
+            })?;
+            let resolved = EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
+                .resolve_once(&run.settings.environment_revision_id)?;
+            let masking_values = resolved
+                .masking_values
+                .iter()
+                .map(|value| value.to_vec())
+                .collect();
+            let raw = self
+                .capture
+                .as_ref()
+                .ok_or_else(|| {
+                    EngineError::InvalidIntent("encrypted capture is unavailable".into())
+                })?
+                .read_raw_operator(run_id)?;
+            Ok(masked_view(&[&raw], masking_values))
+        }
+
         /// Decrypt raw transcript bytes for the local operator surface only.
         ///
         /// # Errors
@@ -652,8 +770,8 @@ mod macos {
             let run = self.store.get_run(run_id)?;
             let version = self.versions.load_version(&run.version_id)?;
             let (scope, ids, hashes) = resolve_selection(&version, selection)?;
-            let environment = if run.settings.synthetic_disposable {
-                Vec::new()
+            let (environment, masking_values) = if run.settings.synthetic_disposable {
+                (Vec::new(), Vec::new())
             } else {
                 let secrets = self.secrets.as_ref().ok_or_else(|| {
                     EngineError::InvalidIntent(
@@ -662,11 +780,17 @@ mod macos {
                 })?;
                 let resolved = EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
                     .resolve_once(&run.settings.environment_revision_id)?;
-                resolved
+                let masking_values = resolved
+                    .masking_values
+                    .iter()
+                    .map(|value| value.to_vec())
+                    .collect();
+                let environment = resolved
                     .values
                     .into_iter()
                     .map(|(name, value)| (name, value.to_vec()))
-                    .collect()
+                    .collect();
+                (environment, masking_values)
             };
             let (approval, attempt) =
                 self.store
@@ -729,6 +853,10 @@ mod macos {
                         manual_enabled: false,
                         resume_target: AdvancementState::Automatic,
                         capture,
+                        view_masker: StreamingMasker::new(masking_values),
+                        live_view: VecDeque::new(),
+                        live_view_bytes: 0,
+                        live_view_dropped: false,
                     },
                 );
             }
@@ -820,6 +948,17 @@ mod macos {
                     let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
                     live.terminal_sequence = sequence;
                     let byte_count = bytes.len();
+                    let masked = live.view_masker.push(&bytes);
+                    if !masked.is_empty() {
+                        live.live_view_bytes += masked.len();
+                        live.live_view.push_back(masked);
+                        while live.live_view_bytes > 8 * 1024 * 1024 {
+                            if let Some(removed) = live.live_view.pop_front() {
+                                live.live_view_bytes -= removed.len();
+                                live.live_view_dropped = true;
+                            }
+                        }
+                    }
                     if let Some(capture) = live.capture.as_ref()
                         && let Err(error) = capture.write(bytes)
                     {

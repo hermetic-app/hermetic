@@ -82,6 +82,49 @@ fn prepare(engine: &mut ExecutionEngine, fixture: &Fixture) -> RunRecord {
         .expect("prepare run")
 }
 
+#[test]
+fn operator_review_navigation_and_annotations_retain_immutable_evidence() {
+    let fixture =
+        Fixture::new(b"# Review\n\n```bash hermetic:step id=inspect\nprintf 'reviewed\\n'\n```\n");
+    let mut engine = fixture.engine();
+
+    assert_eq!(engine.list_projects().unwrap()[0].id, fixture.project_id);
+    assert_eq!(
+        engine.list_sessions(&fixture.project_id).unwrap()[0].id,
+        fixture.session_id
+    );
+    assert_eq!(
+        engine.list_runbooks(&fixture.session_id).unwrap()[0].id,
+        fixture.runbook_id
+    );
+    let before = engine.list_versions(&fixture.runbook_id).unwrap();
+    assert_eq!(before.len(), 1);
+    assert!(!before[0].reviewed);
+    let source_hash = before[0].source_sha256.clone();
+
+    let review = engine
+        .mark_reviewed(&fixture.version_id, "test-operator")
+        .unwrap();
+    assert_eq!(review.version_id, fixture.version_id);
+    let after = engine.list_versions(&fixture.runbook_id).unwrap();
+    assert!(after[0].reviewed);
+    assert_eq!(after[0].source_sha256, source_hash);
+
+    let run = prepare(&mut engine, &fixture);
+    let annotation = engine
+        .add_annotation(&run.id, "test-operator", "review note")
+        .unwrap();
+    assert_eq!(annotation.body, "review note");
+    assert_eq!(engine.list_annotations(&run.id).unwrap(), vec![annotation]);
+    assert_eq!(
+        engine
+            .load_version(&fixture.version_id)
+            .unwrap()
+            .source_sha256,
+        source_hash
+    );
+}
+
 fn approve(engine: &mut ExecutionEngine, run_id: &str, selection: StepSelection) {
     let result = engine
         .apply(OperatorIntent::Approve {
@@ -192,15 +235,15 @@ fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge()
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 3);
+    assert_eq!(version, 4);
     let migration: String = connection
         .query_row(
-            "SELECT name FROM schema_migrations WHERE version = 3",
+            "SELECT name FROM schema_migrations WHERE version = 4",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(migration, "secure environments and encrypted capture");
+    assert_eq!(migration, "native operator review and annotations");
     let foreign_key_errors: u64 = connection
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)

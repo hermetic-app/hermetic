@@ -171,6 +171,18 @@ pub struct VersionSnapshot {
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct VersionSummary {
+    pub id: String,
+    pub runbook_id: String,
+    pub parent_version_id: Option<String>,
+    pub source_sha256: String,
+    pub created_at: String,
+    pub valid: bool,
+    pub execution_eligible: bool,
+    pub reviewed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 pub struct SubmissionReceipt {
     pub project_id: String,
     pub session_id: String,
@@ -206,7 +218,8 @@ pub struct SubmitVersionRequest {
     pub revision_explanation: Option<String>,
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "outcome", content = "receipt", rename_all = "snake_case")]
 pub enum SubmissionOutcome {
     Created(SubmissionReceipt),
     Replayed(SubmissionReceipt),

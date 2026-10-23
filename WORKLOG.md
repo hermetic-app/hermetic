@@ -19,7 +19,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Complete | STAGE-02-001; parser/history/diff checks and the full repository regression pass. Stage 03 is next. |
 | 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Complete | STAGE-03-001; all operator-intent, recovery, real-PTY, and full repository checks pass. Stage 04 is next. |
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Complete | STAGE-04-001; P5 and the secret/capture portions of P6 pass. Stage 05 is next. |
-| 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Not started | Read [stage prompt](docs/stages/05-native-operator-ui.md); verify prerequisites first. |
+| 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Complete | STAGE-05-001; native fixture and all automated checks pass. Stage 06 is next. |
 | 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Not started | Read [stage prompt](docs/stages/06-mcp-integration.md); verify prerequisites first. |
 | 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Not started | Read [stage prompt](docs/stages/07-disclosure-retention.md); verify prerequisites first. |
 | 08 | Release validation and distribution: Produce a reproducible macOS release candidate with honest acceptance evidence and a clear handoff. | Not started | Read [stage prompt](docs/stages/08-release-validation.md); verify prerequisites first. |
@@ -40,8 +40,73 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | EXEC-02 | Until Stage 04 secure environments/capture exist, permit only explicitly synthetic disposable runs and mark capture limited while retaining observation metadata rather than terminal bytes. | Accepted Stage 03 safety boundary | Production settings are rejected; the agent FFI has no engine dependency or operator intent surface. |
 | SEC-01 | Encrypt environment revision payloads and per-run transcript chunks with `ring` AES-256-GCM; protect the versioned wrapping key in macOS Keychain and use a separate wrapped data key per run. | Accepted for Stage 04 | [ADR 0005](docs/decisions/0005-secure-environments-capture.md) and [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md). |
 | SEC-02 | Construct the Bash environment from a fixed reviewed baseline plus one resolved immutable revision; reject startup controls/reserved names and never inherit the application environment. | Accepted for Stage 04 | Real-PTY parent-sentinel test and explicit `execve` environment construction. |
+| UI-01 | Keep the native view behind a local app-owned operator bridge; authorization, manual-input gates, capture, and immutable evidence remain in Rust services rather than Swift UI state. | Accepted for Stage 05 | [ADR 0006](docs/decisions/0006-native-operator-boundary.md) and [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md). |
 
 ## Change entries
+
+### STAGE-05-001 — 2026-10-23T23:21:17Z — Native operator workflow
+
+Objective: deliver a runnable macOS operator application that makes immutable review, environment selection, execution approval, live terminal control, and honest retained history available without moving integrity or authorization checks into the view layer.
+
+Status: complete at 2026-10-23T23:35:07Z.
+
+Planned scope:
+
+- Add operator projections for project/session/runbook navigation, review queue, immutable version reading, validation findings, and full/command-focused comparisons using the Stage 02 parser/diff results.
+- Add an app-owned local operator bridge and native AppKit application; keep the existing agent FFI free of execution/environment-value/raw-transcript authority.
+- Provide revisioned environment creation/edit/duplicate/confirmed deletion with concealed secret inputs and dependency errors from the Stage 04 service.
+- Wire one/selected/all approval, retry versus new-run restart, skip/continue, cancellation/escalation/Finish, manual-input gating/resume, resize, masked live output, and retained attempt/event/interval history.
+- Keep selected version, environment revision, host, shell/flags, initial/current cwd, approval scope, capture health, and uncertain/interrupted states visible and accessibly labelled.
+- Add close-with-live-run choice, unavailable-service/secret errors, bounded transcript rendering, remote/active Markdown suppression, keyboard/focus/paste/resize checks, and native boundary tests.
+
+Initial evidence:
+
+- Stages 02–04 are present in the current worktree: immutable parser/version/diff APIs, operator-only execution intents, explicit manual gate, encrypted capture/reconciliation, revisioned environments, and real Keychain integration all pass their recorded checks.
+- The root Swift package currently builds only a foundation smoke harness. The selected SwiftTerm v1.99.0 commit remains isolated in the Stage 01 prototype and is not yet connected to a production operator target.
+- The Rust engine is intentionally absent from `hermetic-ffi`; Stage 05 needs a separate app-owned operator boundary rather than widening the agent-facing foundation protocol.
+
+Initial next action: add read-only navigation/review projections and a narrow stateful operator bridge, then connect a testable native view model before embedding the terminal adapter.
+
+Material decisions:
+
+- Accepted [ADR 0006](docs/decisions/0006-native-operator-boundary.md). The AppKit process owns a stateful local JSON-lines child bridge; `hermetic-ffi` remains agent-safe and has no engine/operator/raw-capture dependency.
+- Reused the pinned, patched SwiftTerm renderer behind separate human-input, protocol-reply, resize, and app-local clipboard paths. The Rust controller remains the final gate and PTY owner.
+- Added schema migration 4 for version review acknowledgements and append-only run annotations. Neither operation rewrites immutable runbook versions, attempts, events, or capture evidence.
+- Bound the live masked-output queue to 8 MiB and the formatted history view to 2 MiB. Overflow is labelled in the view; encrypted capture/database evidence remains authoritative.
+- Package an unsigned local `.app` for development. Signing, notarization, and release packaging remain Stage 08 rather than being implied by a successful local build.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/migrations/0004_operator_ui.sql`, repository/model | Added schema 4, project/session/runbook/version navigation projections, review status, append-only review acknowledgements, and lightweight version summaries. | Supply a review queue without changing immutable submissions. |
+| `crates/hermetic-engine` store/model/engine | Added retained run listing/annotations, masked transcript access, live-run discovery, and an 8 MiB masked live-output queue; upgraded secure/capture services to schema 4. | Give the app honest operator projections while preserving engine ownership of gates and evidence. |
+| `crates/hermetic-engine/src/bin/operator-bridge.rs` | Added the stateful local operator-only JSON-lines service, safe demo fixture, environment management, review/diff/history calls, and every execution/manual/terminal intent. | Keep privileged operator authority separate from agent FFI. |
+| `apps/macos/HermeticOperatorKit` and tests | Added correlated bridge transport plus view-state boundaries for exact approval, version invalidation, manual/paste gating, new-run reset, live close choice, and accessible states. | Make material UI races deterministic and testable outside widgets. |
+| `apps/macos/HermeticOperatorApp` and `Packaging` | Added the AppKit navigation/review/diff/environment/execution/history window, embedded SwiftTerm, app-local clipboard, settings/capture labels, retained masked transcript, close protection, and unsigned `.app` metadata. | Deliver the runnable review-to-history operator workflow. |
+| Package/Make/scripts | Added pinned SwiftTerm dependency resolution, operator/kit targets, bridge/app build, local bundle assembly, run target, six Swift tests, and bridge smoke. | Make the native application reproducible from documented commands. |
+| README, [ADR 0006](docs/decisions/0006-native-operator-boundary.md), [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md) | Documented real setup/run commands, process boundaries, evidence, and limitations. | Keep application claims aligned with observed behavior. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | arm64 macOS 26.3.1, Rust 1.90.0 | Passed | All workspace targets, including `operator-bridge`, warning-free. |
+| `cargo test --workspace --locked --offline -- --test-threads=1` | Rust unit/integration/real PTY | Passed | 56 passed; 0 failed; one opt-in login-Keychain test ignored. |
+| `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` | Swift 6.3.3, Xcode 26.6, macOS SDK 26.5 | Passed | Unsigned `.app` built; foundation probe, 6 Swift state tests, and fresh fake-secret bridge fixture passed. |
+| `make check` | Full repository staged check | Passed | Formatting, package Clippy/tests, native build, Swift tests, and smoke path all passed before the final UI-only refinements; the broader commands above reran the final tree. |
+| Native accessibility walkthrough with isolated fake-secret database/capture | `.build/Hermetic Operator.app` on arm64 macOS | Passed | Newest version/source and command diff visible; reviewed; 3-step run succeeded with `/tmp` cwd preservation; manual on/off/resume recorded; annotation/history retained; Finish succeeded; live close showed Keep Open/End Runs and Quit. See validation report. |
+| Final fresh launch plus `git diff --check` | Final working tree | Passed | Newest changed submission selected by default; retained-run selector and explicit settings visible; no whitespace errors. |
+
+Limitations/blockers:
+
+- The application is an unsigned local development bundle. Signing, notarization, supported-version/architecture matrix, and distributable packaging remain Stage 08.
+- The real login-Keychain test remains opt-in because macOS may request user authorization; fake-store denial/missing/unavailable behavior is automated and the native walkthrough deliberately used fake secrets.
+- Exact-known-value masking remains best effort and cannot guarantee removal of transformed or encoded secrets. Raw encrypted capture stays operator-only; the live view and formatted history are deliberately bounded.
+- The local operator bridge shares app lifetime and is not an XPC service. This does not weaken controller approval/manual gates, but process hardening remains a release consideration.
+- MCP submission/discovery, result release bundles, and retention deletion are intentionally not implemented in this stage.
+
+Next action: Stage 06 — add the paired MCP bridge and agent submission workflow without exposing execution authority, environment values, raw capture, or the operator bridge.
 
 ### STAGE-04-001 — 2026-10-23T08:20:44Z — Secure environments and capture
 

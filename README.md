@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–04 are implemented. The local operator engine supports encrypted immutable environments, macOS Keychain-backed secure references, an explicit non-inherited Bash environment, and bounded AES-GCM transcript capture with reconciliation and visible storage failure. MCP behavior and the production native operator UI are not implemented.
+**Current status:** Stages 00–05 are implemented. The unsigned native macOS operator app provides immutable review/diffs, revisioned Keychain-backed environments, exact approvals, a controller-gated terminal, masked live output, explicit Finish/close handling, and retained history. MCP behavior, result disclosure/retention controls, and release distribution remain later stages.
 
 ## Intended behavior
 
@@ -68,6 +68,16 @@ Build and exercise the Swift-to-Rust boundary on macOS:
 make build-macos
 make smoke-macos
 ```
+
+Prepare the pinned SwiftTerm checkout once, build the unsigned native operator app, and run it:
+
+```sh
+make setup-terminal-prototype
+make build-macos
+make run-operator
+```
+
+The development app is assembled at `.build/Hermetic Operator.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated fixture without Keychain writes, run the executable with `HERMETIC_FAKE_SECRETS=1` plus temporary `HERMETIC_DATABASE` and `HERMETIC_CAPTURE_ROOT` paths. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable.
 
 Run all implemented checks:
 

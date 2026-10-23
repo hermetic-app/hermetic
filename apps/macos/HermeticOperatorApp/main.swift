@@ -1,0 +1,888 @@
+import AppKit
+import Foundation
+import HermeticOperatorKit
+import SwiftTerm
+
+private func dictionary(_ value: Any) -> [String: Any] { value as? [String: Any] ?? [:] }
+private func dictionaries(_ value: Any) -> [[String: Any]] { value as? [[String: Any]] ?? [] }
+private func string(_ object: [String: Any], _ key: String) -> String {
+  object[key] as? String ?? ""
+}
+
+@MainActor
+final class OperatorApp: NSObject, NSApplicationDelegate {
+  private var controller: OperatorController?
+
+  func applicationDidFinishLaunching(_ notification: Notification) {
+    let controller = OperatorController()
+    self.controller = controller
+    controller.start()
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+}
+
+@MainActor
+final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSource,
+  NSTableViewDelegate, TerminalViewDelegate
+{
+  private let bridge = BridgeClient()
+  private let window = NSWindow(
+    contentRect: NSRect(x: 0, y: 0, width: 1_280, height: 850),
+    styleMask: [.titled, .closable, .miniaturizable, .resizable],
+    backing: .buffered,
+    defer: false)
+  private let projectPopup = NSPopUpButton()
+  private let sessionPopup = NSPopUpButton()
+  private let runbookPopup = NSPopUpButton()
+  private let environmentPopup = NSPopUpButton()
+  private let runHistoryPopup = NSPopUpButton()
+  private let versionsTable = NSTableView()
+  private let stepsTable = NSTableView()
+  private let reader = NSTextView()
+  private let mode = NSSegmentedControl(
+    labels: ["Source", "Full diff", "Command diff", "History"], trackingMode: .selectOne,
+    target: nil, action: nil)
+  private let settings = NSTextField(wrappingLabelWithString: "No execution settings prepared")
+  private let findings = NSTextField(wrappingLabelWithString: "No version selected")
+  private let status = NSTextField(wrappingLabelWithString: "Starting local operator service…")
+  private let terminal = TerminalView(frame: .zero)
+  private let manual = NSButton(
+    checkboxWithTitle: "Allow manual terminal input — off script", target: nil, action: nil)
+  private let resume = NSButton(title: "Resume automation", target: nil, action: nil)
+  private let cwdField = NSTextField(string: FileManager.default.currentDirectoryPath)
+  private let annotationField = NSTextField(string: "")
+  private let historyLabel = NSTextField(wrappingLabelWithString: "No run selected")
+  private var state = OperatorViewState()
+  private var projects: [[String: Any]] = []
+  private var sessions: [[String: Any]] = []
+  private var runbooks: [[String: Any]] = []
+  private var versions: [[String: Any]] = []
+  private var environments: [[String: Any]] = []
+  private var runs: [[String: Any]] = []
+  private var steps: [[String: Any]] = []
+  private var selectedVersion: [String: Any] = [:]
+  private var comparison: [String: Any] = [:]
+  private var activeRunID: String?
+  private var selectedHistoryRunID: String?
+  private var activeRunIsLive = false
+  private var currentCWD = "unknown"
+  private var shellVersion = "detect at prepare"
+  private var timer: Timer?
+  private var appClipboard: Data?
+  private var closingAfterEndingRuns = false
+
+  func start() {
+    buildWindow()
+    let manager = FileManager.default
+    let support =
+      (try? manager.url(
+        for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
+      )) ?? URL(fileURLWithPath: NSTemporaryDirectory())
+    let root = support.appendingPathComponent("Hermetic", isDirectory: true)
+    try? manager.createDirectory(at: root, withIntermediateDirectories: true)
+    let environment = ProcessInfo.processInfo.environment
+    let executable =
+      environment["HERMETIC_OPERATOR_BRIDGE"]
+      ?? URL(fileURLWithPath: manager.currentDirectoryPath)
+      .appendingPathComponent("target/debug/operator-bridge").path
+    let database =
+      environment["HERMETIC_DATABASE"] ?? root.appendingPathComponent("hermetic.sqlite3").path
+    let capture =
+      environment["HERMETIC_CAPTURE_ROOT"] ?? root.appendingPathComponent("captures").path
+    try? manager.createDirectory(atPath: capture, withIntermediateDirectories: true)
+    bridge.onTermination = { [weak self] message in
+      self?.state.setServiceAvailable(false)
+      self?.status.stringValue = message
+      self?.setActionControlsEnabled(false)
+    }
+    do {
+      try bridge.start(
+        executable: executable, database: database, captureRoot: capture,
+        fakeSecrets: environment["HERMETIC_FAKE_SECRETS"] == "1")
+      request(["type": "bootstrap_demo"]) { [weak self] _ in
+        self?.loadProjects()
+        self?.loadRuns()
+      }
+      timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
+        Task { @MainActor in self?.poll() }
+      }
+    } catch {
+      state.setServiceAvailable(false)
+      status.stringValue = "Operator service unavailable: \(error.localizedDescription)"
+      setActionControlsEnabled(false)
+    }
+  }
+
+  private func buildWindow() {
+    window.title = "Hermetic Operator"
+    window.delegate = self
+    window.setFrameAutosaveName("HermeticOperatorWindow")
+    window.minSize = NSSize(width: 980, height: 680)
+
+    let root = NSStackView()
+    root.orientation = .vertical
+    root.spacing = 8
+    root.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
+    root.translatesAutoresizingMaskIntoConstraints = false
+
+    let navigation = NSStackView(views: [
+      label("Project"), projectPopup, label("Session"), sessionPopup, label("Runbook"),
+      runbookPopup, status,
+    ])
+    navigation.spacing = 7
+    projectPopup.target = self
+    projectPopup.action = #selector(projectChanged)
+    sessionPopup.target = self
+    sessionPopup.action = #selector(sessionChanged)
+    runbookPopup.target = self
+    runbookPopup.action = #selector(runbookChanged)
+    status.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    root.addArrangedSubview(navigation)
+
+    let review = NSSplitView()
+    review.isVertical = true
+    review.dividerStyle = .thin
+    review.addArrangedSubview(tablePane(versionsTable, title: "Review queue / immutable versions"))
+    review.addArrangedSubview(readerPane())
+    review.addArrangedSubview(tablePane(stepsTable, title: "Exact executable steps"))
+    review.setHoldingPriority(.defaultHigh, forSubviewAt: 0)
+    review.translatesAutoresizingMaskIntoConstraints = false
+    review.heightAnchor.constraint(greaterThanOrEqualToConstant: 290).isActive = true
+    root.addArrangedSubview(review)
+
+    let execution = buildExecutionControls()
+    root.addArrangedSubview(execution)
+
+    terminal.terminalDelegate = self
+    terminal.inputSender.replaceDelivery { [weak self] bytes in
+      Task { @MainActor in self?.sendHumanInput(Array(bytes)) }
+    }
+    terminal.setAccessibilityLabel("Masked live terminal output")
+    terminal.translatesAutoresizingMaskIntoConstraints = false
+    terminal.heightAnchor.constraint(greaterThanOrEqualToConstant: 220).isActive = true
+    root.addArrangedSubview(terminal)
+
+    window.contentView = NSView()
+    window.contentView?.addSubview(root)
+    NSLayoutConstraint.activate([
+      root.leadingAnchor.constraint(equalTo: window.contentView!.leadingAnchor),
+      root.trailingAnchor.constraint(equalTo: window.contentView!.trailingAnchor),
+      root.topAnchor.constraint(equalTo: window.contentView!.topAnchor),
+      root.bottomAnchor.constraint(equalTo: window.contentView!.bottomAnchor),
+    ])
+    window.center()
+    window.makeKeyAndOrderFront(nil)
+  }
+
+  private func readerPane() -> NSView {
+    mode.selectedSegment = 0
+    mode.target = self
+    mode.action = #selector(readerModeChanged)
+    reader.isEditable = false
+    reader.isRichText = false
+    reader.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    reader.setAccessibilityLabel("Immutable runbook source or diff")
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.documentView = reader
+    let mark = button("Mark reviewed", #selector(markReviewed))
+    mark.keyEquivalent = "r"
+    mark.keyEquivalentModifierMask = [.command, .shift]
+    let header = NSStackView(views: [mode, mark])
+    let stack = NSStackView(views: [header, findings, scroll])
+    stack.orientation = .vertical
+    stack.spacing = 5
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    let view = NSView()
+    view.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: view.leadingAnchor, constant: 6),
+      stack.trailingAnchor.constraint(equalTo: view.trailingAnchor, constant: -6),
+      stack.topAnchor.constraint(equalTo: view.topAnchor),
+      stack.bottomAnchor.constraint(equalTo: view.bottomAnchor),
+      view.widthAnchor.constraint(greaterThanOrEqualToConstant: 430),
+    ])
+    return view
+  }
+
+  private func tablePane(_ table: NSTableView, title: String) -> NSView {
+    let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("main"))
+    column.title = title
+    table.addTableColumn(column)
+    table.headerView = nil
+    table.delegate = self
+    table.dataSource = self
+    table.allowsMultipleSelection = table === stepsTable
+    table.usesAlternatingRowBackgroundColors = true
+    table.setAccessibilityLabel(title)
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.documentView = table
+    scroll.widthAnchor.constraint(greaterThanOrEqualToConstant: table === versionsTable ? 190 : 225)
+      .isActive = true
+    return scroll
+  }
+
+  private func buildExecutionControls() -> NSView {
+    let environmentRow = NSStackView(views: [
+      label("Environment"), environmentPopup,
+      button("New…", #selector(createEnvironment)), button("Edit…", #selector(editEnvironment)),
+      button("Duplicate…", #selector(duplicateEnvironment)),
+      button("Delete…", #selector(deleteEnvironment)),
+      label("Initial cwd"), cwdField,
+    ])
+    environmentRow.spacing = 6
+    environmentPopup.target = self
+    environmentPopup.action = #selector(environmentChanged)
+    cwdField.setAccessibilityLabel("Initial working directory")
+
+    let approveRow = NSStackView(views: [
+      button("Approve one", #selector(approveOne)),
+      button("Approve selection", #selector(approveSelected)),
+      button("Approve whole runbook", #selector(approveAll)),
+      button("Skip", #selector(skip)), button("Continue", #selector(continueRun)),
+      button("Retry step", #selector(retry)), button("Restart run", #selector(restart)),
+      button("Cancel", #selector(cancel)), button("Terminate", #selector(terminate)),
+      button("Force kill", #selector(forceKill)), button("Finish", #selector(finish)),
+    ])
+    approveRow.spacing = 5
+    let manualRow = NSStackView(views: [
+      manual, resume, label("History run"), runHistoryPopup, label("Annotation"), annotationField,
+      button("Add", #selector(addAnnotation)), historyLabel,
+    ])
+    manualRow.spacing = 6
+    manual.target = self
+    manual.action = #selector(manualChanged)
+    manual.setAccessibilityLabel("Allow manual terminal input, off script")
+    resume.target = self
+    resume.action = #selector(resumeAutomation)
+    resume.isEnabled = false
+    runHistoryPopup.target = self
+    runHistoryPopup.action = #selector(historyRunChanged)
+    runHistoryPopup.setAccessibilityLabel("Retained run history")
+    annotationField.setAccessibilityLabel("Run history annotation")
+    historyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    settings.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+    settings.setAccessibilityLabel("Exact execution settings and approval scope")
+    let stack = NSStackView(views: [environmentRow, approveRow, manualRow, settings])
+    stack.orientation = .vertical
+    stack.spacing = 5
+    return stack
+  }
+
+  private func button(_ title: String, _ action: Selector) -> NSButton {
+    let value = NSButton(title: title, target: self, action: action)
+    value.bezelStyle = .rounded
+    return value
+  }
+  private func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
+
+  private func request(
+    _ payload: [String: Any], reportErrors: Bool = true,
+    success: @escaping (Any) -> Void = { _ in }
+  ) {
+    bridge.request(payload) { [weak self] result in
+      switch result {
+      case .success(let value): success(value)
+      case .failure(let error):
+        if reportErrors { self?.status.stringValue = error.localizedDescription }
+      }
+    }
+  }
+
+  private func loadProjects() {
+    request(["type": "projects"]) { [weak self] value in
+      guard let self else { return }
+      projects = dictionaries(value)
+      fill(projectPopup, objects: projects, nameKey: "name")
+      projectChanged()
+      status.stringValue = "Ready — select an immutable version to review"
+    }
+  }
+
+  private func fill(_ popup: NSPopUpButton, objects: [[String: Any]], nameKey: String) {
+    popup.removeAllItems()
+    for object in objects {
+      popup.addItem(withTitle: string(object, nameKey))
+    }
+  }
+
+  @objc private func projectChanged() {
+    guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
+    else { return }
+    let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
+    request(["type": "sessions", "project_id": projectID]) { [weak self] value in
+      guard let self else { return }
+      sessions = dictionaries(value)
+      fill(sessionPopup, objects: sessions, nameKey: "title")
+      sessionChanged()
+    }
+    loadEnvironments(projectID)
+  }
+
+  @objc private func sessionChanged() {
+    guard sessionPopup.indexOfSelectedItem >= 0, sessionPopup.indexOfSelectedItem < sessions.count
+    else { return }
+    request([
+      "type": "runbooks", "session_id": string(sessions[sessionPopup.indexOfSelectedItem], "id"),
+    ]) { [weak self] value in
+      guard let self else { return }
+      runbooks = dictionaries(value)
+      fill(runbookPopup, objects: runbooks, nameKey: "title")
+      runbookChanged()
+    }
+  }
+
+  @objc private func runbookChanged() {
+    guard runbookPopup.indexOfSelectedItem >= 0, runbookPopup.indexOfSelectedItem < runbooks.count
+    else { return }
+    request([
+      "type": "versions", "runbook_id": string(runbooks[runbookPopup.indexOfSelectedItem], "id"),
+    ]) { [weak self] value in
+      guard let self else { return }
+      versions = dictionaries(value)
+      versionsTable.reloadData()
+      if !versions.isEmpty {
+        versionsTable.selectRowIndexes([0], byExtendingSelection: false)
+        loadVersion(0)
+      }
+    }
+  }
+
+  private func loadVersion(_ row: Int) {
+    guard row >= 0, row < versions.count else { return }
+    let id = string(versions[row], "id")
+    state.selectVersion(id)
+    request(["type": "version", "version_id": id]) { [weak self] value in
+      guard let self else { return }
+      selectedVersion = dictionary(value)
+      steps = dictionaries(selectedVersion["steps"] as Any)
+      stepsTable.reloadData()
+      readerModeChanged()
+      renderFindings()
+      loadComparison()
+      updateSettings(scope: "Not yet approved")
+    }
+  }
+
+  private func loadComparison() {
+    guard let parent = selectedVersion["parent_version_id"] as? String else {
+      comparison = [:]
+      return
+    }
+    request(["type": "compare", "before_id": parent, "after_id": string(selectedVersion, "id")]) {
+      [weak self] value in
+      self?.comparison = dictionary(value)
+      self?.readerModeChanged()
+    }
+  }
+
+  private func renderFindings() {
+    let items = dictionaries(selectedVersion["findings"] as Any)
+    if items.isEmpty {
+      findings.stringValue = "Valid · no parser findings"
+      return
+    }
+    findings.stringValue = items.map {
+      "\(string($0, "severity").uppercased()): \(string($0, "message"))"
+    }.joined(separator: "\n")
+  }
+
+  @objc private func readerModeChanged() {
+    switch mode.selectedSegment {
+    case 1: reader.string = renderDiff(dictionaries(comparison["source_diff"] as Any))
+    case 2:
+      let values = dictionaries(comparison["steps"] as Any)
+      reader.string = values.map { step in
+        let flags = [
+          "presence=\(string(step, "presence"))", "changed=\(step["execution_changed"] ?? false)",
+          "reordered=\(step["reordered"] ?? false)",
+        ]
+        return "## \(string(step, "step_id")) [\(flags.joined(separator: ", "))]\n"
+          + renderDiff(dictionaries(step["execution_diff"] as Any))
+      }.joined(separator: "\n")
+    case 3: loadHistory()
+    default: reader.string = string(selectedVersion, "source")
+    }
+  }
+
+  private func renderDiff(_ lines: [[String: Any]]) -> String {
+    lines.map { line in
+      let prefix = ["added": "+ ", "removed": "- ", "equal": "  "][string(line, "kind")] ?? "? "
+      return prefix + string(line, "text")
+    }.joined(separator: "\n")
+  }
+
+  private func loadHistory() {
+    guard let runID = selectedHistoryRunID ?? activeRunID else {
+      reader.string = "No retained run is available."
+      return
+    }
+    request(["type": "run_detail", "run_id": runID]) { [weak self] value in
+      guard let self else { return }
+      let detail = dictionary(value)
+      let data = try? JSONSerialization.data(
+        withJSONObject: detail, options: [.prettyPrinted, .sortedKeys])
+      let history = data.flatMap { String(data: $0, encoding: .utf8) } ?? "History unavailable"
+      self.reader.string = self.boundedHistory(history)
+      self.request(["type": "masked_transcript", "run_id": runID], reportErrors: false) { value in
+        let encoded = dictionary(value)["bytes_base64"] as? String
+        let bytes = encoded.flatMap { Data(base64Encoded: $0) } ?? Data()
+        let transcript = String(decoding: bytes, as: UTF8.self)
+        self.reader.string = self.boundedHistory(
+          history + "\n\n--- MASKED TRANSCRIPT (best effort exact known values) ---\n" + transcript)
+      }
+    }
+  }
+
+  private func loadRuns() {
+    request(["type": "runs"], reportErrors: false) { [weak self] value in
+      guard let self else { return }
+      runs = dictionaries(value)
+      runHistoryPopup.removeAllItems()
+      for run in runs {
+        runHistoryPopup.addItem(
+          withTitle:
+            "\(string(run, "id").prefix(8)) · \(string(run, "lifecycle")) · version \(string(run, "version_id").prefix(8))"
+        )
+      }
+      let preferred = selectedHistoryRunID ?? activeRunID
+      if let index = runs.firstIndex(where: { string($0, "id") == preferred }) {
+        runHistoryPopup.selectItem(at: index)
+      }
+      historyRunChanged()
+    }
+  }
+
+  @objc private func historyRunChanged() {
+    guard runHistoryPopup.indexOfSelectedItem >= 0,
+      runHistoryPopup.indexOfSelectedItem < runs.count
+    else { return }
+    selectedHistoryRunID = string(runs[runHistoryPopup.indexOfSelectedItem], "id")
+    if mode.selectedSegment == 3 { loadHistory() }
+  }
+
+  @objc private func markReviewed() {
+    guard let id = state.selectedVersionID else { return }
+    request(["type": "mark_reviewed", "version_id": id, "operator_id": NSUserName()]) {
+      [weak self] _ in
+      self?.status.stringValue = "Immutable version marked reviewed"
+      self?.runbookChanged()
+    }
+  }
+
+  private func loadEnvironments(_ projectID: String) {
+    request(["type": "environments", "project_id": projectID]) { [weak self] value in
+      guard let self else { return }
+      environments = dictionaries(value)
+      environmentPopup.removeAllItems()
+      for item in environments {
+        environmentPopup.addItem(withTitle: string(dictionary(item["environment"] as Any), "name"))
+      }
+      environmentChanged()
+    }
+  }
+
+  @objc private func environmentChanged() {
+    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
+  }
+
+  private func environmentRevisionID() -> String? {
+    guard environmentPopup.indexOfSelectedItem >= 0,
+      environmentPopup.indexOfSelectedItem < environments.count
+    else { return nil }
+    return string(
+      dictionary(environments[environmentPopup.indexOfSelectedItem]["environment"] as Any),
+      "current_revision_id")
+  }
+
+  private func updateSettings(scope: String) {
+    let variables: String
+    if environmentPopup.indexOfSelectedItem >= 0
+      && environmentPopup.indexOfSelectedItem < environments.count
+    {
+      variables = dictionaries(
+        environments[environmentPopup.indexOfSelectedItem]["variables"] as Any
+      )
+      .map {
+        "\(string($0, "name"))\(($0["secret_backed"] as? Bool) == true ? " (Keychain)" : " (literal)")"
+      }.joined(separator: ", ")
+    } else {
+      variables = "none"
+    }
+    settings.stringValue =
+      "version=\(state.selectedVersionID ?? "none") · environment-revision=\(environmentRevisionID() ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
+  }
+
+  private func prepareAndApprove(_ scope: ApprovalScope) {
+    guard let versionID = state.selectedVersionID, let environmentID = environmentRevisionID()
+    else {
+      status.stringValue = "Select a version and environment first"
+      return
+    }
+    let snapshot = ApprovalSnapshot(
+      versionID: versionID, environmentRevisionID: environmentID, initialCWD: cwdField.stringValue,
+      shell: "/bin/bash --noprofile --norc -i", scope: scope)
+    state.recordApproval(snapshot)
+    state.startRun()
+    manual.state = .off
+    manual.setAccessibilityValue(state.manualAccessibilityLabel)
+    resume.isEnabled = false
+    updateSettings(scope: scope.label)
+    request([
+      "type": "prepare_run", "version_id": versionID, "environment_revision_id": environmentID,
+      "initial_cwd": cwdField.stringValue,
+    ]) { [weak self] value in
+      guard let self else { return }
+      let run = dictionary(value)
+      activeRunID = string(run, "id")
+      selectedHistoryRunID = activeRunID
+      activeRunIsLive = true
+      currentCWD = cwdField.stringValue
+      terminal.feed(
+        text: "\r\n--- run \(activeRunID ?? "") prepared; waiting for exact approval ---\r\n")
+      var request: [String: Any] = [
+        "type": "approve", "run_id": activeRunID!, "operator_id": NSUserName(),
+      ]
+      switch scope {
+      case .one(let id): request["scope"] = ["scope": "one", "step_id": id]
+      case .selected(let ids): request["scope"] = ["scope": "selected", "step_ids": ids]
+      case .all: request["scope"] = ["scope": "all"]
+      }
+      self.request(request) { _ in
+        self.status.stringValue = "Approved \(scope.label); execution controller owns advancement"
+        self.loadRuns()
+      }
+    }
+  }
+
+  @objc private func approveOne() {
+    let row = max(0, stepsTable.selectedRow)
+    guard row < steps.count else { return }
+    prepareAndApprove(.one(string(steps[row], "step_id")))
+  }
+  @objc private func approveSelected() {
+    let ids = stepsTable.selectedRowIndexes.compactMap {
+      $0 < steps.count ? string(steps[$0], "step_id") : nil
+    }
+    guard !ids.isEmpty else {
+      status.stringValue = "Select one or more exact steps"
+      return
+    }
+    prepareAndApprove(.selected(ids))
+  }
+  @objc private func approveAll() { prepareAndApprove(.all(steps.map { string($0, "step_id") })) }
+
+  private func sendIntent(_ action: String) {
+    guard let runID = activeRunID else {
+      status.stringValue = "No active run"
+      return
+    }
+    request(["type": "intent", "run_id": runID, "action": action]) { [weak self] _ in
+      self?.status.stringValue = "Operator intent accepted: \(action)"
+    }
+  }
+  @objc private func skip() { sendIntent("skip") }
+  @objc private func continueRun() { sendIntent("continue") }
+  @objc private func cancel() { sendIntent("cancel") }
+  @objc private func terminate() { sendIntent("terminate") }
+  @objc private func forceKill() { sendIntent("force_kill") }
+  @objc private func finish() { sendIntent("finish") }
+  @objc private func retry() {
+    guard let runID = activeRunID, stepsTable.selectedRow >= 0 else { return }
+    request([
+      "type": "retry", "run_id": runID, "operator_id": NSUserName(),
+      "step_id": string(steps[stepsTable.selectedRow], "step_id"),
+    ])
+  }
+  @objc private func restart() {
+    guard let approval = state.approval else {
+      status.stringValue = "Approve a scope before restarting as a new run"
+      return
+    }
+    prepareAndApprove(approval.scope)
+  }
+
+  @objc private func manualChanged() {
+    let enabled = manual.state == .on
+    state.setManualInput(enabled)
+    manual.setAccessibilityValue(state.manualAccessibilityLabel)
+    resume.isEnabled = !enabled
+    sendIntent(enabled ? "manual_on" : "manual_off")
+    status.stringValue = state.manualAccessibilityLabel
+  }
+  @objc private func resumeAutomation() {
+    state.confirmResume()
+    resume.isEnabled = false
+    sendIntent("resume")
+    status.stringValue = state.manualAccessibilityLabel
+  }
+
+  private func sendHumanInput(_ bytes: [UInt8]) {
+    guard state.acceptsKeyboardOrPaste, let runID = activeRunID else {
+      status.stringValue = "Keyboard/paste blocked: manual off-script input is not enabled"
+      return
+    }
+    request([
+      "type": "human_input", "run_id": runID, "bytes_base64": Data(bytes).base64EncodedString(),
+    ])
+  }
+
+  private func poll() {
+    guard state.serviceAvailable else { return }
+    request(["type": "poll", "milliseconds": 0], reportErrors: false)
+    request(["type": "live_runs"], reportErrors: false) { [weak self] value in
+      self?.state.setLiveRuns(value as? [String] ?? [])
+    }
+    guard let runID = activeRunID else { return }
+    request(["type": "live_output", "run_id": runID], reportErrors: false) { [weak self] value in
+      guard let self else { return }
+      let batch = dictionary(value)
+      if let encoded = batch["bytes_base64"] as? String, let data = Data(base64Encoded: encoded),
+        !data.isEmpty
+      {
+        terminal.feed(byteArray: Array(data)[...])
+      }
+      if batch["older_bytes_dropped_from_live_view"] as? Bool == true {
+        status.stringValue = "Live view bounded: older bytes dropped; capture history retained"
+      }
+    }
+    request(["type": "run_detail", "run_id": runID], reportErrors: false) { [weak self] value in
+      self?.renderRunState(dictionary(value))
+    }
+  }
+
+  private func boundedHistory(_ text: String) -> String {
+    let limit = 2 * 1_024 * 1_024
+    guard text.utf8.count > limit else { return text }
+    let prefix = String(text.prefix(limit))
+    return prefix
+      + "\n\n[History view bounded at 2 MiB; immutable records remain in local storage.]"
+  }
+
+  private func renderRunState(_ detail: [String: Any]) {
+    let run = dictionary(detail["run"] as Any)
+    let attempts = dictionaries(detail["attempts"] as Any)
+    let intervals = dictionaries(detail["manual_intervals"] as Any)
+    let lifecycle = string(run, "lifecycle")
+    let advancement = string(run, "advancement")
+    let capture = string(run, "capture_state")
+    let incomplete = capture == "failed" || capture == "incomplete"
+    state.setCaptureState(capture, incomplete: incomplete)
+    historyLabel.stringValue =
+      "run=\(string(run, "id").prefix(8)) state=\(lifecycle)/\(advancement) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(state.captureLabel)"
+    currentCWD = attempts.last.flatMap { $0["cwd_at_start"] as? String } ?? cwdField.stringValue
+    shellVersion = string(dictionary(run["settings"] as Any), "shell_version")
+    activeRunIsLive = lifecycle != "finished" && lifecycle != "interrupted"
+    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
+  }
+
+  @objc private func addAnnotation() {
+    guard let runID = selectedHistoryRunID ?? activeRunID,
+      !annotationField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
+    else { return }
+    request([
+      "type": "add_annotation", "run_id": runID, "operator_id": NSUserName(),
+      "body": annotationField.stringValue,
+    ]) { [weak self] _ in
+      self?.annotationField.stringValue = ""
+      self?.loadHistory()
+    }
+  }
+
+  private func environmentForm(
+    title: String, defaultName: String = "", descriptors: [[String: Any]] = []
+  ) -> (String, [[String: Any]])? {
+    let alert = NSAlert()
+    alert.messageText = title
+    alert.informativeText =
+      descriptors.isEmpty
+      ? "Create a revision with one variable. Sensitive input is immediately stored in Keychain and never returned to this view."
+      : "Editing creates a new immutable revision. Enter the replacement value; existing values are never revealed."
+    alert.addButton(withTitle: "Save")
+    alert.addButton(withTitle: "Cancel")
+    let name = NSTextField(string: defaultName)
+    name.placeholderString = "Environment name"
+    let variable = NSTextField(string: descriptors.first.map { string($0, "name") } ?? "DEMO_MODE")
+    variable.placeholderString = "VARIABLE_NAME"
+    let value = NSSecureTextField(string: "")
+    value.placeholderString = "Value (concealed)"
+    let secret = NSButton(
+      checkboxWithTitle: "Store as Keychain-backed secret", target: nil, action: nil)
+    if descriptors.first?["secret_backed"] as? Bool == true { secret.state = .on }
+    let stack = NSStackView(views: [name, variable, value, secret])
+    stack.orientation = .vertical
+    stack.spacing = 7
+    stack.frame = NSRect(x: 0, y: 0, width: 430, height: 100)
+    alert.accessoryView = stack
+    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
+    return (
+      name.stringValue,
+      [["name": variable.stringValue, "value": value.stringValue, "secret": secret.state == .on]]
+    )
+  }
+
+  @objc private func createEnvironment() {
+    guard projectPopup.indexOfSelectedItem >= 0,
+      let form = environmentForm(title: "New environment")
+    else { return }
+    let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
+    request([
+      "type": "create_environment", "project_id": projectID, "name": form.0, "entries": form.1,
+    ]) { [weak self] _ in self?.loadEnvironments(projectID) }
+  }
+  @objc private func editEnvironment() {
+    guard environmentPopup.indexOfSelectedItem >= 0 else { return }
+    let item = environments[environmentPopup.indexOfSelectedItem]
+    let environment = dictionary(item["environment"] as Any)
+    guard
+      let form = environmentForm(
+        title: "New environment revision", defaultName: string(environment, "name"),
+        descriptors: dictionaries(item["variables"] as Any))
+    else { return }
+    request([
+      "type": "edit_environment", "environment_id": string(environment, "id"), "entries": form.1,
+    ]) { [weak self] _ in
+      guard let self, projectPopup.indexOfSelectedItem >= 0 else { return }
+      loadEnvironments(string(projects[projectPopup.indexOfSelectedItem], "id"))
+    }
+  }
+  @objc private func duplicateEnvironment() {
+    guard environmentPopup.indexOfSelectedItem >= 0 else { return }
+    let environment = dictionary(
+      environments[environmentPopup.indexOfSelectedItem]["environment"] as Any)
+    let alert = NSAlert()
+    alert.messageText = "Duplicate environment"
+    alert.addButton(withTitle: "Duplicate")
+    alert.addButton(withTitle: "Cancel")
+    let name = NSTextField(string: string(environment, "name") + " copy")
+    name.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+    alert.accessoryView = name
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    request([
+      "type": "duplicate_environment", "environment_id": string(environment, "id"),
+      "name": name.stringValue,
+    ]) { [weak self] _ in
+      guard let self, projectPopup.indexOfSelectedItem >= 0 else { return }
+      loadEnvironments(string(projects[projectPopup.indexOfSelectedItem], "id"))
+    }
+  }
+  @objc private func deleteEnvironment() {
+    guard environmentPopup.indexOfSelectedItem >= 0 else { return }
+    let environment = dictionary(
+      environments[environmentPopup.indexOfSelectedItem]["environment"] as Any)
+    request(["type": "plan_delete_environment", "environment_id": string(environment, "id")]) {
+      [weak self] value in
+      guard let self else { return }
+      let plan = dictionary(value)
+      let alert = NSAlert()
+      alert.alertStyle = .warning
+      alert.messageText = "Delete \(string(environment, "name"))?"
+      alert.informativeText =
+        "Dependency references: \(plan["reference_count"] ?? 0). Referenced environments will be refused by the service."
+      alert.addButton(withTitle: "Delete")
+      alert.addButton(withTitle: "Keep")
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+      request([
+        "type": "confirm_delete_environment",
+        "confirmation_token": string(plan, "confirmation_token"),
+      ]) { _ in
+        guard self.projectPopup.indexOfSelectedItem >= 0 else { return }
+        self.loadEnvironments(string(self.projects[self.projectPopup.indexOfSelectedItem], "id"))
+      }
+    }
+  }
+
+  private func setActionControlsEnabled(_ enabled: Bool) {
+    for control in window.contentView?.subviewsRecursive.compactMap({ $0 as? NSControl }) ?? [] {
+      control.isEnabled = enabled
+    }
+  }
+
+  func numberOfRows(in tableView: NSTableView) -> Int {
+    tableView === versionsTable ? versions.count : steps.count
+  }
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
+  {
+    let cell = NSTextField(labelWithString: "")
+    cell.lineBreakMode = .byTruncatingMiddle
+    if tableView === versionsTable {
+      let version = versions[row]
+      let reviewed = version["reviewed"] as? Bool == true
+      cell.stringValue =
+        "\(reviewed ? "✓" : "●") \(string(version, "created_at"))  \(string(version, "id").prefix(8))"
+      cell.setAccessibilityLabel(
+        "\(reviewed ? "Reviewed" : "Awaiting review") version \(string(version, "id"))")
+    } else {
+      let step = steps[row]
+      cell.stringValue =
+        "\(step["ordinal"] ?? row + 1). \(string(step, "step_id"))\n\(string(step, "execution_text"))"
+      cell.maximumNumberOfLines = 3
+      cell.setAccessibilityLabel(
+        "Step \(string(step, "step_id")), exact command \(string(step, "execution_text"))")
+    }
+    return cell
+  }
+  func tableViewSelectionDidChange(_ notification: Notification) {
+    guard notification.object as? NSTableView === versionsTable else { return }
+    loadVersion(versionsTable.selectedRow)
+  }
+
+  func send(source: TerminalView, data: ArraySlice<UInt8>) {
+    guard let runID = activeRunID else { return }
+    request([
+      "type": "protocol_reply", "run_id": runID, "bytes_base64": Data(data).base64EncodedString(),
+    ])
+  }
+  func sizeChanged(source: TerminalView, newCols: Int, newRows: Int) {
+    guard let runID = activeRunID, newCols > 0, newRows > 0 else { return }
+    request(["type": "resize", "run_id": runID, "rows": newRows, "columns": newCols])
+  }
+  func clipboardCopy(source: TerminalView, content: Data) {
+    appClipboard = content
+    status.stringValue = "Copied \(content.count) bytes to app-local clipboard"
+  }
+  func clipboardRead(source: TerminalView) -> Data? { appClipboard }
+  func setTerminalTitle(source: TerminalView, title: String) {}
+  func hostCurrentDirectoryUpdate(source: TerminalView, directory: String?) {}
+  func scrolled(source: TerminalView, position: Double) {}
+  func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
+
+  func windowShouldClose(_ sender: NSWindow) -> Bool {
+    let active = activeRunIsLive ? [activeRunID].compactMap { $0 } : []
+    let knownLiveRuns = Set(state.liveRunIDs + active)
+    if closingAfterEndingRuns || knownLiveRuns.isEmpty {
+      bridge.stop()
+      return true
+    }
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "Runs are still live"
+    alert.informativeText =
+      "Closing the window does not silently abandon or kill approved work. End all live runs, or keep the operator open."
+    alert.addButton(withTitle: "Keep Open")
+    alert.addButton(withTitle: "End Runs and Quit")
+    guard alert.runModal() == .alertSecondButtonReturn else { return false }
+    closingAfterEndingRuns = true
+    for runID in knownLiveRuns {
+      request(["type": "intent", "run_id": runID, "action": "cancel"])
+    }
+    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
+      self?.window.performClose(nil)
+    }
+    return false
+  }
+}
+
+extension NSView {
+  fileprivate var subviewsRecursive: [NSView] { subviews + subviews.flatMap(\.subviewsRecursive) }
+}
+
+let application = NSApplication.shared
+let delegate = OperatorApp()
+application.delegate = delegate
+application.setActivationPolicy(.regular)
+application.run()

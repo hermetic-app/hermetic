@@ -176,6 +176,28 @@ pub struct ManualIntervalRecord {
     pub created_at: String,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct VersionReviewRecord {
+    pub version_id: String,
+    pub operator_id: String,
+    pub reviewed_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct RunAnnotationRecord {
+    pub id: String,
+    pub run_id: String,
+    pub operator_id: String,
+    pub body: String,
+    pub created_at: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct LiveOutputBatch {
+    pub bytes: Vec<u8>,
+    pub older_bytes_dropped_from_live_view: bool,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperatorIntent {
     Approve {
@@ -229,7 +251,8 @@ pub enum OperatorIntent {
     },
 }
 
-#[derive(Clone, Debug, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+#[serde(tag = "result", content = "record", rename_all = "snake_case")]
 pub enum IntentResult {
     Accepted,
     Approval(ApprovalRecord),
