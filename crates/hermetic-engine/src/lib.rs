@@ -1,15 +1,21 @@
-//! Local operator-only Stage 03 execution engine.
-//!
-//! This crate is intentionally absent from the agent protocol. It accepts only
-//! explicitly disposable synthetic settings until secure environments and
-//! encrypted transcript capture arrive in Stage 04.
+//! Local operator-only execution engine with secure revisioned environments and
+//! encrypted raw transcript capture. These APIs remain absent from the agent protocol.
 
 #![cfg_attr(not(target_os = "macos"), allow(dead_code))]
 
+mod capture;
+mod crypto;
+mod environment;
+mod masking;
 mod model;
+mod secure_store;
 mod store;
 
+pub use capture::*;
+pub use environment::*;
+pub use masking::*;
 pub use model::*;
+pub use secure_store::*;
 pub use store::StoreError;
 
 #[cfg(not(target_os = "macos"))]
@@ -21,7 +27,9 @@ mod macos {
     use std::fmt;
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
-    use std::sync::mpsc::RecvTimeoutError;
+    use std::sync::Arc;
+    use std::sync::mpsc::{self, RecvTimeoutError, TryRecvError, TrySendError};
+    use std::thread;
     use std::time::{Duration, Instant};
 
     use hermetic_core::model::{StepDefinition, VersionSnapshot};
@@ -29,6 +37,9 @@ mod macos {
     use hermetic_shell::{ControllerError, Event as ShellEvent, ShellController};
     use serde_json::json;
 
+    use crate::SecretStore;
+    use crate::capture::{CaptureError, CaptureHandle, CaptureLimits, EncryptedCaptureStore};
+    use crate::environment::{EnvironmentError, EnvironmentService};
     use crate::model::{
         AdvancementState, ApprovalScope, AttemptOutcome, ControllerReadiness, IntentResult,
         OperatorIntent, RunEventRecord, RunRecord, RunSettings, StepAttemptRecord, StepSelection,
@@ -40,6 +51,8 @@ mod macos {
         Repository(RepositoryError),
         Store(StoreError),
         Controller(ControllerError),
+        Environment(EnvironmentError),
+        Capture(CaptureError),
         InvalidIntent(String),
         SyntaxCheck { step_id: String, diagnostic: String },
     }
@@ -50,6 +63,8 @@ mod macos {
                 Self::Repository(error) => error.fmt(formatter),
                 Self::Store(error) => error.fmt(formatter),
                 Self::Controller(error) => error.fmt(formatter),
+                Self::Environment(error) => error.fmt(formatter),
+                Self::Capture(error) => error.fmt(formatter),
                 Self::InvalidIntent(message) => formatter.write_str(message),
                 Self::SyntaxCheck {
                     step_id,
@@ -82,11 +97,121 @@ mod macos {
         }
     }
 
+    impl From<EnvironmentError> for EngineError {
+        fn from(value: EnvironmentError) -> Self {
+            Self::Environment(value)
+        }
+    }
+
+    impl From<CaptureError> for EngineError {
+        fn from(value: CaptureError) -> Self {
+            Self::Capture(value)
+        }
+    }
+
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     enum CancellationReason {
         Operator,
         Timeout,
         Termination,
+    }
+
+    enum CaptureCommand {
+        Bytes(Vec<u8>),
+        Resize(u16, u16),
+        Flush(mpsc::SyncSender<Result<(), String>>),
+        Stop,
+    }
+
+    struct CaptureWorker {
+        commands: mpsc::SyncSender<CaptureCommand>,
+        failures: mpsc::Receiver<String>,
+    }
+
+    impl CaptureWorker {
+        fn spawn(
+            mut store: EncryptedCaptureStore,
+            mut handle: CaptureHandle,
+        ) -> Result<Self, String> {
+            let (commands, receiver) = mpsc::sync_channel(64);
+            let (failure_sender, failures) = mpsc::sync_channel(1);
+            thread::Builder::new()
+                .name("hermetic-capture-writer".into())
+                .spawn(move || {
+                    while let Ok(command) = receiver.recv() {
+                        let result = match command {
+                            CaptureCommand::Bytes(bytes) => store.append(&mut handle, &bytes),
+                            CaptureCommand::Resize(rows, columns) => {
+                                store.resize(&handle, rows, columns)
+                            }
+                            CaptureCommand::Flush(reply) => {
+                                let _ = reply.send(Ok(()));
+                                continue;
+                            }
+                            CaptureCommand::Stop => break,
+                        };
+                        if let Err(error) = result {
+                            let _ = failure_sender.try_send(error.to_string());
+                            break;
+                        }
+                    }
+                })
+                .map_err(|error| format!("could not start capture writer: {error}"))?;
+            Ok(Self { commands, failures })
+        }
+
+        fn write(&self, bytes: Vec<u8>) -> Result<(), String> {
+            self.check_failure()?;
+            self.commands
+                .try_send(CaptureCommand::Bytes(bytes))
+                .map_err(|error| capture_queue_error(&error))
+        }
+
+        fn resize(&self, rows: u16, columns: u16) -> Result<(), String> {
+            self.check_failure()?;
+            self.commands
+                .try_send(CaptureCommand::Resize(rows, columns))
+                .map_err(|error| capture_queue_error(&error))
+        }
+
+        fn flush(&self) -> Result<(), String> {
+            self.check_failure()?;
+            let (sender, receiver) = mpsc::sync_channel(1);
+            self.commands
+                .try_send(CaptureCommand::Flush(sender))
+                .map_err(|error| capture_queue_error(&error))?;
+            receiver
+                .recv_timeout(Duration::from_secs(5))
+                .map_err(|_| {
+                    "capture writer did not reach its flush barrier within five seconds".to_string()
+                })??;
+            self.check_failure()
+        }
+
+        fn check_failure(&self) -> Result<(), String> {
+            match self.failures.try_recv() {
+                Ok(error) => Err(error),
+                Err(TryRecvError::Disconnected) => {
+                    Err("capture writer stopped before the run completed".into())
+                }
+                Err(TryRecvError::Empty) => Ok(()),
+            }
+        }
+    }
+
+    impl Drop for CaptureWorker {
+        fn drop(&mut self) {
+            let _ = self.commands.try_send(CaptureCommand::Stop);
+        }
+    }
+
+    fn capture_queue_error(error: &TrySendError<CaptureCommand>) -> String {
+        match error {
+            TrySendError::Full(_) => {
+                "bounded capture writer queue is full; writer is stalled".into()
+            }
+            TrySendError::Disconnected(_) => "capture writer stopped unexpectedly".into(),
+        }
     }
 
     struct LiveRun {
@@ -101,12 +226,18 @@ mod macos {
         cwd: String,
         manual_enabled: bool,
         resume_target: AdvancementState,
+        capture: Option<CaptureWorker>,
     }
 
     pub struct ExecutionEngine {
         versions: Repository,
         store: ExecutionStore,
         live: HashMap<String, LiveRun>,
+        database_path: PathBuf,
+        secrets: Option<Arc<dyn SecretStore>>,
+        capture: Option<EncryptedCaptureStore>,
+        capture_root: Option<PathBuf>,
+        pending_capture: HashMap<String, CaptureHandle>,
     }
 
     impl ExecutionEngine {
@@ -124,6 +255,62 @@ mod macos {
                 versions,
                 store,
                 live: HashMap::new(),
+                database_path: path.to_path_buf(),
+                secrets: None,
+                capture: None,
+                capture_root: None,
+                pending_capture: HashMap::new(),
+            })
+        }
+
+        /// Initialize secure storage for a new repository, then open production capture.
+        ///
+        /// # Errors
+        ///
+        /// Fails if migration, master-key creation, capture setup, or recovery fails.
+        pub fn initialize_secure(
+            path: impl AsRef<Path>,
+            capture_root: impl AsRef<Path>,
+            secrets: Arc<dyn SecretStore>,
+        ) -> Result<Self, EngineError> {
+            let path = path.as_ref();
+            let _ = Repository::open(path)?;
+            let _ = EnvironmentService::initialize(path, Arc::clone(&secrets))?;
+            Self::open_secure(path, capture_root, secrets)
+        }
+
+        /// Open production mode. Missing or denied master-key access fails closed.
+        ///
+        /// # Errors
+        ///
+        /// Fails if storage, Keychain access, capture setup, or recovery fails.
+        pub fn open_secure(
+            path: impl AsRef<Path>,
+            capture_root: impl AsRef<Path>,
+            secrets: Arc<dyn SecretStore>,
+        ) -> Result<Self, EngineError> {
+            let path = path.as_ref();
+            let capture_root = capture_root.as_ref();
+            let versions = Repository::open(path)?;
+            let _ = EnvironmentService::open(path, Arc::clone(&secrets))?;
+            let mut store = ExecutionStore::open(path)?;
+            store.recover_uncertain()?;
+            let mut capture = EncryptedCaptureStore::open(
+                path,
+                capture_root,
+                Arc::clone(&secrets),
+                CaptureLimits::default(),
+            )?;
+            capture.reconcile()?;
+            Ok(Self {
+                versions,
+                store,
+                live: HashMap::new(),
+                database_path: path.to_path_buf(),
+                secrets: Some(secrets),
+                capture: Some(capture),
+                capture_root: Some(capture_root.to_path_buf()),
+                pending_capture: HashMap::new(),
             })
         }
 
@@ -148,7 +335,28 @@ mod macos {
                     "configured shell version does not match the observed adapter: {observed_version}"
                 )));
             }
-            Ok(self.store.create_run(&version, &settings)?)
+            if !settings.synthetic_disposable {
+                let secrets = self.secrets.as_ref().ok_or_else(|| {
+                    EngineError::InvalidIntent(
+                        "production runs require the secure engine entry point".into(),
+                    )
+                })?;
+                EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
+                    .validate_revision_scope(&settings.environment_revision_id, version_id)?;
+            }
+            let run = self.store.create_run(&version, &settings)?;
+            if !settings.synthetic_disposable {
+                let handle = self
+                    .capture
+                    .as_mut()
+                    .ok_or_else(|| {
+                        EngineError::InvalidIntent("encrypted capture is unavailable".into())
+                    })?
+                    .start(&run.id)?;
+                self.pending_capture.insert(run.id.clone(), handle);
+                return Ok(self.store.get_run(&run.id)?);
+            }
+            Ok(run)
         }
 
         /// Apply a native/operator intent. No agent-facing protocol calls this API.
@@ -417,6 +625,24 @@ mod macos {
             Ok(self.store.list_manual_intervals(run_id)?)
         }
 
+        /// Decrypt raw transcript bytes for the local operator surface only.
+        ///
+        /// # Errors
+        ///
+        /// Fails if capture is unavailable, incomplete, or cannot authenticate.
+        pub fn read_raw_transcript(
+            &self,
+            run_id: &str,
+        ) -> Result<zeroize::Zeroizing<Vec<u8>>, EngineError> {
+            Ok(self
+                .capture
+                .as_ref()
+                .ok_or_else(|| {
+                    EngineError::InvalidIntent("encrypted capture is unavailable".into())
+                })?
+                .read_raw_operator(run_id)?)
+        }
+
         fn approve(
             &mut self,
             run_id: &str,
@@ -426,6 +652,22 @@ mod macos {
             let run = self.store.get_run(run_id)?;
             let version = self.versions.load_version(&run.version_id)?;
             let (scope, ids, hashes) = resolve_selection(&version, selection)?;
+            let environment = if run.settings.synthetic_disposable {
+                Vec::new()
+            } else {
+                let secrets = self.secrets.as_ref().ok_or_else(|| {
+                    EngineError::InvalidIntent(
+                        "secure environment resolution is unavailable".into(),
+                    )
+                })?;
+                let resolved = EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
+                    .resolve_once(&run.settings.environment_revision_id)?;
+                resolved
+                    .values
+                    .into_iter()
+                    .map(|(name, value)| (name, value.to_vec()))
+                    .collect()
+            };
             let (approval, attempt) =
                 self.store
                     .create_approval(&run, scope, operator_id, &ids, &hashes, "approval")?;
@@ -437,18 +679,41 @@ mod macos {
                 live.active = Some(attempt);
                 live.resume_target = AdvancementState::Automatic;
             } else {
-                let controller =
-                    match ShellController::spawn_in(PathBuf::from(&run.settings.initial_cwd)) {
-                        Ok(controller) => controller,
-                        Err(error) => {
-                            self.store.mark_prepared_unknown(
-                                run_id,
-                                &attempt.id,
-                                "shell spawn failed",
-                            )?;
-                            return Err(error.into());
-                        }
-                    };
+                let controller = match ShellController::spawn_in_with_environment(
+                    PathBuf::from(&run.settings.initial_cwd),
+                    environment,
+                ) {
+                    Ok(controller) => controller,
+                    Err(error) => {
+                        self.store.mark_prepared_unknown(
+                            run_id,
+                            &attempt.id,
+                            "shell spawn failed",
+                        )?;
+                        return Err(error.into());
+                    }
+                };
+                let capture = match self.pending_capture.remove(run_id) {
+                    Some(handle) => {
+                        let store = EncryptedCaptureStore::open(
+                            &self.database_path,
+                            self.capture_root.as_ref().ok_or_else(|| {
+                                EngineError::InvalidIntent("capture root is unavailable".into())
+                            })?,
+                            Arc::clone(self.secrets.as_ref().ok_or_else(|| {
+                                EngineError::InvalidIntent(
+                                    "capture key store is unavailable".into(),
+                                )
+                            })?),
+                            CaptureLimits::default(),
+                        )?;
+                        Some(
+                            CaptureWorker::spawn(store, handle)
+                                .map_err(EngineError::InvalidIntent)?,
+                        )
+                    }
+                    None => None,
+                };
                 self.live.insert(
                     run_id.into(),
                     LiveRun {
@@ -463,6 +728,7 @@ mod macos {
                         cwd: run.settings.initial_cwd,
                         manual_enabled: false,
                         resume_target: AdvancementState::Automatic,
+                        capture,
                     },
                 );
             }
@@ -502,6 +768,14 @@ mod macos {
         }
 
         fn dispatch_active(&mut self, run_id: &str) -> Result<(), EngineError> {
+            let run = self.store.get_run(run_id)?;
+            if !run.settings.synthetic_disposable
+                && run.capture_state != crate::CaptureState::Healthy
+            {
+                return Err(EngineError::InvalidIntent(
+                    "dispatch is blocked because encrypted capture is not healthy".into(),
+                ));
+            }
             let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
             let attempt = live
                 .active
@@ -545,13 +819,21 @@ mod macos {
                 ShellEvent::PtyOutput { sequence, bytes } => {
                     let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
                     live.terminal_sequence = sequence;
+                    let byte_count = bytes.len();
+                    if let Some(capture) = live.capture.as_ref()
+                        && let Err(error) = capture.write(bytes)
+                    {
+                        live.capture = None;
+                        self.store.mark_capture_failed(run_id, &error)?;
+                        return Ok(());
+                    }
                     self.store.append_observation(
                         run_id,
                         "terminal_bytes_observed",
                         json!({
                             "controller_sequence": sequence,
-                            "byte_count": bytes.len(),
-                            "capture": "not_retained_until_stage_04",
+                            "byte_count": byte_count,
+                            "capture": if live.capture.is_some() { "encrypted" } else { "synthetic_not_retained" },
                             "causal_ownership": "unknown",
                         }),
                     )?;
@@ -584,6 +866,19 @@ mod macos {
                     cwd,
                 } => {
                     let cwd = String::from_utf8_lossy(&cwd).into_owned();
+                    let flush_error = self
+                        .live
+                        .get(run_id)
+                        .and_then(|live| live.capture.as_ref())
+                        .and_then(|capture| capture.flush().err());
+                    if let Some(error) = flush_error {
+                        if let Some(live) = self.live.get_mut(run_id) {
+                            live.capture = None;
+                        }
+                        self.store.mark_capture_failed(run_id, &error)?;
+                    }
+                    let capture_failed =
+                        self.store.get_run(run_id)?.capture_state == crate::CaptureState::Failed;
                     let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
                     live.cwd.clone_from(&cwd);
                     live.deadline = None;
@@ -599,7 +894,9 @@ mod macos {
                         .active
                         .as_ref()
                         .is_some_and(|attempt| attempt.initiating_reason == "retry");
-                    let desired = if live.manual_enabled {
+                    let desired = if capture_failed {
+                        AdvancementState::PausedStorage
+                    } else if live.manual_enabled {
                         AdvancementState::PausedManual
                     } else if reason.is_some() {
                         AdvancementState::PausedUnknown
@@ -691,6 +988,19 @@ mod macos {
                     )?;
                 }
                 ShellEvent::Resized { rows, columns } => {
+                    let capture_error = self
+                        .live
+                        .get(run_id)
+                        .ok_or_else(|| no_live(run_id))?
+                        .capture
+                        .as_ref()
+                        .and_then(|capture| capture.resize(rows, columns).err());
+                    if let Some(error) = capture_error {
+                        if let Some(live) = self.live.get_mut(run_id) {
+                            live.capture = None;
+                        }
+                        self.store.mark_capture_failed(run_id, &error)?;
+                    }
                     self.store.append_observation(
                         run_id,
                         "terminal_resized",

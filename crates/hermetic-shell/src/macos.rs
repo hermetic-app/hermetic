@@ -29,6 +29,16 @@ const CONTROL_FD: RawFd = 9;
 const MAX_CONTROL_HEADER: usize = 256;
 const MAX_CWD: usize = 16 * 1024;
 const MAX_HUMAN_WRITE: usize = 1024 * 1024;
+pub const HOST_PATH: &str = "/usr/bin:/bin";
+const BASELINE_NAMES: &[&str] = &[
+    "HOME",
+    "PATH",
+    "TERM",
+    "LANG",
+    "LC_ALL",
+    "HISTFILE",
+    "BASH_SILENCE_DEPRECATION_WARNING",
+];
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -177,11 +187,20 @@ impl ShellController {
     }
 
     pub fn spawn_in(initial_cwd: PathBuf) -> Result<Self, ControllerError> {
+        Self::spawn_in_with_environment(initial_cwd, Vec::new())
+    }
+
+    /// Spawn with an explicit environment overlay. The parent process environment is never read.
+    pub fn spawn_in_with_environment(
+        initial_cwd: PathBuf,
+        environment: Vec<(String, Vec<u8>)>,
+    ) -> Result<Self, ControllerError> {
         if !initial_cwd.is_absolute() || !initial_cwd.is_dir() {
             return Err(ControllerError::InvalidInput(
                 "initial working directory must be an existing absolute directory",
             ));
         }
+        validate_environment(&environment)?;
         let steps_dir = tempfile::Builder::new()
             .prefix("hermetic-shell-")
             .tempdir()?;
@@ -215,6 +234,7 @@ impl ShellController {
                     confirmed_for_worker,
                     child_home,
                     initial_cwd,
+                    environment,
                 )
             })?;
         Ok(Self {
@@ -391,7 +411,11 @@ struct ChildProcess {
     control: RawFd,
 }
 
-fn spawn_bash(home: &Path, initial_cwd: &Path) -> io::Result<ChildProcess> {
+fn spawn_bash(
+    home: &Path,
+    initial_cwd: &Path,
+    environment: &[(String, Vec<u8>)],
+) -> io::Result<ChildProcess> {
     let mut sockets = [-1; 2];
     // SAFETY: valid pointer to two descriptors and supported socket parameters.
     if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sockets.as_mut_ptr()) } != 0 {
@@ -414,25 +438,28 @@ fn spawn_bash(home: &Path, initial_cwd: &Path) -> io::Result<ChildProcess> {
     let home_value = format!("HOME={}", home.display());
     let initial_cwd = CString::new(initial_cwd.as_os_str().as_encoded_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "cwd contains NUL"))?;
-    let env_values = [
+    let mut env_values = vec![
         CString::new(home_value).unwrap(),
-        CString::new("PATH=/usr/bin:/bin").unwrap(),
+        CString::new(format!("PATH={HOST_PATH}")).unwrap(),
         CString::new("TERM=xterm-256color").unwrap(),
         CString::new("LANG=en_US.UTF-8").unwrap(),
         CString::new("LC_ALL=en_US.UTF-8").unwrap(),
         CString::new("HISTFILE=/dev/null").unwrap(),
         CString::new("BASH_SILENCE_DEPRECATION_WARNING=1").unwrap(),
     ];
-    let envp = [
-        env_values[0].as_ptr(),
-        env_values[1].as_ptr(),
-        env_values[2].as_ptr(),
-        env_values[3].as_ptr(),
-        env_values[4].as_ptr(),
-        env_values[5].as_ptr(),
-        env_values[6].as_ptr(),
-        std::ptr::null(),
-    ];
+    for (name, value) in environment {
+        let mut assignment = name.as_bytes().to_vec();
+        assignment.push(b'=');
+        assignment.extend_from_slice(value);
+        env_values.push(CString::new(assignment).map_err(|_| {
+            io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "environment value contains NUL",
+            )
+        })?);
+    }
+    let mut envp: Vec<_> = env_values.iter().map(|value| value.as_ptr()).collect();
+    envp.push(std::ptr::null());
     let mut master = -1;
     let mut window = libc::winsize {
         ws_row: 24,
@@ -490,8 +517,9 @@ fn worker_main(
     resume_confirmed: Arc<AtomicBool>,
     home: PathBuf,
     initial_cwd: PathBuf,
+    environment: Vec<(String, Vec<u8>)>,
 ) {
-    let child = match spawn_bash(&home, &initial_cwd) {
+    let child = match spawn_bash(&home, &initial_cwd, &environment) {
         Ok(child) => child,
         Err(error) => {
             emit(
@@ -602,6 +630,28 @@ fn worker_main(
     }
     close_fd(child.master);
     close_fd(child.control);
+}
+
+fn validate_environment(environment: &[(String, Vec<u8>)]) -> Result<(), ControllerError> {
+    let mut names = std::collections::HashSet::new();
+    for (name, value) in environment {
+        let valid = !name.is_empty()
+            && (name.as_bytes()[0].is_ascii_alphabetic() || name.starts_with('_'))
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if !valid || BASELINE_NAMES.contains(&name.as_str()) || !names.insert(name) {
+            return Err(ControllerError::InvalidInput(
+                "invalid, duplicate, or reserved environment variable",
+            ));
+        }
+        if value.contains(&0) {
+            return Err(ControllerError::InvalidInput(
+                "environment value contains NUL",
+            ));
+        }
+    }
+    Ok(())
 }
 
 #[allow(clippy::too_many_arguments)]

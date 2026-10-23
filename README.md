@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–03 are implemented. A local operator-only engine now binds approvals to immutable runbook/settings snapshots and drives the proven persistent Bash controller with durable attempts, explicit pause/resume/control, and conservative recovery. Runs remain synthetic and disposable with capture marked limited; secure environments, encrypted transcript storage, MCP behavior, and the production operator UI are not implemented.
+**Current status:** Stages 00–04 are implemented. The local operator engine supports encrypted immutable environments, macOS Keychain-backed secure references, an explicit non-inherited Bash environment, and bounded AES-GCM transcript capture with reconciliation and visible storage failure. MCP behavior and the production native operator UI are not implemented.
 
 ## Intended behavior
 
@@ -82,7 +82,7 @@ make check-shell
 cargo run --locked --package hermetic-shell --example validate
 ```
 
-Run the Stage 03 operator-engine checks on macOS:
+Run the Stage 04 operator-engine and secure-capture checks on macOS:
 
 ```sh
 make check-engine

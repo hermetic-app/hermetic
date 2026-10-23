@@ -187,20 +187,20 @@ fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge()
     connection.pragma_update(None, "user_version", 1).unwrap();
     drop(connection);
 
-    Repository::open(&path).expect("schema one migrates to schema two");
+    Repository::open(&path).expect("schema one migrates to current schema");
     let connection = Connection::open(&path).unwrap();
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 2);
+    assert_eq!(version, 3);
     let migration: String = connection
         .query_row(
-            "SELECT name FROM schema_migrations WHERE version = 2",
+            "SELECT name FROM schema_migrations WHERE version = 3",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(migration, "execution engine");
+    assert_eq!(migration, "secure environments and encrypted capture");
     let foreign_key_errors: u64 = connection
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)
@@ -778,7 +778,7 @@ fn active_run_keeps_version_snapshot_and_independent_runs_do_not_cross_route() {
 }
 
 #[test]
-fn syntax_errors_and_non_disposable_settings_never_start_runs() {
+fn syntax_errors_and_production_settings_without_secure_entry_point_never_start_runs() {
     let fixture = Fixture::new(b"```bash hermetic:step id=bad\nif true; then\n```\n");
     let mut engine = fixture.engine();
     let error = engine
@@ -792,8 +792,8 @@ fn syntax_errors_and_non_disposable_settings_never_start_runs() {
     settings.synthetic_disposable = false;
     let error = engine
         .prepare_run(&valid.version_id, settings)
-        .expect_err("production settings are not available before Stage 04");
-    assert!(error.to_string().contains("synthetic disposable"));
+        .expect_err("production settings require the secure entry point");
+    assert!(error.to_string().contains("secure engine entry point"));
 }
 
 #[test]

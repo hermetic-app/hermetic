@@ -422,3 +422,43 @@ fn no_echo_read_accepts_only_enabled_human_input() {
     controller.set_manual_input(false).unwrap();
     controller.resume_automation().unwrap();
 }
+
+#[test]
+fn explicit_child_environment_excludes_parent_credentials_and_accepts_reviewed_values() {
+    // SAFETY: this suite is required to run with --test-threads=1 and the value is restored
+    // before the test returns; no other test thread can concurrently access the process env.
+    unsafe { std::env::set_var("HERMETIC_PARENT_CREDENTIAL", "must-not-cross-exec") };
+    let controller = ShellController::spawn_in_with_environment(
+        std::env::current_dir().unwrap(),
+        vec![("HERMETIC_SELECTED_VALUE".into(), b"selected".to_vec())],
+    )
+    .unwrap();
+    wait_ready(&controller);
+    // SAFETY: see the serialized-test invariant above.
+    unsafe { std::env::remove_var("HERMETIC_PARENT_CREDENTIAL") };
+    let (_, status) = dispatch_file_source(
+        &controller,
+        b"test -z \"${HERMETIC_PARENT_CREDENTIAL+x}\" && test \"$HERMETIC_SELECTED_VALUE\" = selected\n",
+    );
+    assert_eq!(status, 0);
+
+    let Err(error) = ShellController::spawn_in_with_environment(
+        std::env::current_dir().unwrap(),
+        vec![("PATH".into(), b"/unreviewed".to_vec())],
+    ) else {
+        panic!("reserved PATH must be rejected");
+    };
+    assert!(matches!(error, ControllerError::InvalidInput(_)));
+}
+
+fn dispatch_file_source(controller: &ShellController, source: &[u8]) -> (u64, i32) {
+    let attempt = controller.dispatch(source).unwrap();
+    let event = wait_for(
+        controller,
+        |event| matches!(event, Event::AttemptCompleted { attempt_id, .. } if *attempt_id == attempt),
+    );
+    let Event::AttemptCompleted { status, .. } = event else {
+        unreachable!()
+    };
+    (attempt, status)
+}

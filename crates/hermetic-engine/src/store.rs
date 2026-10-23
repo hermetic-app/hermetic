@@ -61,9 +61,9 @@ impl ExecutionStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 2 {
+        if version != 3 {
             return Err(StoreError::InvalidRequest(format!(
-                "execution store requires schema version 2, found {version}"
+                "execution store requires schema version 3, found {version}"
             )));
         }
         Ok(Self { connection })
@@ -84,10 +84,11 @@ impl ExecutionStore {
         transaction.execute(
             "INSERT INTO runs(
                 id, version_id, environment_revision_id, host_id, shell_path, shell_version,
-                shell_flags_json, initial_cwd, timeout_ms, synthetic_disposable, lifecycle,
+                shell_flags_json, initial_cwd, timeout_ms, synthetic_disposable,
+                production_secure, lifecycle,
                 controller_readiness, advancement, capture_state, manual_enabled, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1,
-                       'created', 'starting', 'awaiting_approval', 'limited', 0, ?10)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10,
+                       'created', 'starting', 'awaiting_approval', 'limited', 0, ?11)",
             params![
                 id,
                 version.id,
@@ -98,6 +99,7 @@ impl ExecutionStore {
                 flags,
                 settings.initial_cwd,
                 settings.timeout_ms,
+                !settings.synthetic_disposable,
                 created_at,
             ],
         )?;
@@ -543,6 +545,25 @@ impl ExecutionStore {
         Ok(sequence)
     }
 
+    pub fn mark_capture_failed(&mut self, run_id: &str, reason: &str) -> Result<(), StoreError> {
+        let transaction = self
+            .connection
+            .transaction_with_behavior(TransactionBehavior::Immediate)?;
+        transaction.execute(
+            "UPDATE runs SET capture_state = 'failed', advancement = 'paused_storage',
+                    revision = revision + 1 WHERE id = ?1",
+            [run_id],
+        )?;
+        append_event(
+            &transaction,
+            run_id,
+            "capture_failed",
+            json!({"reason": reason, "active_job_may_still_be_running": true}),
+        )?;
+        transaction.commit()?;
+        Ok(())
+    }
+
     pub fn mark_finishing(&mut self, run_id: &str) -> Result<(), StoreError> {
         let transaction = self
             .connection
@@ -645,7 +666,8 @@ impl ExecutionStore {
             .query_row(
                 "SELECT id, version_id, environment_revision_id, host_id, shell_path,
                         shell_version, shell_flags_json, initial_cwd, timeout_ms,
-                        synthetic_disposable, lifecycle, controller_readiness, advancement,
+                        CASE WHEN production_secure = 0 THEN 1 ELSE 0 END,
+                        lifecycle, controller_readiness, advancement,
                         capture_state, manual_enabled, revision, started_at, finished_at,
                         shell_exit_status, shell_exit_signal, created_at
                  FROM runs WHERE id = ?1",
@@ -728,11 +750,6 @@ fn validate_settings_and_version(
     if !version.execution_eligible || !version.valid {
         return Err(StoreError::InvalidRequest(
             "runbook version is not execution eligible".into(),
-        ));
-    }
-    if !settings.synthetic_disposable {
-        return Err(StoreError::InvalidRequest(
-            "Stage 03 accepts only explicitly synthetic disposable runs".into(),
         ));
     }
     if settings.shell_path != "/bin/bash"

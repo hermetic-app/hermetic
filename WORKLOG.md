@@ -18,7 +18,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 01 | Persistent terminal and shell prototype: Resolve terminal embedding and persistent execution with real evidence; establish the contract the production engine can rely on. | Complete | STAGE-01-001; P1–P4 passed with a controller-owned PTY and replaceable SwiftTerm fallback. Stage 02 is next. |
 | 02 | Runbook parser, versioning, and differences: Build the portable domain foundation and immutable runbook history without connecting agent submission to execution. | Complete | STAGE-02-001; parser/history/diff checks and the full repository regression pass. Stage 03 is next. |
 | 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Complete | STAGE-03-001; all operator-intent, recovery, real-PTY, and full repository checks pass. Stage 04 is next. |
-| 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Not started | Read [stage prompt](docs/stages/04-secrets-capture-recovery.md); verify prerequisites first. |
+| 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Complete | STAGE-04-001; P5 and the secret/capture portions of P6 pass. Stage 05 is next. |
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Not started | Read [stage prompt](docs/stages/05-native-operator-ui.md); verify prerequisites first. |
 | 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Not started | Read [stage prompt](docs/stages/06-mcp-integration.md); verify prerequisites first. |
 | 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Not started | Read [stage prompt](docs/stages/07-disclosure-retention.md); verify prerequisites first. |
@@ -38,8 +38,76 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TERM-02 | Reject Ghostty v1.3.1 for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | Ghostty has no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
 | EXEC-01 | Keep the execution engine behind a local operator-only API; bind approvals to immutable versions/settings and persist prepared/dispatched transitions before controller effects. | Accepted for Stage 03 | [ADR 0004](docs/decisions/0004-operator-execution-engine.md) and [Stage 03 validation](docs/validation/stage-03-execution-engine.md). |
 | EXEC-02 | Until Stage 04 secure environments/capture exist, permit only explicitly synthetic disposable runs and mark capture limited while retaining observation metadata rather than terminal bytes. | Accepted Stage 03 safety boundary | Production settings are rejected; the agent FFI has no engine dependency or operator intent surface. |
+| SEC-01 | Encrypt environment revision payloads and per-run transcript chunks with `ring` AES-256-GCM; protect the versioned wrapping key in macOS Keychain and use a separate wrapped data key per run. | Accepted for Stage 04 | [ADR 0005](docs/decisions/0005-secure-environments-capture.md) and [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md). |
+| SEC-02 | Construct the Bash environment from a fixed reviewed baseline plus one resolved immutable revision; reject startup controls/reserved names and never inherit the application environment. | Accepted for Stage 04 | Real-PTY parent-sentinel test and explicit `execve` environment construction. |
 
 ## Change entries
+
+### STAGE-04-001 — 2026-10-23T08:20:44Z — Secure environments and capture
+
+Objective: replace Stage 03's synthetic-only run configuration and limited observation metadata with revisioned encrypted environments, macOS Keychain resolution, bounded authenticated transcript capture, masking, and visible recovery/failure behavior.
+
+Status: complete at 2026-10-23T08:44:16Z.
+
+Planned scope:
+
+- Add named environments with immutable revisions, encrypted literal/reference payloads, name/secret-flag-only discovery, operator create/edit/duplicate, and confirmed deletion guarded by run references.
+- Add a real macOS Keychain adapter plus deterministic fake store; use Keychain-protected application keys and per-run wrapped data keys without persisting resolved plaintext secrets.
+- Build the shell environment from an explicit host allowlist and revision entries, reject reserved/startup-control names, and prove unrelated parent credentials are absent.
+- Replace capture `limited` with bounded ordered PTY/resize capture using AES-256-GCM, unique nonces, atomic blob writes, manifests, authentication on read, reconciliation, and explicit incomplete/failed state.
+- Add streaming best-effort masking with cross-chunk overlap for operator views while keeping encrypted raw bytes operator-only and preserving UTF-8/control bytes without semantic claims.
+- Integrate capture/storage failures with Stage 03 advancement: block new dispatch, leave an active job honest, expose interruption controls, and preserve no-replay restart behavior.
+- Validate environment isolation/rotation, missing and denied Keychain access, plaintext storage inspection, tamper detection, bounded sustained output, disk faults, orphan/missing chunks, unavailable keys, and P5/P6 evidence using synthetic secrets only.
+
+Initial evidence:
+
+- Clean worktree at Stage 04 start on commit `1677dd6` (`STAGE 03`).
+- Stage 03 provides immutable run settings, operator-only approvals, one controller per run, terminal byte sequence observations, and conservative recovery, but deliberately rejects production settings and does not retain terminal bytes.
+- Cached and current primary documentation identify `ring` 0.17.14 AES-256-GCM as a 128-bit-tag/96-bit-nonce AEAD and `security-framework` 3.7.0 generic-password APIs for macOS Keychain access. Both exact versions are locally cached; implementation will pin and test them.
+
+Initial next action: introduce schema v3 and encryption/secure-store primitives, then make environment revision resolution and capture lifecycle prerequisites for shell startup.
+
+Material decisions at 2026-10-23T08:30:00Z:
+
+- Accepted [ADR 0005](docs/decisions/0005-secure-environments-capture.md). `ring` 0.17.14 owns AES-256-GCM and random 96-bit nonces; `security-framework` 3.7.0 owns the production macOS Keychain adapter; secret bytes and keys use zeroizing buffers where they cross the application boundary.
+- Schema v3 stores only environment identity, names, and secret-backed flags in discovery tables. The serialized literal/reference payload is authenticated ciphertext. A versioned Keychain master key wraps independent per-run transcript keys; identifiers, sequence, timestamps, byte ranges, nonce, and ciphertext hash remain manifest metadata.
+- Production preparation validates that the immutable environment revision belongs to the runbook project and provisions capture before approval. Approval resolves secure references once and then launches with an explicit `execve` environment. Missing/denied references fail before an approval or shell exists.
+- The host baseline owns private `HOME`, `/usr/bin:/bin` PATH, terminal/locale, disabled history, and Bash warning behavior. Environment revisions cannot replace baseline names or Bash startup controls. Parent process variables are never enumerated.
+- Capture uses a per-run 64-message bounded writer, a five-second completion barrier, mode-0600 atomic files under a mode-0700 root, authenticated per-chunk byte ranges, a 256-KiB default chunk bound and 1-GiB default run bound, and SQLite manifests after rename. Queue exhaustion/stall, writer loss, and I/O failure are storage failures; reconciliation removes temp/orphan blobs and makes missing manifest targets explicitly incomplete.
+- Capture failure is `paused_storage` and prevents another dispatch. It does not imply the foreground command stopped; the existing interrupt, terminate, and force-kill intents remain explicit operator controls.
+- Streaming masking operates on bytes with overlap equal to the longest known value, so exact secrets split across chunks/UTF-8/control bytes are replaced. It remains best effort and makes no promise for transformed output.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/migrations/0003_secure_environments_capture.sql`, repository migration runner | Added schema v3 for named environments/revisions, name-only entry discovery, production-run classification, wrapped run keys, ordered transcript manifests, and resize observations. | Make configuration and capture durable without putting values in discovery metadata. |
+| `crates/hermetic-engine/src/secure_store.rs`, `crypto.rs`, `environment.rs` | Added real macOS Keychain and deterministic fake adapters, AES-256-GCM helpers, zeroizing key/value buffers, immutable encrypted environment CRUD/duplicate/discovery/resolution, scope validation, and confirmed reference-checked deletion. | Resolve opaque references once at startup and keep plaintext out of SQLite and diagnostics. |
+| `crates/hermetic-engine/src/capture.rs`, `masking.rs` | Added per-run wrapped keys, bounded authenticated chunks, timestamps/byte ranges/resize manifests, atomic writes, operator-only authenticated reads, reconciliation, explicit limits, and byte-stream masking across boundaries. | Retain sensitive raw PTY output safely while supporting best-effort masked views. |
+| `crates/hermetic-engine/src/lib.rs`, `store.rs` | Added secure initialization/open paths, project-scoped revision validation, transient resolution, a per-run 64-message capture writer with a five-second flush barrier, capture failure state/dispatch blocking, and raw operator transcript access. | Connect production settings and capture to the Stage 03 lifecycle without replay or false termination claims. |
+| `crates/hermetic-shell/src/macos.rs` | Added explicit environment overlays, a fixed `/usr/bin:/bin` host PATH, baseline/startup-control rejection, and continued `execve` construction without parent environment inheritance. | Prevent unrelated application credentials and shell startup hooks from entering a run. |
+| `crates/hermetic-engine/tests/secure_capture.rs`, `a_keychain.rs`, shell/engine regression tests | Added environment revision/rotation, plaintext inspection, real/fake Keychain, tamper, alternate-screen, sustained/bounded capture, I/O failure, paused-storage, reconciliation, deletion, parent-sentinel, and migration evidence. | Exercise P5/P6 boundaries with synthetic data and real PTYs/Security.framework. |
+| Cargo manifests/lockfile, README, [ADR 0005](docs/decisions/0005-secure-environments-capture.md), [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md) | Pinned `ring` 0.17.14, `zeroize` 1.8.2, and `security-framework` 3.7.0; documented key/nonce/rotation/backup/PATH/failure policy and updated project status. | Keep implementation, evidence, and recovery claims aligned. |
+
+Verification:
+
+| Command or procedure | Target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo test --package hermetic-engine --test a_keychain --locked --offline -- --ignored --test-threads=1` outside the managed sandbox | Real macOS Security.framework and login Keychain; one uniquely named synthetic item | Passed: create/update, read, delete, and missing-after-delete | The synthetic item was deleted before success; routine sandboxed runs keep this test ignored. |
+| `cargo test --package hermetic-engine --test secure_capture --locked --offline -- --test-threads=1` | Secure environment/capture integration with real Bash PTYs and fake deterministic secret store | Passed: 7 tests | Revisions/rotation, encrypted storage inspection, missing/denied access, tamper, ordering/bounds, writer fault/dispatch pause, reconciliation, and deletion references. |
+| `cargo clippy --package hermetic-engine --package hermetic-shell --all-targets --locked --offline -- -D warnings` | Stage 04 engine and shell surfaces | Passed | Production and test targets compiled with warnings denied. |
+| `make check` | Full repository on arm64 macOS | Passed | Strict Rust/Swift formatting, Clippy, 55 default Rust tests (plus one authorized Keychain test run separately), Swift build, and foundation smoke; see [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md). |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers:
+
+- Exact known-value masking is an engine byte-stream API for Stage 05 views/future Stage 07 exports; arbitrary transformed, encoded, or terminal-generated representations are not guaranteed secret-free. Raw capture remains a local operator-only API and is not exposed through the agent FFI.
+- A writer that remains inside an unreturning kernel filesystem call is detached after the queue/flush failure is recorded; the engine blocks new dispatch and retains explicit interruption controls, but cannot forcibly cancel that kernel call or claim the active job stopped.
+- Master-key rotation/re-encryption and backup orchestration are not automated. A consistent recovery set requires SQLite/WAL state, the capture tree, and separately protected Keychain material; losing the key is explicit unavailability, not silent data loss.
+- The authorized real-Keychain test uses one synthetic login-Keychain item and deletes it. Missing/denied/unavailable branching is deterministic through the fake adapter because intentionally provoking login-Keychain denial would require prompts and unstable user policy.
+- The native operator application, transcript renderer/view integration, and environment editor UI remain Stage 05. MCP and result disclosure remain later stages; the agent FFI still has no execution or raw-capture dependency.
+
+Next action: Stage 05 — build the native macOS operator workflow over the operator-only engine, including environment management and masked transcript presentation without exposing raw capture or secret values to agent surfaces.
 
 ### STAGE-03-001 — 2026-10-20T07:57:19Z — Operator-authorized execution engine
 
