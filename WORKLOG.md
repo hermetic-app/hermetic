@@ -20,7 +20,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 03 | Run lifecycle, approvals, and controller integration: Connect the proven shell adapter to an explicit operator-authorized execution state machine. | Complete | STAGE-03-001; all operator-intent, recovery, real-PTY, and full repository checks pass. Stage 04 is next. |
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Complete | STAGE-04-001; P5 and the secret/capture portions of P6 pass. Stage 05 is next. |
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Complete | STAGE-05-001; native fixture and all automated checks pass. Stage 06 is next. |
-| 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Not started | Read [stage prompt](docs/stages/06-mcp-integration.md); verify prerequisites first. |
+| 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Complete | STAGE-06-001; authenticated SDK round trips, native pairing, isolation, reconnect, and full regression checks pass. Stage 07 is next. |
 | 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Not started | Read [stage prompt](docs/stages/07-disclosure-retention.md); verify prerequisites first. |
 | 08 | Release validation and distribution: Produce a reproducible macOS release candidate with honest acceptance evidence and a clear handoff. | Not started | Read [stage prompt](docs/stages/08-release-validation.md); verify prerequisites first. |
 
@@ -41,8 +41,71 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SEC-01 | Encrypt environment revision payloads and per-run transcript chunks with `ring` AES-256-GCM; protect the versioned wrapping key in macOS Keychain and use a separate wrapped data key per run. | Accepted for Stage 04 | [ADR 0005](docs/decisions/0005-secure-environments-capture.md) and [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md). |
 | SEC-02 | Construct the Bash environment from a fixed reviewed baseline plus one resolved immutable revision; reject startup controls/reserved names and never inherit the application environment. | Accepted for Stage 04 | Real-PTY parent-sentinel test and explicit `execve` environment construction. |
 | UI-01 | Keep the native view behind a local app-owned operator bridge; authorization, manual-input gates, capture, and immutable evidence remain in Rust services rather than Swift UI state. | Accepted for Stage 05 | [ADR 0006](docs/decisions/0006-native-operator-boundary.md) and [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md). |
+| MCP-01 | Use the official `rmcp` SDK over stdio and authenticate every bounded request to the app-owned owner-only socket with a per-installation credential file; the MCP process has no direct storage or engine authority. | Accepted for Stage 06 | [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md) and [Stage 06 validation](docs/validation/stage-06-mcp-integration.md). |
 
 ## Change entries
+
+### STAGE-06-001 — 2026-10-24T05:57:28Z — Paired MCP agent workflow
+
+Objective: deliver an authenticated stdio MCP bridge that lets paired agents create and inspect authorized runbook metadata while preserving the absolute separation between submission, operator approval, execution, and disclosure.
+
+Status: complete at 2026-10-24T06:24:47Z.
+
+Planned scope:
+
+- Add durable per-installation client grants, project membership, credential hashing, revocation, and idempotent project/session creation without trusting MCP client-supplied identity.
+- Extend the app-owned local service with an owner-only Unix socket and a value-free, bounded agent command surface; keep application unavailability distinct and never start an execution daemon from the MCP bridge.
+- Add a native permission UI that creates a per-client credential file with owner-only permissions, manages project grants, lists/revokes clients, and never prints credential material.
+- Build `hermetic-mcp` on the official Rust MCP SDK, pinned to a tested release, using stdio exclusively for protocol frames and stderr for non-sensitive diagnostics.
+- Implement capabilities, bounded opaque pagination, project/session/runbook creation/listing, idempotent submit/retry, immutable retrieval/diff/review status, environment schema discovery, public run metadata, and explicitly withheld results.
+- Add cross-client/project isolation, guessed-ID indistinguishability, request/Markdown limits, stale-parent/idempotency errors, stdout framing, disconnect/reconnect, and no-process-on-submission tests plus a real MCP client round trip.
+
+Initial evidence:
+
+- Stages 02–05 are present in the working tree: immutable parser/version/diff APIs, atomic idempotent submission receipts, operator-only execution intents, revisioned value-free environment indexes, retained run metadata, and a working native operator bridge/UI.
+- `hermetic-ffi` contains only the foundation probe and remains free of execution or environment-value authority. No MCP crate, paired client/grant schema, application socket, or agent tool surface currently exists.
+- Current official sources identify `rmcp` as the Tier-1 official Rust SDK. Published `rmcp` 3.7.0 requires Rust 1.88 and supports the stable MCP 2026-07-28 protocol plus earlier compatible revisions; this repository uses Rust 1.90.0.
+
+Initial next action: add the authorization/idempotency schema and an independently testable agent service before binding it to Unix-socket IPC and the SDK transport.
+
+Material decisions:
+
+- Accepted [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md). Pin official Tier-1 Rust SDK `rmcp` 3.7.0 and stable MCP 2026-07-28 support with SDK-compatible earlier negotiation; use its stdio transport and generated tool schemas instead of maintaining protocol framing locally.
+- Bind identity to a random per-installation credential whose SHA-256 digest is stored in schema 5. The native UI writes the credential once to a managed mode-0600 file in a mode-0700 directory; MCP configuration and operator responses contain the file path but never credential material.
+- Keep `hermetic-mcp` runtime authority to socket calls only. The application service owns the SQLite writer and engine lifecycle; an unavailable app returns `service_unavailable`, and MCP cancellation/disconnection cannot reach a run controller.
+- Authorize every object through authenticated client/project joins and collapse absent and unauthorized IDs to `not_found_or_forbidden`. Project/session creation and submission receipts are client-scoped; new agent-created projects are granted atomically.
+- Return only deliberately public run lifecycle/capture metadata and value-free environment schema indexes. Stage 06 `get_run_results` always returns `results_withheld`; no provisional raw/live-output path exists.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/migrations/0005_mcp_authorization.sql` and repository | Added schema 5 client credential digests, project grants, revocation, and client-scoped operation receipts. | Make authenticated membership and idempotency durable without storing plaintext credentials. |
+| `crates/hermetic-agent` | Added pairing/grant management, bounded authenticated commands, opaque client-bound pagination, uniform object authorization, owner-only credential files/socket IPC, structured errors, and deliberately minimized environment/run projections. | Keep agent policy in an independently testable app-owned service. |
+| `crates/hermetic-mcp` | Added the pinned official `rmcp` stdio server, generated tool schemas, credential-file startup checks, socket-only calls, and real official-client integration tests. | Provide protocol-compliant submission/inspection without database, engine, execution, terminal, or disclosure authority. |
+| `operator-bridge`, `BridgeClient`, native app | Added application-lifetime agent IPC plus Pair MCP and Clients dialogs for selected-project grants, grant replacement, and revocation. Pairing returns a path-only client configuration and never credential material. | Keep installation identity and permission decisions under native operator control. |
+| `crates/hermetic-shell/src/macos.rs` | Replaced the post-`SIGKILL` blocking `waitpid` with a bounded nonblocking reap. | A final crash-window regression exposed an existing teardown process blocked for over 21 hours; controller destruction must not hang indefinitely. |
+| Build/package/README/ADR/validation | Bundled both helper executables, added `make check-agent`, documented configuration and authority boundaries, and recorded Stage 06 evidence/limitations. | Make the implemented bridge reproducible and its restrictions auditable. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo clippy --workspace --all-targets --locked --offline -- -D warnings` | arm64 macOS 26.3.1, Rust 1.90.0 | Passed | All workspace targets, including the agent service, stdio server, and real-client tests, are warning-free. |
+| `cargo test --workspace --locked --offline -- --test-threads=1` | Rust unit/integration/real PTY/MCP | Passed | 62 passed; 0 failed; one opt-in login-Keychain test ignored. Includes four authorization/IPC tests and two official-SDK MCP round trips. |
+| `make smoke-macos` | Swift 6.3.3, Xcode 26.6, macOS SDK 26.5 | Passed | Bundled unsigned app and both helper executables built; foundation probe, six Swift state tests, and fresh fake-secret operator fixture passed. |
+| Native accessibility walkthrough with isolated fake-secret database | `.build/Hermetic Operator.app` on arm64 macOS | Passed | Pair dialog named the selected project and concealed the credential; returned configuration contained only executable/socket/credential-file paths. Clients dialog showed the label, abbreviated ID, and one grant. Directory/file/socket modes observed as 0700/0600/0600. |
+| `make check` | Full repository staged check | Passed | Formatting, strict package Clippy/tests, two real MCP client round trips, native bundle assembly, six Swift tests, and bridge smoke all passed on the final tree. The Unix-socket test was run outside the restricted command sandbox so it could bind its local fixture socket. |
+| `git diff --check` | Final working tree | Passed | No whitespace errors after the final worklog update. |
+
+Limitations/blockers:
+
+- The Unix socket and credential file protect against other OS users, not compromise of the logged-in operator account. Credentials are files so external MCP hosts can consume them without a Keychain prompt.
+- The app process currently owns the socket lifecycle. A separately supervised XPC service is a possible hardening step, not a prerequisite for the Stage 06 tool contract.
+- The unsigned development bundle uses local absolute paths in generated client configuration. Installed/signed path validation remains Stage 08.
+- Result content is intentionally unavailable. Fixed disclosure snapshots, bundle pagination, exports, and confirmed retention deletion remain Stage 07.
+
+Next action: Stage 07 — add operator-frozen result disclosures, export integrity, and confirmed retention controls without widening the Stage 06 agent boundary.
 
 ### STAGE-05-001 — 2026-10-23T23:21:17Z — Native operator workflow
 

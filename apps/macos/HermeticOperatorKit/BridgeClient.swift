@@ -34,10 +34,15 @@ public final class BridgeClient: @unchecked Sendable {
     executable: String,
     database: String,
     captureRoot: String,
+    mcpSocket: String,
+    credentialRoot: String,
     fakeSecrets: Bool
   ) throws {
     process.executableURL = URL(fileURLWithPath: executable)
-    process.arguments = [database, captureRoot] + (fakeSecrets ? ["--fake-secrets"] : [])
+    process.arguments =
+      [
+        database, captureRoot, "--mcp-socket", mcpSocket, "--credential-root", credentialRoot,
+      ] + (fakeSecrets ? ["--fake-secrets"] : [])
     process.standardInput = input
     process.standardOutput = output
     process.standardError = FileHandle.standardError

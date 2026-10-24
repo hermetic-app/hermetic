@@ -1,0 +1,25 @@
+[package]
+name = "hermetic-mcp"
+version.workspace = true
+edition.workspace = true
+rust-version.workspace = true
+license.workspace = true
+
+[dependencies]
+hermetic-agent = { path = "../hermetic-agent" }
+rmcp = { workspace = true, features = ["macros", "server", "transport-io"] }
+schemars.workspace = true
+serde.workspace = true
+serde_json.workspace = true
+tokio.workspace = true
+zeroize.workspace = true
+
+[dev-dependencies]
+hermetic-core = { path = "../hermetic-core" }
+hermetic-engine = { path = "../hermetic-engine" }
+rmcp = { workspace = true, features = ["client", "transport-child-process"] }
+rusqlite.workspace = true
+tempfile.workspace = true
+
+[lints]
+workspace = true

@@ -1,4 +1,4 @@
-.PHONY: doctor format check-format check-portable check-shell check-engine setup-terminal-prototype build-terminal-prototype run-terminal-prototype build-macos run-operator smoke-macos check
+.PHONY: doctor format check-format check-portable check-shell check-engine check-agent setup-terminal-prototype build-terminal-prototype run-terminal-prototype build-macos run-operator smoke-macos check
 
 doctor:
 	./scripts/check-toolchain.sh
@@ -23,6 +23,10 @@ check-engine: doctor check-format
 	cargo clippy --package hermetic-engine --all-targets --locked -- -D warnings
 	cargo test --package hermetic-engine --locked -- --test-threads=1
 
+check-agent: doctor check-format
+	cargo clippy --package hermetic-agent --package hermetic-mcp --all-targets --locked -- -D warnings
+	cargo test --package hermetic-agent --package hermetic-mcp --locked -- --test-threads=1
+
 setup-terminal-prototype:
 	./scripts/setup-swiftterm-prototype.sh
 
@@ -42,5 +46,5 @@ run-operator: build-macos
 smoke-macos: build-macos
 	./scripts/smoke-macos.sh
 
-check: check-portable check-shell check-engine smoke-macos
+check: check-portable check-shell check-engine check-agent smoke-macos
 

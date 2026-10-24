@@ -1,0 +1,410 @@
+use std::fs;
+use std::os::unix::fs::PermissionsExt;
+use std::path::PathBuf;
+use std::sync::Arc;
+
+use hermetic_agent::{AgentCommand, AgentRequest, AgentResponse, DiffView, call_socket};
+use rmcp::handler::server::{router::tool::ToolRouter, wrapper::Parameters};
+use rmcp::model::{Implementation, ServerCapabilities, ServerConfig};
+use rmcp::{Json, ServerHandler, ServiceExt, tool, tool_handler, tool_router};
+use schemars::JsonSchema;
+use serde::Deserialize;
+use serde_json::{Value, json};
+use zeroize::{Zeroize, Zeroizing};
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct PageInput {
+    /// Opaque cursor returned by a previous page.
+    cursor: Option<String>,
+    /// Requested page size, from 1 through 50.
+    page_size: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct CreateProjectInput {
+    name: String,
+    idempotency_key: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct ProjectPageInput {
+    project_id: String,
+    cursor: Option<String>,
+    page_size: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct CreateSessionInput {
+    project_id: String,
+    title: String,
+    idempotency_key: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct SessionPageInput {
+    session_id: String,
+    cursor: Option<String>,
+    page_size: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct SubmitRunbookInput {
+    project_id: String,
+    session_id: String,
+    markdown: String,
+    idempotency_key: String,
+    /// Required only when creating a new runbook.
+    title: Option<String>,
+    /// Required only when updating a runbook.
+    runbook_id: Option<String>,
+    /// Required only when updating a runbook.
+    expected_parent_version_id: Option<String>,
+    revision_explanation: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct VersionInput {
+    version_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct CompareInput {
+    runbook_id: String,
+    before_version_id: String,
+    after_version_id: String,
+    /// `document` for the complete source diff or `commands` for extracted-step changes.
+    view: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct EnvironmentInput {
+    environment_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct VersionPageInput {
+    version_id: String,
+    cursor: Option<String>,
+    page_size: Option<u32>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct RunInput {
+    run_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct ResultsInput {
+    run_id: String,
+    disclosure_id: String,
+    cursor: Option<String>,
+}
+
+#[derive(Clone)]
+struct HermeticMcp {
+    socket: PathBuf,
+    credential: Arc<Zeroizing<String>>,
+    tool_router: ToolRouter<Self>,
+}
+
+#[tool_handler(router = self.tool_router)]
+impl ServerHandler for HermeticMcp {
+    fn get_info(&self) -> ServerConfig {
+        ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
+            .with_server_info(Implementation::new("hermetic-mcp", env!("CARGO_PKG_VERSION")))
+            .with_instructions(
+                "Hermetic accepts immutable runbook submissions and authorized metadata inspection. It cannot approve, execute, send terminal input, change environments, delete evidence, or retrieve results without a future operator disclosure snapshot.",
+            )
+    }
+}
+
+#[tool_router(router = tool_router)]
+impl HermeticMcp {
+    fn new(socket: PathBuf, credential: Zeroizing<String>) -> Self {
+        Self {
+            socket,
+            credential: Arc::new(credential),
+            tool_router: Self::tool_router(),
+        }
+    }
+
+    async fn invoke(&self, command: AgentCommand) -> Json<Value> {
+        let socket = self.socket.clone();
+        let mut credential = self.credential.as_str().to_owned();
+        let result = tokio::task::spawn_blocking(move || {
+            let mut request = AgentRequest {
+                credential: credential.clone(),
+                command,
+            };
+            let result = call_socket(socket, &request);
+            request.credential.zeroize();
+            credential.zeroize();
+            result
+        })
+        .await;
+        match result {
+            Ok(Ok(response)) => Json(serde_json::to_value(response).unwrap_or_else(|_| {
+                json!({"ok": false, "error": {"code": "service_unavailable", "message": "response encoding failed"}})
+            })),
+            Ok(Err(error)) => Json(serde_json::to_value(AgentResponse::failure(&error)).unwrap()),
+            Err(_) => Json(json!({"ok": false, "error": {"code": "service_unavailable", "message": "local request task failed"}})),
+        }
+    }
+
+    #[tool(
+        name = "get_capabilities",
+        description = "Return Hermetic's bounded agent tool capabilities and protocol limits; never returns local paths or credentials."
+    )]
+    async fn get_capabilities(&self) -> Json<Value> {
+        self.invoke(AgentCommand::GetCapabilities).await
+    }
+
+    #[tool(
+        name = "list_projects",
+        description = "List only projects granted to this paired client."
+    )]
+    async fn list_projects(&self, Parameters(input): Parameters<PageInput>) -> Json<Value> {
+        self.invoke(AgentCommand::ListProjects {
+            cursor: input.cursor,
+            page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "create_project",
+        description = "Idempotently create a project and grant it to this paired client. This never executes commands."
+    )]
+    async fn create_project(
+        &self,
+        Parameters(input): Parameters<CreateProjectInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::CreateProject {
+            name: input.name,
+            idempotency_key: input.idempotency_key,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_sessions",
+        description = "List bounded session metadata within an authorized project."
+    )]
+    async fn list_sessions(&self, Parameters(input): Parameters<ProjectPageInput>) -> Json<Value> {
+        self.invoke(AgentCommand::ListSessions {
+            project_id: input.project_id,
+            cursor: input.cursor,
+            page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "create_session",
+        description = "Idempotently create a session inside an authorized project. This never executes commands."
+    )]
+    async fn create_session(
+        &self,
+        Parameters(input): Parameters<CreateSessionInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::CreateSession {
+            project_id: input.project_id,
+            title: input.title,
+            idempotency_key: input.idempotency_key,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_runbooks",
+        description = "List runbooks and immutable head IDs within an authorized session."
+    )]
+    async fn list_runbooks(&self, Parameters(input): Parameters<SessionPageInput>) -> Json<Value> {
+        self.invoke(AgentCommand::ListRunbooks {
+            session_id: input.session_id,
+            cursor: input.cursor,
+            page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "submit_runbook",
+        description = "Idempotently submit Markdown as a new immutable runbook version. Submission returns promptly and can never approve or start execution."
+    )]
+    async fn submit_runbook(
+        &self,
+        Parameters(input): Parameters<SubmitRunbookInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::SubmitRunbook {
+            project_id: input.project_id,
+            session_id: input.session_id,
+            markdown: input.markdown,
+            idempotency_key: input.idempotency_key,
+            title: input.title,
+            runbook_id: input.runbook_id,
+            expected_parent_version_id: input.expected_parent_version_id,
+            revision_explanation: input.revision_explanation,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_runbook",
+        description = "Retrieve one authorized immutable source document and its parser validation findings."
+    )]
+    async fn get_runbook(&self, Parameters(input): Parameters<VersionInput>) -> Json<Value> {
+        self.invoke(AgentCommand::GetRunbook {
+            version_id: input.version_id,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "compare_versions",
+        description = "Compare two authorized versions from one runbook using the shared parser extraction model."
+    )]
+    async fn compare_versions(&self, Parameters(input): Parameters<CompareInput>) -> Json<Value> {
+        let view = match input.view.as_str() {
+            "document" => DiffView::Document,
+            "commands" => DiffView::Commands,
+            _ => {
+                return Json(
+                    json!({"ok": false, "error": {"code": "invalid_request", "message": "view must be document or commands"}}),
+                );
+            }
+        };
+        self.invoke(AgentCommand::CompareVersions {
+            runbook_id: input.runbook_id,
+            before_version_id: input.before_version_id,
+            after_version_id: input.after_version_id,
+            view,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_environments",
+        description = "List authorized environment IDs and names only; values and secure-store references are never returned."
+    )]
+    async fn list_environments(
+        &self,
+        Parameters(input): Parameters<ProjectPageInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::ListEnvironments {
+            project_id: input.project_id,
+            cursor: input.cursor,
+            page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_environment_schema",
+        description = "Return variable names and secret-backed flags only; never values or secure-store identifiers."
+    )]
+    async fn get_environment_schema(
+        &self,
+        Parameters(input): Parameters<EnvironmentInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::GetEnvironmentSchema {
+            environment_id: input.environment_id,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_review_status",
+        description = "Return pending or reviewed status for an authorized immutable version."
+    )]
+    async fn get_review_status(&self, Parameters(input): Parameters<VersionInput>) -> Json<Value> {
+        self.invoke(AgentCommand::GetReviewStatus {
+            version_id: input.version_id,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_runs",
+        description = "List bounded public run metadata for an authorized version without cwd, host, exit status, notes, or output."
+    )]
+    async fn list_runs(&self, Parameters(input): Parameters<VersionPageInput>) -> Json<Value> {
+        self.invoke(AgentCommand::ListRuns {
+            version_id: input.version_id,
+            cursor: input.cursor,
+            page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_run_status",
+        description = "Return authorized public lifecycle metadata without terminal output or sensitive settings."
+    )]
+    async fn get_run_status(&self, Parameters(input): Parameters<RunInput>) -> Json<Value> {
+        self.invoke(AgentCommand::GetRunStatus {
+            run_id: input.run_id,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_run_results",
+        description = "Retrieve only a future frozen operator disclosure snapshot. Stage 06 returns results_withheld and never live or raw output."
+    )]
+    async fn get_run_results(&self, Parameters(input): Parameters<ResultsInput>) -> Json<Value> {
+        self.invoke(AgentCommand::GetRunResults {
+            run_id: input.run_id,
+            disclosure_id: input.disclosure_id,
+            cursor: input.cursor,
+        })
+        .await
+    }
+}
+
+#[tokio::main]
+async fn main() {
+    if let Err(error) = run().await {
+        eprintln!("hermetic-mcp: {error}");
+        std::process::exit(1);
+    }
+}
+
+async fn run() -> Result<(), String> {
+    let mut arguments = std::env::args().skip(1);
+    let mut socket = None;
+    let mut credential_file = None;
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--socket" => socket = arguments.next().map(PathBuf::from),
+            "--credential-file" => credential_file = arguments.next().map(PathBuf::from),
+            _ => return Err("usage: hermetic-mcp --socket PATH --credential-file PATH".into()),
+        }
+    }
+    let socket = socket.ok_or_else(|| "--socket is required".to_string())?;
+    let credential_file =
+        credential_file.ok_or_else(|| "--credential-file is required".to_string())?;
+    let metadata = fs::metadata(&credential_file).map_err(|_| "credential file is unavailable")?;
+    if metadata.permissions().mode() & 0o077 != 0 {
+        return Err("credential file must be owner-only (mode 0600)".into());
+    }
+    if metadata.len() > 256 {
+        return Err("credential file is invalid".into());
+    }
+    let mut credential =
+        fs::read_to_string(&credential_file).map_err(|_| "credential file is unreadable")?;
+    let trimmed = credential.trim().to_owned();
+    credential.zeroize();
+    if !trimmed.starts_with("hmcp_") {
+        return Err("credential file is invalid".into());
+    }
+    let server = HermeticMcp::new(socket, Zeroizing::new(trimmed))
+        .serve(rmcp::transport::stdio())
+        .await
+        .map_err(|error| format!("stdio transport failed: {error}"))?;
+    server
+        .waiting()
+        .await
+        .map_err(|error| format!("MCP service failed: {error}"))?;
+    Ok(())
+}

@@ -16,7 +16,9 @@ export CLANG_MODULE_CACHE_PATH="$swift_state/module-cache"
 export SWIFTPM_MODULECACHE_OVERRIDE="$swift_state/module-cache"
 
 cd "$repository_root"
-cargo build --package hermetic-ffi --package hermetic-engine --bin operator-bridge --locked
+cargo build --package hermetic-ffi --locked
+cargo build --package hermetic-engine --bin operator-bridge --locked
+cargo build --package hermetic-mcp --locked
 swift build \
   --disable-sandbox \
   --cache-path "$swiftterm_cache" \
@@ -27,7 +29,10 @@ swift build \
 
 app="$repository_root/.build/Hermetic Operator.app"
 mkdir -p "$app/Contents/MacOS"
+mkdir -p "$app/Contents/Helpers"
 cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Contents/Info.plist"
 cp "$swift_state/scratch/debug/hermetic-operator" "$app/Contents/MacOS/hermetic-operator"
+cp "$repository_root/target/debug/operator-bridge" "$app/Contents/Helpers/operator-bridge"
+cp "$repository_root/target/debug/hermetic-mcp" "$app/Contents/Helpers/hermetic-mcp"
 echo "built $app"
 

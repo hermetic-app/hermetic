@@ -7,6 +7,7 @@ use std::sync::Arc;
 use std::time::Duration;
 
 use base64::Engine as _;
+use hermetic_agent::{AgentService, serve_socket};
 use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
 use hermetic_core::repository::Repository;
 use hermetic_engine::{
@@ -131,6 +132,18 @@ enum Command {
         body: String,
     },
     LiveRuns,
+    PairClient {
+        display_name: String,
+        project_ids: Vec<String>,
+    },
+    Clients,
+    UpdateClientGrants {
+        client_id: String,
+        project_ids: Vec<String>,
+    },
+    RevokeClient {
+        client_id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -168,10 +181,18 @@ struct Bridge {
     secrets: Arc<dyn SecretStore>,
     engine: ExecutionEngine,
     delete_confirmations: HashMap<String, hermetic_engine::DeletionConfirmation>,
+    credential_root: PathBuf,
+    mcp_socket: Option<PathBuf>,
 }
 
 impl Bridge {
-    fn open(database: PathBuf, capture_root: PathBuf, fake: bool) -> Result<Self, String> {
+    fn open(
+        database: PathBuf,
+        capture_root: PathBuf,
+        credential_root: PathBuf,
+        mcp_socket: Option<PathBuf>,
+        fake: bool,
+    ) -> Result<Self, String> {
         let secrets: Arc<dyn SecretStore> = if fake {
             Arc::new(FakeSecretStore::new())
         } else {
@@ -186,6 +207,8 @@ impl Bridge {
             secrets,
             engine,
             delete_confirmations: HashMap::new(),
+            credential_root,
+            mcp_socket,
         })
     }
 
@@ -392,6 +415,48 @@ impl Bridge {
                 body,
             } => value(self.engine.add_annotation(&run_id, &operator_id, &body)),
             Command::LiveRuns => Ok(json!(self.engine.live_run_ids())),
+            Command::PairClient {
+                display_name,
+                project_ids,
+            } => {
+                let paired = AgentService::open(&self.database)
+                    .map_err(display)?
+                    .pair_client_to_file(&self.credential_root, &display_name, &project_ids)
+                    .map_err(display)?;
+                Ok(json!({
+                    "client": paired.client,
+                    "credential_file": paired.path,
+                    "mcp_socket": self.mcp_socket,
+                }))
+            }
+            Command::Clients => {
+                value(AgentService::open(&self.database).and_then(|service| service.list_clients()))
+            }
+            Command::UpdateClientGrants {
+                client_id,
+                project_ids,
+            } => {
+                AgentService::open(&self.database)
+                    .and_then(|service| service.update_grants(&client_id, &project_ids))
+                    .map_err(display)?;
+                Ok(json!({"updated": true}))
+            }
+            Command::RevokeClient { client_id } => {
+                AgentService::open(&self.database)
+                    .and_then(|service| service.revoke_client(&client_id))
+                    .map_err(display)?;
+                let credential_file = self.credential_root.join(format!("{client_id}.credential"));
+                match std::fs::remove_file(credential_file) {
+                    Ok(()) => {}
+                    Err(error) if error.kind() == io::ErrorKind::NotFound => {}
+                    Err(_) => {
+                        return Err(
+                            "client revoked, but its credential file could not be removed".into(),
+                        );
+                    }
+                }
+                Ok(json!({"revoked": true}))
+            }
         }
     }
 
@@ -551,14 +616,60 @@ fn main() {
 fn run() -> Result<(), String> {
     let mut arguments = std::env::args().skip(1);
     let database = arguments.next().map(PathBuf::from).ok_or_else(|| {
-        "usage: operator-bridge <database> <capture-root> [--fake-secrets]".to_string()
+        "usage: operator-bridge <database> <capture-root> [--fake-secrets] [--mcp-socket PATH] [--credential-root PATH]".to_string()
     })?;
     let capture_root = arguments
         .next()
         .map(PathBuf::from)
         .ok_or_else(|| "capture root is required".to_string())?;
-    let fake = arguments.any(|argument| argument == "--fake-secrets");
-    let mut bridge = Bridge::open(database, capture_root, fake)?;
+    let mut fake = false;
+    let mut mcp_socket = None;
+    let mut credential_root = None;
+    while let Some(argument) = arguments.next() {
+        match argument.as_str() {
+            "--fake-secrets" => fake = true,
+            "--mcp-socket" => {
+                mcp_socket = Some(
+                    arguments
+                        .next()
+                        .map(PathBuf::from)
+                        .ok_or_else(|| "--mcp-socket requires a path".to_string())?,
+                );
+            }
+            "--credential-root" => {
+                credential_root = Some(
+                    arguments
+                        .next()
+                        .map(PathBuf::from)
+                        .ok_or_else(|| "--credential-root requires a path".to_string())?,
+                );
+            }
+            _ => return Err(format!("unknown operator bridge argument: {argument}")),
+        }
+    }
+    let credential_root = credential_root.unwrap_or_else(|| {
+        database
+            .parent()
+            .unwrap_or_else(|| std::path::Path::new("."))
+            .join("mcp-clients")
+    });
+    let mut bridge = Bridge::open(
+        database.clone(),
+        capture_root,
+        credential_root,
+        mcp_socket.clone(),
+        fake,
+    )?;
+    if let Some(socket) = mcp_socket {
+        std::thread::Builder::new()
+            .name("hermetic-agent-ipc".into())
+            .spawn(move || {
+                if let Err(error) = serve_socket(database, socket) {
+                    let _ = writeln!(io::stderr(), "operator bridge agent IPC: {error}");
+                }
+            })
+            .map_err(display)?;
+    }
     let stdin = io::stdin();
     let mut stdout = io::BufWriter::new(io::stdout().lock());
     for line in stdin.lock().lines() {

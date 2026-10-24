@@ -72,6 +72,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var timer: Timer?
   private var appClipboard: Data?
   private var closingAfterEndingRuns = false
+  private var mcpSocketPath = ""
+  private var mcpExecutablePath = ""
 
   func start() {
     buildWindow()
@@ -83,14 +85,30 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let root = support.appendingPathComponent("Hermetic", isDirectory: true)
     try? manager.createDirectory(at: root, withIntermediateDirectories: true)
     let environment = ProcessInfo.processInfo.environment
+    let bundledHelpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
+    let bundledBridge = bundledHelpers.appendingPathComponent("operator-bridge").path
+    let developmentBridge = URL(fileURLWithPath: manager.currentDirectoryPath)
+      .appendingPathComponent("target/debug/operator-bridge").path
     let executable =
       environment["HERMETIC_OPERATOR_BRIDGE"]
-      ?? URL(fileURLWithPath: manager.currentDirectoryPath)
-      .appendingPathComponent("target/debug/operator-bridge").path
+      ?? (manager.isExecutableFile(atPath: bundledBridge) ? bundledBridge : developmentBridge)
     let database =
       environment["HERMETIC_DATABASE"] ?? root.appendingPathComponent("hermetic.sqlite3").path
     let capture =
       environment["HERMETIC_CAPTURE_ROOT"] ?? root.appendingPathComponent("captures").path
+    mcpSocketPath =
+      environment["HERMETIC_MCP_SOCKET"]
+      ?? root.appendingPathComponent("agent-service.sock").path
+    let credentialRoot =
+      environment["HERMETIC_MCP_CREDENTIAL_ROOT"]
+      ?? root.appendingPathComponent("mcp-clients", isDirectory: true).path
+    let bundledMcp = bundledHelpers.appendingPathComponent("hermetic-mcp").path
+    mcpExecutablePath =
+      environment["HERMETIC_MCP_EXECUTABLE"]
+      ?? (manager.isExecutableFile(atPath: bundledMcp)
+        ? bundledMcp
+        : URL(fileURLWithPath: manager.currentDirectoryPath)
+          .appendingPathComponent("target/debug/hermetic-mcp").path)
     try? manager.createDirectory(atPath: capture, withIntermediateDirectories: true)
     bridge.onTermination = { [weak self] message in
       self?.state.setServiceAvailable(false)
@@ -100,6 +118,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     do {
       try bridge.start(
         executable: executable, database: database, captureRoot: capture,
+        mcpSocket: mcpSocketPath, credentialRoot: credentialRoot,
         fakeSecrets: environment["HERMETIC_FAKE_SECRETS"] == "1")
       request(["type": "bootstrap_demo"]) { [weak self] _ in
         self?.loadProjects()
@@ -129,7 +148,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
     let navigation = NSStackView(views: [
       label("Project"), projectPopup, label("Session"), sessionPopup, label("Runbook"),
-      runbookPopup, status,
+      runbookPopup, button("Pair MCP…", #selector(pairMcpClient)),
+      button("Clients…", #selector(manageMcpClients)), status,
     ])
     navigation.spacing = 7
     projectPopup.target = self
@@ -471,6 +491,110 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       [weak self] _ in
       self?.status.stringValue = "Immutable version marked reviewed"
       self?.runbookChanged()
+    }
+  }
+
+  @objc private func pairMcpClient() {
+    guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
+    else {
+      status.stringValue = "Select a project before pairing an MCP client"
+      return
+    }
+    let project = projects[projectPopup.indexOfSelectedItem]
+    let alert = NSAlert()
+    alert.messageText = "Pair MCP client"
+    alert.informativeText =
+      "This installation will receive access only to \(string(project, "name")). A new project created by it is granted automatically. The credential is stored in an owner-only file and is not displayed."
+    alert.addButton(withTitle: "Pair")
+    alert.addButton(withTitle: "Cancel")
+    let name = NSTextField(string: "")
+    name.placeholderString = "Client installation name"
+    name.frame = NSRect(x: 0, y: 0, width: 420, height: 24)
+    name.setAccessibilityLabel("MCP client installation name")
+    alert.accessoryView = name
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    request([
+      "type": "pair_client", "display_name": name.stringValue,
+      "project_ids": [string(project, "id")],
+    ]) { [weak self] value in
+      guard let self else { return }
+      let paired = dictionary(value)
+      let credentialFile = paired["credential_file"] as? String ?? ""
+      let configuration: [String: Any] = [
+        "mcpServers": [
+          "hermetic": [
+            "command": mcpExecutablePath,
+            "args": [
+              "--socket", paired["mcp_socket"] as? String ?? mcpSocketPath,
+              "--credential-file", credentialFile,
+            ],
+          ]
+        ]
+      ]
+      let data = try? JSONSerialization.data(
+        withJSONObject: configuration, options: [.prettyPrinted, .sortedKeys])
+      let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "Configuration unavailable"
+      let result = NSAlert()
+      result.messageText = "MCP client paired"
+      result.informativeText =
+        "Add this configuration to the intended client. It contains file paths, not credential material."
+      result.addButton(withTitle: "Done")
+      let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 560, height: 150))
+      editor.isEditable = true
+      editor.isRichText = false
+      editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      editor.string = text
+      editor.setAccessibilityLabel("Paired MCP client configuration")
+      result.accessoryView = editor
+      result.runModal()
+      status.stringValue = "Paired MCP client; credential remains concealed in its owner-only file"
+    }
+  }
+
+  @objc private func manageMcpClients() {
+    request(["type": "clients"]) { [weak self] value in
+      guard let self else { return }
+      let clients = dictionaries(value)
+      let active = clients.filter { $0["revoked"] as? Bool != true }
+      let alert = NSAlert()
+      alert.messageText = "Paired MCP clients"
+      guard !active.isEmpty else {
+        alert.informativeText = "No active client installations are paired."
+        alert.addButton(withTitle: "Done")
+        alert.runModal()
+        return
+      }
+      alert.informativeText =
+        "Revocation immediately rejects future requests. It does not cancel operator-approved runs or retract information already received."
+      alert.addButton(withTitle: "Done")
+      alert.addButton(withTitle: "Revoke Selected")
+      alert.addButton(withTitle: "Grant Only Current Project")
+      let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 480, height: 26))
+      for client in active {
+        let grants = (client["project_ids"] as? [String] ?? []).count
+        popup.addItem(
+          withTitle:
+            "\(string(client, "display_name")) · \(string(client, "id").prefix(8)) · \(grants) project grant(s)"
+        )
+      }
+      popup.setAccessibilityLabel("Active paired MCP clients")
+      alert.accessoryView = popup
+      let response = alert.runModal()
+      guard response != .alertFirstButtonReturn else { return }
+      let selected = active[popup.indexOfSelectedItem]
+      if response == .alertSecondButtonReturn {
+        self.request(["type": "revoke_client", "client_id": string(selected, "id")]) { _ in
+          self.status.stringValue = "MCP client revoked; live runs were not affected"
+        }
+      } else if projectPopup.indexOfSelectedItem >= 0 {
+        let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
+        self.request([
+          "type": "update_client_grants", "client_id": string(selected, "id"),
+          "project_ids": [projectID],
+        ]) { _ in
+          self.status.stringValue = "MCP client grants replaced with the selected project"
+        }
+      }
     }
   }
 

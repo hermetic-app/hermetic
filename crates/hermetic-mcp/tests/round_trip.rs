@@ -1,0 +1,227 @@
+use std::error::Error;
+use std::thread;
+use std::time::{Duration, Instant};
+
+use hermetic_agent::{AgentService, serve_socket};
+use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
+use hermetic_core::repository::Repository;
+use hermetic_engine::{ExecutionEngine, OperatorIntent, RunLifecycle, RunSettings, StepSelection};
+use rmcp::model::CallToolRequestParams;
+use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
+use rmcp::{RoleClient, ServiceExt, service::RunningService};
+use serde_json::{Map, Value, json};
+
+fn arguments(value: &Value) -> Map<String, Value> {
+    value.as_object().unwrap().clone()
+}
+
+async fn connect(
+    executable: &str,
+    socket: &std::path::Path,
+    credential: &std::path::Path,
+) -> Result<RunningService<RoleClient, ()>, Box<dyn Error>> {
+    let transport = TokioChildProcess::new(tokio::process::Command::new(executable).configure(
+        |command| {
+            command
+                .arg("--socket")
+                .arg(socket)
+                .arg("--credential-file")
+                .arg(credential);
+        },
+    ))?;
+    Ok(().serve(transport).await?)
+}
+
+async fn call(
+    client: &RunningService<RoleClient, ()>,
+    name: &'static str,
+    input: Value,
+) -> Result<Value, Box<dyn Error>> {
+    let result = client
+        .call_tool(CallToolRequestParams::new(name).with_arguments(arguments(&input)))
+        .await?;
+    Ok(result.structured_content.expect("structured tool response"))
+}
+
+#[tokio::test]
+async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<(), Box<dyn Error>>
+{
+    let temporary = tempfile::Builder::new()
+        .prefix("hmcp-")
+        .tempdir_in("/private/tmp")?;
+    let database = temporary.path().join("mcp.sqlite3");
+    Repository::open(&database)?;
+    let agent = AgentService::open(&database)?;
+    let paired =
+        agent.pair_client_to_file(temporary.path().join("clients"), "real SDK client", &[])?;
+    let socket = temporary.path().join("agent.sock");
+    let server_database = database.clone();
+    let server_socket = socket.clone();
+    thread::spawn(move || serve_socket(server_database, server_socket).expect("serve socket"));
+    let deadline = Instant::now() + Duration::from_secs(2);
+    while !socket.exists() {
+        assert!(Instant::now() < deadline, "socket did not start");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+
+    let executable = env!("CARGO_BIN_EXE_hermetic-mcp");
+    let client = connect(executable, &socket, &paired.path).await?;
+    let tools = client.list_all_tools().await?;
+    let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
+    assert!(names.contains(&"submit_runbook"));
+    for forbidden in [
+        "approve",
+        "execute",
+        "terminal_input",
+        "delete",
+        "set_environment",
+    ] {
+        assert!(!names.contains(&forbidden));
+    }
+
+    let project = call(
+        &client,
+        "create_project",
+        json!({"name": "MCP project", "idempotency_key": "project-key"}),
+    )
+    .await?;
+    assert_eq!(project["ok"], true);
+    let project_id = project["data"]["project_id"].as_str().unwrap();
+    let session = call(
+        &client,
+        "create_session",
+        json!({"project_id": project_id, "title": "MCP session", "idempotency_key": "session-key"}),
+    )
+    .await?;
+    let session_id = session["data"]["session_id"].as_str().unwrap();
+    let submission_input = json!({
+        "project_id": project_id,
+        "session_id": session_id,
+        "markdown": "# MCP\n\n```bash hermetic:step id=inspect\nprintf 'submitted\\n'\n```\n",
+        "idempotency_key": "submission-key",
+        "title": "Submitted over MCP"
+    });
+    let submission = call(&client, "submit_runbook", submission_input.clone()).await?;
+    assert_eq!(submission["ok"], true);
+    assert_eq!(submission["data"]["review_status"], "pending");
+    let version_id = submission["data"]["version_id"].clone();
+    client.cancel().await?;
+
+    let reconnected = connect(executable, &socket, &paired.path).await?;
+    let replay = call(&reconnected, "submit_runbook", submission_input).await?;
+    assert_eq!(replay["data"]["version_id"], version_id);
+    assert_eq!(replay["data"]["outcome"], "replayed");
+    let review = call(
+        &reconnected,
+        "get_review_status",
+        json!({"version_id": version_id}),
+    )
+    .await?;
+    assert_eq!(review["data"]["status"], "pending");
+    reconnected.cancel().await?;
+
+    let connection = rusqlite::Connection::open(database)?;
+    let versions: u64 =
+        connection.query_row("SELECT count(*) FROM runbook_versions", [], |row| {
+            row.get(0)
+        })?;
+    let runs: u64 = connection.query_row("SELECT count(*) FROM runs", [], |row| row.get(0))?;
+    assert_eq!(versions, 1);
+    assert_eq!(runs, 0);
+    Ok(())
+}
+
+#[tokio::test]
+async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
+-> Result<(), Box<dyn Error>> {
+    let temporary = tempfile::Builder::new()
+        .prefix("hmcp-")
+        .tempdir_in("/private/tmp")?;
+    let database = temporary.path().join("live.sqlite3");
+    let repository = Repository::open(&database)?;
+    let project = repository.create_project("Live project")?;
+    let session = repository.create_session(&project.id, "Live session")?;
+    let receipt = repository
+        .submit_version(&SubmitVersionRequest {
+            project_id: project.id.clone(),
+            session_id: session.id,
+            target: SubmissionTarget::New {
+                title: "Slow run".into(),
+            },
+            markdown: b"```bash hermetic:step id=slow\nsleep 30\n```\n".to_vec(),
+            client_id: "fixture".into(),
+            idempotency_key: "slow-v1".into(),
+            author: AuthorMetadata {
+                kind: AuthorKind::Import,
+                client_id: None,
+                display_name: None,
+            },
+            revision_explanation: None,
+        })?
+        .receipt()
+        .clone();
+    drop(repository);
+
+    let mut engine = ExecutionEngine::open(&database)?;
+    let run = engine.prepare_run(
+        &receipt.version_id,
+        RunSettings::synthetic(temporary.path().to_string_lossy().into_owned()),
+    )?;
+    engine.apply(OperatorIntent::Approve {
+        run_id: run.id.clone(),
+        operator_id: "operator".into(),
+        selection: StepSelection::All,
+    })?;
+    let deadline = Instant::now() + Duration::from_secs(5);
+    loop {
+        engine.poll(Duration::from_millis(20))?;
+        if !engine.list_attempts(&run.id)?.is_empty() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "run did not dispatch");
+    }
+
+    let agent = AgentService::open(&database)?;
+    let paired = agent.pair_client_to_file(
+        temporary.path().join("clients"),
+        "disconnect client",
+        &[project.id],
+    )?;
+    let socket = temporary.path().join("agent.sock");
+    let server_database = database.clone();
+    let server_socket = socket.clone();
+    thread::spawn(move || serve_socket(server_database, server_socket).expect("serve socket"));
+    let socket_deadline = Instant::now() + Duration::from_secs(2);
+    while !socket.exists() {
+        assert!(Instant::now() < socket_deadline, "socket did not start");
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+    let client = connect(env!("CARGO_BIN_EXE_hermetic-mcp"), &socket, &paired.path).await?;
+    let status = call(&client, "get_run_status", json!({"run_id": run.id})).await?;
+    assert_eq!(status["ok"], true);
+    let withheld = call(
+        &client,
+        "get_run_results",
+        json!({"run_id": run.id, "disclosure_id": "guessed-disclosure"}),
+    )
+    .await?;
+    assert_eq!(withheld["ok"], false);
+    assert_eq!(withheld["error"]["code"], "results_withheld");
+    client.cancel().await?;
+    engine.poll(Duration::from_millis(50))?;
+    assert_eq!(engine.get_run(&run.id)?.lifecycle, RunLifecycle::Active);
+    engine.apply(OperatorIntent::Terminate {
+        run_id: run.id.clone(),
+    })?;
+    let cleanup_deadline = Instant::now() + Duration::from_secs(3);
+    while engine.get_run(&run.id)?.lifecycle == RunLifecycle::Active {
+        engine.poll(Duration::from_millis(20))?;
+        if Instant::now() >= cleanup_deadline {
+            engine.apply(OperatorIntent::ForceKill {
+                run_id: run.id.clone(),
+            })?;
+            break;
+        }
+    }
+    Ok(())
+}

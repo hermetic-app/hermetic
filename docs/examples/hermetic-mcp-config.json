@@ -1,0 +1,13 @@
+{
+  "mcpServers": {
+    "hermetic": {
+      "command": "<HERMETIC_APP>/Contents/Helpers/hermetic-mcp",
+      "args": [
+        "--socket",
+        "<APPLICATION_SUPPORT>/Hermetic/agent-service.sock",
+        "--credential-file",
+        "<APPLICATION_SUPPORT>/Hermetic/mcp-clients/<PAIRED_CLIENT_ID>.credential"
+      ]
+    }
+  }
+}

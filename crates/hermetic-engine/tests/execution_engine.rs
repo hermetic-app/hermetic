@@ -235,15 +235,15 @@ fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge()
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 4);
+    assert_eq!(version, 5);
     let migration: String = connection
         .query_row(
-            "SELECT name FROM schema_migrations WHERE version = 4",
+            "SELECT name FROM schema_migrations WHERE version = 5",
             [],
             |row| row.get(0),
         )
         .unwrap();
-    assert_eq!(migration, "native operator review and annotations");
+    assert_eq!(migration, "paired MCP clients and project grants");
     let foreign_key_errors: u64 = connection
         .query_row("SELECT count(*) FROM pragma_foreign_key_check", [], |row| {
             row.get(0)

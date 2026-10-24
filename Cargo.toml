@@ -1,8 +1,10 @@
 [workspace]
 members = [
+    "crates/hermetic-agent",
     "crates/hermetic-core",
     "crates/hermetic-engine",
     "crates/hermetic-ffi",
+    "crates/hermetic-mcp",
     "crates/hermetic-shell",
 ]
 resolver = "3"
@@ -26,6 +28,9 @@ uuid = { version = "=1.23.2", features = ["v4"] }
 ring = "=0.17.14"
 zeroize = { version = "=1.8.2", features = ["derive"] }
 security-framework = "=3.7.0"
+rmcp = { version = "=3.7.0", default-features = false }
+tokio = { version = "=1.48.0", features = ["macros", "rt-multi-thread", "io-std", "io-util", "net", "process", "time"] }
+schemars = "=1.0.4"
 
 [workspace.lints.rust]
 unsafe_op_in_unsafe_fn = "deny"

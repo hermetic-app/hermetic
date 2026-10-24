@@ -1129,7 +1129,16 @@ fn reap_with_deadline(pid: libc::pid_t, timeout: Duration) {
     }
     unsafe {
         libc::kill(pid, libc::SIGKILL);
-        libc::waitpid(pid, std::ptr::null_mut(), 0);
+    }
+    // A child can linger in an uninterruptible/exiting state on macOS even
+    // after SIGKILL. Never turn controller teardown into an unbounded join.
+    let kill_deadline = Instant::now() + timeout;
+    while Instant::now() < kill_deadline {
+        let mut status = 0;
+        if unsafe { libc::waitpid(pid, &mut status, libc::WNOHANG) } == pid {
+            return;
+        }
+        thread::sleep(Duration::from_millis(10));
     }
 }
 

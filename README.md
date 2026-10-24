@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–05 are implemented. The unsigned native macOS operator app provides immutable review/diffs, revisioned Keychain-backed environments, exact approvals, a controller-gated terminal, masked live output, explicit Finish/close handling, and retained history. MCP behavior, result disclosure/retention controls, and release distribution remain later stages.
+**Current status:** Stages 00–06 are implemented. Paired MCP clients can create and inspect authorized runbook metadata through a bundled stdio bridge without execution authority or environment values. The unsigned native operator app retains review, approval, terminal, and pairing authority. Result disclosure/retention controls and release distribution remain later stages.
 
 ## Intended behavior
 
@@ -78,6 +78,16 @@ make run-operator
 ```
 
 The development app is assembled at `.build/Hermetic Operator.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated fixture without Keychain writes, run the executable with `HERMETIC_FAKE_SECRETS=1` plus temporary `HERMETIC_DATABASE` and `HERMETIC_CAPTURE_ROOT` paths. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable.
+
+Pair an MCP client from `Pair MCP…` in the native app after selecting the project it may access. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use `Clients…` to inspect grant counts, replace a client's grants with the selected project, or revoke it.
+
+The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and withheld-result status. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, or raw-output tool.
+
+Run the paired agent checks independently:
+
+```sh
+make check-agent
+```
 
 Run all implemented checks:
 
