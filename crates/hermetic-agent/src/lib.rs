@@ -478,15 +478,9 @@ impl AgentService {
             AgentCommand::GetRunStatus { run_id } => self.run_status(&client_id, &run_id),
             AgentCommand::GetRunResults {
                 run_id,
-                disclosure_id: _,
-                cursor: _,
-            } => {
-                self.require_run(&client_id, &run_id)?;
-                Err(AgentError::new(
-                    "results_withheld",
-                    "no operator-approved disclosure snapshot is available",
-                ))
-            }
+                disclosure_id,
+                cursor,
+            } => self.run_results(&client_id, &run_id, &disclosure_id, cursor.as_deref()),
         }
     }
 
@@ -503,6 +497,93 @@ impl AgentService {
             )
             .optional()?
             .ok_or_else(not_found_or_forbidden)
+    }
+
+    fn run_results(
+        &self,
+        client_id: &str,
+        run_id: &str,
+        disclosure_id: &str,
+        cursor: Option<&str>,
+    ) -> Result<Value, AgentError> {
+        let connection = configured_connection(&self.database)?;
+        let disclosure: Option<(String, Option<String>, String, u64, bool, bool)> = connection
+            .query_row(
+                "SELECT d.project_id, d.payload_json, d.payload_sha256, d.payload_bytes,
+                        d.revoked_at IS NOT NULL, d.content_deleted_at IS NOT NULL
+                 FROM result_disclosures d
+                 JOIN mcp_project_grants g
+                   ON g.project_id = d.project_id AND g.client_id = d.client_id
+                 WHERE d.id = ?1 AND d.run_id = ?2 AND d.client_id = ?3",
+                params![disclosure_id, run_id, client_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                    ))
+                },
+            )
+            .optional()?;
+        let Some((_project_id, payload, payload_sha256, payload_bytes, revoked, deleted)) =
+            disclosure
+        else {
+            return Err(AgentError::new(
+                "results_withheld",
+                "no operator-approved disclosure snapshot is available",
+            ));
+        };
+        if revoked {
+            return Err(AgentError::new(
+                "disclosure_revoked",
+                "the operator revoked this disclosure snapshot",
+            ));
+        }
+        if deleted {
+            return Err(AgentError::new(
+                "content_deleted",
+                "the disclosed snapshot content was deleted by confirmed retention cleanup",
+            ));
+        }
+        let payload = payload.ok_or_else(|| {
+            AgentError::new(
+                "content_deleted",
+                "the disclosed snapshot content is unavailable",
+            )
+        })?;
+        let binding = format!("{client_id}:{disclosure_id}");
+        let offset = cursor
+            .map(|value| decode_cursor(&binding, value))
+            .transpose()?
+            .unwrap_or(0) as usize;
+        if offset > payload.len() || !payload.is_char_boundary(offset) {
+            return Err(AgentError::new("invalid_request", "cursor is invalid"));
+        }
+        let mut end = (offset + 16 * 1024).min(payload.len());
+        while end > offset && !payload.is_char_boundary(end) {
+            end -= 1;
+        }
+        let next_cursor = if end < payload.len() {
+            Some(encode_cursor(
+                &binding,
+                u32::try_from(end)
+                    .map_err(|_| AgentError::new("limit_exceeded", "snapshot is too large"))?,
+            ))
+        } else {
+            None
+        };
+        Ok(json!({
+            "disclosure_id": disclosure_id,
+            "run_id": run_id,
+            "payload_sha256": payload_sha256,
+            "payload_bytes": payload_bytes,
+            "content_fragment": &payload[offset..end],
+            "next_cursor": next_cursor,
+            "fixed_snapshot": true,
+        }))
     }
 
     fn require_project(&self, client_id: &str, project_id: &str) -> Result<(), AgentError> {
@@ -1030,10 +1111,10 @@ fn configured_connection(path: &Path) -> Result<Connection, AgentError> {
 
 fn require_schema(connection: &Connection) -> Result<(), AgentError> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 5 {
+    if version != 6 {
         return Err(AgentError::new(
             "service_unavailable",
-            format!("agent service requires schema version 5, found {version}"),
+            format!("agent service requires schema version 6, found {version}"),
         ));
     }
     Ok(())

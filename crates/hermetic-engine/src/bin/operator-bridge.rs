@@ -11,11 +11,13 @@ use hermetic_agent::{AgentService, serve_socket};
 use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
 use hermetic_core::repository::Repository;
 use hermetic_engine::{
-    EnvironmentEntry, EnvironmentService, EnvironmentValue, ExecutionEngine, FakeSecretStore,
-    KeychainSecretStore, OperatorIntent, RunSettings, SecretStore, StepSelection,
+    CleanupRequest, DisclosureRequest, EnvironmentEntry, EnvironmentService, EnvironmentValue,
+    ExecutionEngine, FakeSecretStore, KeychainSecretStore, OperatorIntent, ResultService,
+    RetentionSettings, RunSettings, SecretStore, StepSelection,
 };
 use serde::Deserialize;
 use serde_json::{Value, json};
+use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
 #[derive(Deserialize)]
@@ -144,6 +146,42 @@ enum Command {
     RevokeClient {
         client_id: String,
     },
+    PreviewDisclosure {
+        request: DisclosureRequest,
+    },
+    ReleaseDisclosure {
+        request: DisclosureRequest,
+        preview_digest: String,
+    },
+    Disclosures {
+        run_id: String,
+    },
+    RevokeDisclosure {
+        disclosure_id: String,
+    },
+    PreviewExport {
+        run_id: String,
+    },
+    WriteExport {
+        run_id: String,
+        path: String,
+        preview_sha256: String,
+    },
+    RetentionSettings,
+    UpdateRetentionSettings {
+        settings: RetentionSettings,
+    },
+    RetentionPressure,
+    PlanCleanup {
+        request: CleanupRequest,
+    },
+    ConfirmCleanup {
+        request: CleanupRequest,
+        plan_digest: String,
+    },
+    DeletionJob {
+        job_id: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -201,6 +239,9 @@ impl Bridge {
         let engine =
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
                 .map_err(|error| error.to_string())?;
+        ResultService::open(&database, &capture_root, Arc::clone(&secrets))
+            .and_then(|service| service.resume_confirmed_jobs().map(|_| ()))
+            .map_err(display)?;
         Ok(Self {
             database,
             capture_root,
@@ -457,6 +498,57 @@ impl Bridge {
                 }
                 Ok(json!({"revoked": true}))
             }
+            Command::PreviewDisclosure { request } => {
+                value(self.results()?.preview_disclosure(&request))
+            }
+            Command::ReleaseDisclosure {
+                request,
+                preview_digest,
+            } => value(
+                self.results()?
+                    .release_disclosure(&request, &preview_digest),
+            ),
+            Command::Disclosures { run_id } => value(self.results()?.list_disclosures(&run_id)),
+            Command::RevokeDisclosure { disclosure_id } => {
+                self.results()?
+                    .revoke_disclosure(&disclosure_id)
+                    .map_err(display)?;
+                Ok(json!({"revoked": true}))
+            }
+            Command::PreviewExport { run_id } => {
+                let content = self
+                    .results()?
+                    .preview_markdown_export(&run_id)
+                    .map_err(display)?;
+                Ok(json!({
+                    "content": content,
+                    "sha256": sha256(content.as_bytes()),
+                    "limitation": "configured values are masked best effort; transformed or encoded values may remain",
+                }))
+            }
+            Command::WriteExport {
+                run_id,
+                path,
+                preview_sha256,
+            } => value(self.results()?.write_markdown_export(
+                &run_id,
+                PathBuf::from(path),
+                &preview_sha256,
+            )),
+            Command::RetentionSettings => value(self.results()?.retention_settings()),
+            Command::UpdateRetentionSettings { settings } => {
+                self.results()?
+                    .update_retention_settings(&settings)
+                    .map_err(display)?;
+                Ok(json!({"updated": true}))
+            }
+            Command::RetentionPressure => value(self.results()?.retention_pressure()),
+            Command::PlanCleanup { request } => value(self.results()?.plan_cleanup(&request)),
+            Command::ConfirmCleanup {
+                request,
+                plan_digest,
+            } => value(self.results()?.confirm_cleanup(&request, &plan_digest)),
+            Command::DeletionJob { job_id } => value(self.results()?.get_job(&job_id)),
         }
     }
 
@@ -499,6 +591,15 @@ impl Bridge {
 
     fn environments(&self) -> Result<EnvironmentService, String> {
         EnvironmentService::open(&self.database, Arc::clone(&self.secrets)).map_err(display)
+    }
+
+    fn results(&self) -> Result<ResultService, String> {
+        ResultService::open(
+            &self.database,
+            &self.capture_root,
+            Arc::clone(&self.secrets),
+        )
+        .map_err(display)
     }
 
     fn convert_entries(
@@ -594,6 +695,14 @@ impl Bridge {
 
 fn value<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Result<Value, String> {
     serde_json::to_value(result.map_err(display)?).map_err(display)
+}
+
+#[allow(clippy::format_collect)]
+fn sha256(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
 }
 
 fn display(error: impl std::fmt::Display) -> String {

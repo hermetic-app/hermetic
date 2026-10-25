@@ -54,6 +54,32 @@ public enum CloseDisposition: Equatable, Sendable {
   case requireLiveRunChoice([String])
 }
 
+public struct DisclosureConfirmation: Equatable, Sendable {
+  public let destinationClientID: String
+  public let previewDigest: String
+  public let payloadSHA256: String
+
+  public init(destinationClientID: String, previewDigest: String, payloadSHA256: String) {
+    self.destinationClientID = destinationClientID
+    self.previewDigest = previewDigest
+    self.payloadSHA256 = payloadSHA256
+  }
+
+  public func permitsRelease(destinationClientID: String, previewDigest: String) -> Bool {
+    self.destinationClientID == destinationClientID && self.previewDigest == previewDigest
+  }
+}
+
+public struct CleanupConfirmation: Equatable, Sendable {
+  public let planDigest: String
+
+  public init(planDigest: String) { self.planDigest = planDigest }
+
+  public func permitsDeletion(currentPlanDigest: String) -> Bool {
+    planDigest == currentPlanDigest
+  }
+}
+
 public struct OperatorViewState: Equatable, Sendable {
   public private(set) var selectedVersionID: String?
   public private(set) var approval: ApprovalSnapshot?

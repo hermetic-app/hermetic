@@ -149,7 +149,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let navigation = NSStackView(views: [
       label("Project"), projectPopup, label("Session"), sessionPopup, label("Runbook"),
       runbookPopup, button("Pair MCP…", #selector(pairMcpClient)),
-      button("Clients…", #selector(manageMcpClients)), status,
+      button("Clients…", #selector(manageMcpClients)),
+      button("Disclose…", #selector(discloseResults)),
+      button("Export…", #selector(exportResults)),
+      button("Retention…", #selector(manageRetention)), status,
     ])
     navigation.spacing = 7
     projectPopup.target = self
@@ -593,6 +596,279 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
           "project_ids": [projectID],
         ]) { _ in
           self.status.stringValue = "MCP client grants replaced with the selected project"
+        }
+      }
+    }
+  }
+
+  @objc private func discloseResults() {
+    guard let runID = selectedHistoryRunID ?? activeRunID else {
+      status.stringValue = "Select a retained run before releasing results"
+      return
+    }
+    request(["type": "clients"]) { [weak self] clientValue in
+      guard let self else { return }
+      let clients = dictionaries(clientValue).filter { $0["revoked"] as? Bool != true }
+      guard !clients.isEmpty else {
+        status.stringValue = "Pair an MCP client before releasing results"
+        return
+      }
+      request(["type": "run_detail", "run_id": runID]) { detailValue in
+        let attempts = dictionaries(dictionary(detailValue)["attempts"] as Any).filter {
+          $0["ended_at"] is String
+        }
+        guard !attempts.isEmpty else {
+          self.status.stringValue = "No completed attempts are available for disclosure"
+          return
+        }
+        let alert = NSAlert()
+        alert.messageText = "Release a fixed result snapshot"
+        alert.informativeText =
+          "Choose the exact destination and scope. The preview is immutable; later output, retries, and notes will not be added. Masking is best effort and transformed secrets may remain."
+        alert.addButton(withTitle: "Preview")
+        alert.addButton(withTitle: "Cancel")
+        alert.addButton(withTitle: "Manage Existing")
+        let clientPopup = NSPopUpButton()
+        for client in clients {
+          clientPopup.addItem(withTitle: string(client, "display_name"))
+        }
+        clientPopup.setAccessibilityLabel("Disclosure destination client")
+        let scopePopup = NSPopUpButton()
+        for attempt in attempts {
+          scopePopup.addItem(
+            withTitle:
+              "Step " + string(attempt, "step_id") + " attempt "
+              + String(describing: attempt["attempt_number"] ?? 0))
+        }
+        scopePopup.addItem(withTitle: "Bundle all completed attempts")
+        scopePopup.setAccessibilityLabel("Disclosure attempt or bundle scope")
+        let stack = NSStackView(views: [clientPopup, scopePopup])
+        stack.orientation = .vertical
+        stack.spacing = 7
+        stack.frame = NSRect(x: 0, y: 0, width: 500, height: 58)
+        alert.accessoryView = stack
+        let response = alert.runModal()
+        if response == .alertThirdButtonReturn {
+          self.manageDisclosures(runID)
+          return
+        }
+        guard response == .alertFirstButtonReturn else { return }
+        let chosen =
+          scopePopup.indexOfSelectedItem == attempts.count
+          ? attempts : [attempts[scopePopup.indexOfSelectedItem]]
+        let selections: [[String: Any]] = chosen.map {
+          [
+            "attempt_id": string($0, "id"), "relative_byte_start": NSNull(),
+            "relative_byte_end": NSNull(), "include_status_summary": true,
+            "include_manual_intervals": true,
+          ]
+        }
+        let disclosureRequest: [String: Any] = [
+          "client_id": string(clients[clientPopup.indexOfSelectedItem], "id"),
+          "run_id": runID, "selections": selections,
+        ]
+        self.request(["type": "preview_disclosure", "request": disclosureRequest]) {
+          previewValue in
+          let preview = dictionary(previewValue)
+          let payload = preview["payload"] ?? [:]
+          let data = try? JSONSerialization.data(
+            withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
+          let exact = data.flatMap { String(data: $0, encoding: .utf8) } ?? "Preview unavailable"
+          let confirmation = NSAlert()
+          confirmation.alertStyle = .warning
+          confirmation.messageText =
+            "Release exactly this content to " + string(preview, "destination_display_name") + "?"
+          confirmation.informativeText =
+            "Snapshot SHA-256: " + string(preview, "payload_sha256")
+            + "\nRevocation stops future retrieval but cannot retract copies already received."
+          confirmation.addButton(withTitle: "Release Snapshot")
+          confirmation.addButton(withTitle: "Keep Withheld")
+          let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 620, height: 260))
+          editor.isEditable = false
+          editor.isRichText = false
+          editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+          editor.string = exact
+          editor.setAccessibilityLabel("Exact sanitized disclosure preview")
+          confirmation.accessoryView = editor
+          guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+          self.request([
+            "type": "release_disclosure", "request": disclosureRequest,
+            "preview_digest": string(preview, "preview_digest"),
+          ]) { releasedValue in
+            let released = dictionary(releasedValue)
+            self.status.stringValue =
+              "Released fixed " + string(released, "kind") + " snapshot "
+              + String(string(released, "id").prefix(8))
+          }
+        }
+      }
+    }
+  }
+
+  private func manageDisclosures(_ runID: String) {
+    request(["type": "disclosures", "run_id": runID]) { [weak self] value in
+      guard let self else { return }
+      let disclosures = dictionaries(value)
+      let available = disclosures.filter { $0["revoked"] as? Bool != true }
+      let alert = NSAlert()
+      alert.messageText = "Released result snapshots"
+      guard !available.isEmpty else {
+        alert.informativeText = "No active snapshots exist for this run."
+        alert.addButton(withTitle: "Done")
+        alert.runModal()
+        return
+      }
+      alert.informativeText =
+        "Revocation denies later fetches but cannot retract content already received."
+      alert.addButton(withTitle: "Done")
+      alert.addButton(withTitle: "Revoke Selected")
+      let popup = NSPopUpButton()
+      for disclosure in available {
+        popup.addItem(
+          withTitle:
+            string(disclosure, "kind") + " · " + String(string(disclosure, "id").prefix(8)) + " · "
+            + String(describing: disclosure["payload_bytes"] ?? 0) + " bytes")
+      }
+      popup.setAccessibilityLabel("Released result snapshots")
+      alert.accessoryView = popup
+      guard alert.runModal() == .alertSecondButtonReturn else { return }
+      self.request([
+        "type": "revoke_disclosure",
+        "disclosure_id": string(available[popup.indexOfSelectedItem], "id"),
+      ]) { _ in self.status.stringValue = "Disclosure revoked for future retrieval" }
+    }
+  }
+
+  @objc private func exportResults() {
+    guard let runID = selectedHistoryRunID ?? activeRunID else {
+      status.stringValue = "Select a retained run before exporting"
+      return
+    }
+    request(["type": "preview_export", "run_id": runID]) { [weak self] value in
+      guard let self else { return }
+      let preview = dictionary(value)
+      let alert = NSAlert()
+      alert.messageText = "Preview sanitized Markdown export"
+      alert.informativeText =
+        "Configured values and secure references are excluded by exact best-effort masking. Transformed or encoded secrets may remain; inspect the complete preview before choosing a destination."
+      alert.addButton(withTitle: "Choose Destination…")
+      alert.addButton(withTitle: "Cancel")
+      let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 650, height: 300))
+      editor.isEditable = false
+      editor.isRichText = false
+      editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      editor.string = string(preview, "content")
+      editor.setAccessibilityLabel("Exact sanitized Markdown export preview")
+      alert.accessoryView = editor
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+      let panel = NSSavePanel()
+      panel.nameFieldStringValue = "hermetic-run-" + String(runID.prefix(8)) + ".md"
+      panel.canCreateDirectories = true
+      guard panel.runModal() == .OK, let url = panel.url else { return }
+      self.request([
+        "type": "write_export", "run_id": runID, "path": url.path,
+        "preview_sha256": string(preview, "sha256"),
+      ]) { written in
+        self.status.stringValue =
+          "Wrote sanitized export (" + String(describing: written) + " bytes) to "
+          + url.lastPathComponent
+      }
+    }
+  }
+
+  @objc private func manageRetention() {
+    guard let runID = selectedHistoryRunID ?? activeRunID else {
+      status.stringValue = "Select a retained run before planning cleanup"
+      return
+    }
+    request(["type": "retention_settings"]) { [weak self] settingsValue in
+      guard let self else { return }
+      let current = dictionary(settingsValue)
+      self.request(["type": "retention_pressure"]) { pressureValue in
+        let pressure = dictionary(pressureValue)
+        let alert = NSAlert()
+        alert.messageText = "Retention settings and cleanup"
+        alert.informativeText =
+          "Limits only prompt cleanup; Hermetic never deletes automatically. Stored transcript bytes: "
+          + String(describing: pressure["transcript_bytes"] ?? 0) + ". Cleanup required: "
+          + String(describing: pressure["cleanup_required"] ?? false) + "."
+        alert.addButton(withTitle: "Save & Preview Cleanup")
+        alert.addButton(withTitle: "Cancel")
+        let age = NSTextField(string: (current["maximum_age_days"] as? NSNumber)?.stringValue ?? "")
+        age.placeholderString = "Maximum age days (blank disables)"
+        age.setAccessibilityLabel("Maximum retention age in days")
+        let quota = NSTextField(
+          string: String((current["transcript_soft_limit_bytes"] as? NSNumber)?.uint64Value ?? 0))
+        quota.setAccessibilityLabel("Transcript soft quota bytes")
+        let perRun = NSTextField(
+          string: String((current["per_run_warning_bytes"] as? NSNumber)?.uint64Value ?? 0))
+        perRun.setAccessibilityLabel("Per-run warning bytes")
+        let freeSpace = NSTextField(
+          string: String((current["free_space_warning_bytes"] as? NSNumber)?.uint64Value ?? 0))
+        freeSpace.setAccessibilityLabel("Free-space warning bytes")
+        let mode = NSPopUpButton()
+        mode.addItems(withTitles: ["Output only", "Full run record"])
+        mode.setAccessibilityLabel("Cleanup deletion mode")
+        let snapshots = NSButton(
+          checkboxWithTitle: "Delete frozen snapshot content too", target: nil, action: nil)
+        let stack = NSStackView(views: [age, quota, perRun, freeSpace, mode, snapshots])
+        stack.orientation = .vertical
+        stack.spacing = 6
+        stack.frame = NSRect(x: 0, y: 0, width: 500, height: 160)
+        alert.accessoryView = stack
+        guard alert.runModal() == .alertFirstButtonReturn else { return }
+        let updated: [String: Any] = [
+          "maximum_age_days": age.stringValue.isEmpty ? NSNull() : Int(age.stringValue) ?? 0,
+          "transcript_soft_limit_bytes": UInt64(quota.stringValue) ?? 0,
+          "per_run_warning_bytes": UInt64(perRun.stringValue) ?? 0,
+          "free_space_warning_bytes": UInt64(freeSpace.stringValue) ?? 0,
+        ]
+        self.request(["type": "update_retention_settings", "settings": updated]) { _ in
+          let item: [String: Any] = [
+            "run_id": runID, "mode": mode.indexOfSelectedItem == 0 ? "output_only" : "full_record",
+            "delete_disclosures": snapshots.state == .on,
+          ]
+          let cleanupRequest: [String: Any] = ["items": [item]]
+          self.request(["type": "plan_cleanup", "request": cleanupRequest]) { planValue in
+            let plan = dictionary(planValue)
+            let items = dictionaries(plan["items"] as Any)
+            let itemPreview = items.first ?? [:]
+            let confirmation = NSAlert()
+            confirmation.alertStyle = .warning
+            confirmation.messageText = "Confirm this exact cleanup plan?"
+            confirmation.informativeText =
+              "Mode: " + string(itemPreview, "mode") + "; active protected: "
+              + String(describing: itemPreview["active_protected"] ?? false)
+              + "; transcript chunks: "
+              + String(describing: itemPreview["transcript_chunks"] ?? 0)
+              + "; frozen snapshots: "
+              + String(describing: itemPreview["disclosure_count"] ?? 0)
+              + "; secure references preserved: "
+              + String(describing: itemPreview["secure_reference_count"] ?? 0)
+              + "; estimated bytes: "
+              + String(describing: plan["estimated_reclaimable_bytes"] ?? 0)
+              + "; version preserved: "
+              + String(describing: itemPreview["version_preserved"] ?? true) + ".\n\nPlan digest: "
+              + string(plan, "plan_digest")
+              + "\n\nDeletion is not secure physical erasure and cannot erase backups. External Keychain entries are never deleted."
+            let confirmButton = confirmation.addButton(withTitle: "Confirm Deletion")
+            confirmation.addButton(withTitle: "Keep Everything")
+            if (itemPreview["active_protected"] as? Bool) == true {
+              confirmButton.title = "Active Run Protected"
+              confirmButton.isEnabled = false
+            }
+            guard confirmation.runModal() == .alertFirstButtonReturn else { return }
+            self.request([
+              "type": "confirm_cleanup", "request": cleanupRequest,
+              "plan_digest": string(plan, "plan_digest"),
+            ]) { jobValue in
+              let job = dictionary(jobValue)
+              self.status.stringValue =
+                "Cleanup job " + String(string(job, "id").prefix(8)) + ": "
+                + string(job, "state")
+              self.loadRuns()
+            }
+          }
         }
       }
     }

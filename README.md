@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–06 are implemented. Paired MCP clients can create and inspect authorized runbook metadata through a bundled stdio bridge without execution authority or environment values. The unsigned native operator app retains review, approval, terminal, and pairing authority. Result disclosure/retention controls and release distribution remain later stages.
+**Current status:** Stages 00–07 are implemented. Paired MCP clients can create and inspect authorized metadata and retrieve only immutable operator-released result snapshots through the bundled stdio bridge. The unsigned native operator app retains review, approval, terminal, disclosure, export, pairing, and confirmed-retention authority. Release distribution remains Stage 08.
 
 ## Intended behavior
 
@@ -81,7 +81,13 @@ The development app is assembled at `.build/Hermetic Operator.app`. It uses `~/L
 
 Pair an MCP client from `Pair MCP…` in the native app after selecting the project it may access. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use `Clients…` to inspect grant counts, replace a client's grants with the selected project, or revoke it.
 
-The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and withheld-result status. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, or raw-output tool.
+The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without the exact client-bound disclosure ID it returns `results_withheld`; revocation and confirmed content deletion are explicit. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant tool.
+
+Use `Disclose…` on a retained run to choose the receiving client and one attempt or a multi-attempt bundle. Hermetic shows the exact sanitized payload and hash before release. Snapshots never grow with later attempts or notes. Revocation blocks future retrieval but cannot retract copies already received, and best-effort masking cannot guarantee transformed secrets are absent.
+
+Use `Export…` to preview the complete sanitized Markdown before selecting a new destination file. Configured literals, resolved secrets, and secure-reference identifiers are masked; terminal controls and embedded fences are made inert. Hermetic refuses to overwrite an existing file.
+
+Use `Retention…` to configure age/quota/per-run/free-space warnings and preview output-only or full-record cleanup. Limits only prompt: nothing is deleted automatically. Every cleanup requires a current plan digest and final confirmation; active runs are protected, immutable versions and external Keychain entries are preserved, and confirmed jobs resume after restart. Deletion is not guaranteed physical erasure from SQLite/WAL pages, SSDs, caches, or backups.
 
 Run the paired agent checks independently:
 

@@ -56,4 +56,21 @@ final class OperatorStateTests: XCTestCase {
     let restart = ["type": "prepare_run", "version_id": "v1", "environment_revision_id": "e1"]
     XCTAssertNotEqual(retry["type"], restart["type"])
   }
+
+  func testDisclosureConfirmationBindsExactDestinationAndPreview() {
+    let confirmation = DisclosureConfirmation(
+      destinationClientID: "client-a", previewDigest: "preview-1", payloadSHA256: "payload-1")
+    XCTAssertTrue(
+      confirmation.permitsRelease(destinationClientID: "client-a", previewDigest: "preview-1"))
+    XCTAssertFalse(
+      confirmation.permitsRelease(destinationClientID: "client-b", previewDigest: "preview-1"))
+    XCTAssertFalse(
+      confirmation.permitsRelease(destinationClientID: "client-a", previewDigest: "preview-2"))
+  }
+
+  func testCleanupConfirmationRejectsARegeneratedPlan() {
+    let confirmation = CleanupConfirmation(planDigest: "dependency-plan-1")
+    XCTAssertTrue(confirmation.permitsDeletion(currentPlanDigest: "dependency-plan-1"))
+    XCTAssertFalse(confirmation.permitsDeletion(currentPlanDigest: "dependency-plan-2"))
+  }
 }

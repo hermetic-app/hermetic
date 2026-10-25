@@ -177,9 +177,9 @@ impl EnvironmentService {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 5 {
+        if version != 6 {
             return Err(EnvironmentError::Invalid(format!(
-                "environment service requires schema version 5, found {version}"
+                "environment service requires schema version 6, found {version}"
             )));
         }
         let key = secrets.get(MASTER_KEY_ID)?;
@@ -363,6 +363,35 @@ impl EnvironmentService {
             values,
             masking_values,
         })
+    }
+
+    /// Return every configured value plus secure-store reference identifiers for
+    /// operator export masking. This is never exposed through agent discovery.
+    pub fn export_masking_values(
+        &self,
+        revision_id: &str,
+    ) -> Result<Vec<Zeroizing<Vec<u8>>>, EnvironmentError> {
+        let entries = self.decrypt_entries(revision_id)?;
+        let mut values = Vec::new();
+        for entry in entries {
+            match entry.value {
+                EnvironmentValue::Literal { value } => {
+                    if !value.is_empty() {
+                        values.push(Zeroizing::new(value));
+                    }
+                }
+                EnvironmentValue::SecureReference { account } => {
+                    if !account.is_empty() {
+                        values.push(Zeroizing::new(account.as_bytes().to_vec()));
+                    }
+                    let value = self.secrets.get(&account)?;
+                    if !value.is_empty() {
+                        values.push(Zeroizing::new(value.to_vec()));
+                    }
+                }
+            }
+        }
+        Ok(values)
     }
 
     pub fn validate_revision_scope(

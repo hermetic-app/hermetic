@@ -132,6 +132,7 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
 -> Result<(), Box<dyn Error>> {
     let temporary = tempfile::Builder::new()
@@ -185,7 +186,7 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     let paired = agent.pair_client_to_file(
         temporary.path().join("clients"),
         "disconnect client",
-        &[project.id],
+        std::slice::from_ref(&project.id),
     )?;
     let socket = temporary.path().join("agent.sock");
     let server_database = database.clone();
@@ -207,6 +208,37 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     .await?;
     assert_eq!(withheld["ok"], false);
     assert_eq!(withheld["error"]["code"], "results_withheld");
+    let payload = serde_json::to_string(&json!({
+        "schema": "hermetic-disclosure-1",
+        "run_id": run.id,
+        "attempts": [{"attempt_id": "fixed", "transcript": "operator approved"}],
+    }))?;
+    let payload_bytes = payload.len();
+    let disclosure_id = "real-sdk-disclosure";
+    rusqlite::Connection::open(&database)?.execute(
+        "INSERT INTO result_disclosures(id, client_id, project_id, run_id, version_id, kind, payload_json, payload_sha256, preview_digest, payload_bytes, created_at)
+         VALUES (?1, ?2, ?3, ?4, ?5, 'step', ?6, 'fixed-sha256', 'fixed-preview', ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        rusqlite::params![disclosure_id, paired.client.id, project.id, run.id, receipt.version_id, payload, payload_bytes],
+    )?;
+    let released = call(
+        &client,
+        "get_run_results",
+        json!({"run_id": run.id, "disclosure_id": disclosure_id}),
+    )
+    .await?;
+    assert_eq!(released["ok"], true);
+    assert_eq!(released["data"]["content_fragment"], payload);
+    rusqlite::Connection::open(&database)?.execute(
+        "UPDATE result_disclosures SET revoked_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE id = ?1",
+        [disclosure_id],
+    )?;
+    let revoked = call(
+        &client,
+        "get_run_results",
+        json!({"run_id": run.id, "disclosure_id": disclosure_id}),
+    )
+    .await?;
+    assert_eq!(revoked["error"]["code"], "disclosure_revoked");
     client.cancel().await?;
     engine.poll(Duration::from_millis(50))?;
     assert_eq!(engine.get_run(&run.id)?.lifecycle, RunLifecycle::Active);

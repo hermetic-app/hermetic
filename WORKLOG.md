@@ -21,7 +21,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 04 | Environments, secure storage, capture, and recovery: Make real run configuration and transcript storage durable, bounded, and suitable for sensitive local use. | Complete | STAGE-04-001; P5 and the secret/capture portions of P6 pass. Stage 05 is next. |
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Complete | STAGE-05-001; native fixture and all automated checks pass. Stage 06 is next. |
 | 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Complete | STAGE-06-001; authenticated SDK round trips, native pairing, isolation, reconnect, and full regression checks pass. Stage 07 is next. |
-| 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Not started | Read [stage prompt](docs/stages/07-disclosure-retention.md); verify prerequisites first. |
+| 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Complete | STAGE-07-001; fixed client-bound snapshots, safe exports, and digest-confirmed resumable cleanup pass the full repository gate. Stage 08 is next. |
 | 08 | Release validation and distribution: Produce a reproducible macOS release candidate with honest acceptance evidence and a clear handoff. | Not started | Read [stage prompt](docs/stages/08-release-validation.md); verify prerequisites first. |
 
 ## Decision register
@@ -42,8 +42,68 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SEC-02 | Construct the Bash environment from a fixed reviewed baseline plus one resolved immutable revision; reject startup controls/reserved names and never inherit the application environment. | Accepted for Stage 04 | Real-PTY parent-sentinel test and explicit `execve` environment construction. |
 | UI-01 | Keep the native view behind a local app-owned operator bridge; authorization, manual-input gates, capture, and immutable evidence remain in Rust services rather than Swift UI state. | Accepted for Stage 05 | [ADR 0006](docs/decisions/0006-native-operator-boundary.md) and [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md). |
 | MCP-01 | Use the official `rmcp` SDK over stdio and authenticate every bounded request to the app-owned owner-only socket with a per-installation credential file; the MCP process has no direct storage or engine authority. | Accepted for Stage 06 | [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md) and [Stage 06 validation](docs/validation/stage-06-mcp-integration.md). |
+| RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
 
 ## Change entries
+
+### STAGE-07-001 — 2026-10-25T00:51:57Z — Disclosure, export, and confirmed retention
+
+Objective: let operators freeze and preview narrowly selected result content for one paired client, export deliberately sanitized Markdown, and execute only explicitly confirmed retention plans without silent deletion.
+
+Status: complete at 2026-10-25T01:11:13Z.
+
+Planned scope:
+
+- Add immutable disclosure snapshots with client/run/version/step/attempt provenance, selected finite transcript ranges and summaries, completeness/manual-interval/observation caveats, exact preview hashes, revocation, and deleted-content states.
+- Replace Stage 06's always-withheld result path with disclosure-ID authorization and opaque bounded snapshot pagination while preserving uniform project/client isolation and preventing adjacent-range or unrestricted-status leakage.
+- Add operator-only Markdown export preview/write using inert adaptive fences, terminal-control neutralization, configured-value/reference exclusion, and best-effort streaming masking with explicit limitations.
+- Add visible retention settings and a planner for output-only or full-record cleanup, including active-run/reference/bundle dependencies and conservative byte estimates.
+- Bind every cleanup confirmation to a dependency-aware plan digest, persist confirmed deletion jobs before mutation, safely resume them after restart, and surface stale plans, protected records, deleted snapshot content, and partial failures.
+- Add native disclosure/export/cleanup previews and final confirmation controls; quota pressure must prompt rather than delete and capture/storage failures must remain explicit.
+- Verify exact snapshot stability/isolation/revocation, safe exports, cancel/stale/restart cleanup behavior, active-run protection, and disk-pressure failure semantics before marking the stage complete.
+
+Initial evidence:
+
+- Stages 04–06 provide encrypted chunked capture, streaming known-secret masking, immutable run/attempt evidence, native operator-only commands, per-client project grants, and an authenticated MCP result endpoint that currently returns `results_withheld`.
+- Schema 5 has no disclosure, retention-setting, cleanup-plan, or deletion-job tables. The app has no disclosure/export/retention controls, and transcript deletion has no confirmed planner.
+- Existing capture failure handling pauses further dispatch without claiming the active command stopped; Stage 07 must preserve and extend this evidence rather than introducing quota-triggered truncation or deletion.
+
+Initial next action: define schema 6 and portable disclosure/retention models around the existing encrypted capture and authorization joins, then expose operator and MCP paths only after transaction-level tests pass.
+
+Material decisions:
+
+- Accepted [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md). Operator previews resolve exact transcript ranges, provenance, optional summaries/manual intervals, completeness, and observation caveats into a canonical sanitized payload; release requires the preview digest and stores the snapshot plus range manifest transactionally.
+- Keep result delivery in the existing application-owned agent service. The stdio process receives bounded pages of one stored snapshot and never obtains Keychain, raw-capture, disclosure-grant, or cleanup authority.
+- Store deliberately released sanitized copies in local SQLite so they survive raw-output deletion and can be paged without decrypting the capture. Treat them as potentially sensitive same-user/backup data; preserve hashes and return explicit revoked/deleted states.
+- Make all retention thresholds prompts, never timers with deletion authority. Plans distinguish output-only/full-record modes, active protection, frozen copies, referenced-version preservation, secure-reference preservation, and conservative bytes.
+- Persist the confirmed plan and items before deleting files. File-first/idempotent cleanup can resume confirmed/running/partial jobs after restart; stale pre-confirmation dependencies require a new digest and preview.
+- Export only after a complete preview, mask configured literals/resolved secrets/reference identifiers, render terminal controls inert, choose adaptive fences, refuse overwrite, and create the deliberate destination mode 0600.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-core/migrations/0006_disclosure_retention.sql` and repository | Added schema 6 disclosure/range snapshots, retention settings, and durable deletion job/item records. | Make releases and confirmed cleanup recoverable, inspectable, and independent of process memory. |
+| `hermetic-engine::disclosure` | Added authorized step/bundle preview and release, immutable sanitized payloads, revocation/deleted-content states, safe Markdown export, retention pressure/planning, digest confirmation, file-first idempotent deletion, and startup resumption. | Centralize raw-capture, secret-masking, snapshot, and cleanup authority behind the operator service. |
+| `hermetic-agent` and `hermetic-mcp` | Replaced the always-withheld result path with exact client-bound disclosure lookup and bounded opaque UTF-8 pagination; preserved withheld, revoked, and content-deleted outcomes. | Let agents retrieve only a named frozen release without broad run or storage access. |
+| `operator-bridge` and native app | Added disclosure selection/exact preview/release/revoke, full sanitized export preview/write, configurable retention warnings, pressure display, dependency-aware output/full-record plans, active-run protection, and final digest-bound confirmation. | Keep release and deletion authority explicit and human-controlled. |
+| Engine/MCP/Swift tests | Added secure real-PTY disclosure/export/cleanup scenarios, restart recovery, isolation/revocation/pagination through the official MCP client, and exact confirmation-state tests. | Exercise the sensitive boundaries with real persistence, capture, socket, and native-state paths. |
+| ADR 0008, README, and Stage 07 validation | Documented snapshot, export, retention, threat-boundary, evidence, and limitation decisions. | Keep operator and release claims aligned with what was actually tested. |
+
+Verification:
+
+- `make check` passed on 2026-10-25: strict Rust/Swift formatting, package Clippy with warnings denied, all portable/shell/engine/agent/MCP tests, real local-socket official-SDK MCP round trips, native build, foundation harness, and eight Swift tests.
+- The Rust suites executed 64 passing tests with zero failures; the opt-in login-Keychain authorization test remained explicitly ignored. The Stage 07 engine scenarios covered fixed multi-page snapshots, destination isolation, revocation, sanitized adaptive-fence exports, active/stale/cancelled plans, quota prompts without deletion, durable restart resumption, output-only cleanup, and full-record cleanup.
+- A native isolated-fixture walkthrough exercised destination/scope preview, release management and revocation warning, complete export preview, visible non-destructive pressure, dependency/digest cleanup preview, and active-run protection. The final rebuilt UI passed strict lint/build/smoke; fresh automated capture assertions verify internal dispatch paths are omitted from disclosure and export payloads.
+
+Known limitations:
+
+- Masking is exact-known-value and best effort. Transformed, encoded, fragmented beyond the streaming overlap contract, or otherwise unrecognized sensitive output can survive; the complete operator preview remains authoritative.
+- Frozen sanitized payloads are plaintext in the local SQLite database and inherit same-user and backup exposure. Raw transcript chunks remain separately encrypted.
+- Cleanup is logical deletion, not assured physical erasure from SQLite/WAL pages, SSD media, caches, or backups. Free-space and reclaim estimates are point-in-time and can race other activity.
+- Full-record cleanup preserves immutable referenced runbook versions and never deletes external Keychain entries. Signed packaging, clean-machine backup/restore validation, and distribution remain Stage 08.
+
+Next action: begin Stage 08 release validation and distribution from `docs/stages/08-release-validation.md`.
 
 ### STAGE-06-001 — 2026-10-24T05:57:28Z — Paired MCP agent workflow
 

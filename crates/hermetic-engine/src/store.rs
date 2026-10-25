@@ -61,9 +61,9 @@ impl ExecutionStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 5 {
+        if version != 6 {
             return Err(StoreError::InvalidRequest(format!(
-                "execution store requires schema version 5, found {version}"
+                "execution store requires schema version 6, found {version}"
             )));
         }
         Ok(Self { connection })

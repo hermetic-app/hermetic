@@ -350,7 +350,7 @@ impl HermeticMcp {
 
     #[tool(
         name = "get_run_results",
-        description = "Retrieve only a future frozen operator disclosure snapshot. Stage 06 returns results_withheld and never live or raw output."
+        description = "Retrieve one immutable operator-approved disclosure snapshot in bounded pages. Requires its disclosure ID; never returns live/raw output or adjacent transcript ranges."
     )]
     async fn get_run_results(&self, Parameters(input): Parameters<ResultsInput>) -> Json<Value> {
         self.invoke(AgentCommand::GetRunResults {

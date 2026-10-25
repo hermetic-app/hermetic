@@ -5,6 +5,7 @@
 
 mod capture;
 mod crypto;
+mod disclosure;
 mod environment;
 mod masking;
 mod model;
@@ -12,6 +13,7 @@ mod secure_store;
 mod store;
 
 pub use capture::*;
+pub use disclosure::*;
 pub use environment::*;
 pub use masking::*;
 pub use model::*;
