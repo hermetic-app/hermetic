@@ -89,6 +89,10 @@ Use `Export…` to preview the complete sanitized Markdown before selecting a ne
 
 Use `Retention…` to configure age/quota/per-run/free-space warnings and preview output-only or full-record cleanup. Limits only prompt: nothing is deleted automatically. Every cleanup requires a current plan digest and final confirmation; active runs are protected, immutable versions and external Keychain entries are preserved, and confirmed jobs resume after restart. Deletion is not guaranteed physical erasure from SQLite/WAL pages, SSDs, caches, or backups.
 
+## Future operator frontend
+
+After the AppKit-first release is validated, the accepted roadmap includes a separate terminal-only `hermetic-tui` frontend over the same operator service and engine. It will preserve platform secure-store and process adapters, render parsed child-terminal state rather than forwarding raw PTY output by default, and keep human input, protocol replies, approvals, capture, and disclosure under the existing authority boundaries. This is post-release work and does not expand Stage 08. See [the Hermetic TUI future direction](docs/future/hermetic-tui.md).
+
 Run the paired agent checks independently:
 
 ```sh

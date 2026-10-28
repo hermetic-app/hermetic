@@ -35,7 +35,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | PLAN-02 | Shell integration/embedding mechanisms are engineering choices to resolve through working options. | Agreed engineering discretion | Technical specification section 2.1. |
 | FOUND-01 | Use a portable Rust core, a separate panic-contained C ABI adapter, and a Swift native host; pass only versioned messages and opaque owned responses across FFI. | Accepted for the foundation | [ADR 0001](docs/decisions/0001-rust-swift-foundation.md) and [Stage 00 validation](docs/validation/stage-00-foundation.md). |
 | TERM-01 | Let one serialized Rust controller own the Bash PTY, explicit completion socket, gated writes, resize, and process-group signals. Never infer completion from terminal text. | Accepted for the shell contract | [ADR 0002](docs/decisions/0002-terminal-shell-prototype.md) and [Stage 01 validation](docs/validation/terminal-shell-prototype.md). |
-| TERM-02 | Reject Ghostty v1.3.1 for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | Ghostty has no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
+| TERM-02 | Reject Ghostty v1.3.1's full rendered-surface API for this external-PTY embedding path; use patched SwiftTerm v1.99.0 behind a replaceable prototype adapter. | Accepted for Stage 01; renderer remains replaceable | The evaluated rendered-surface API had no supported external-PTY byte feed; SwiftTerm rendered the controller-owned PTY and kept human input separate from protocol replies. |
 | EXEC-01 | Keep the execution engine behind a local operator-only API; bind approvals to immutable versions/settings and persist prepared/dispatched transitions before controller effects. | Accepted for Stage 03 | [ADR 0004](docs/decisions/0004-operator-execution-engine.md) and [Stage 03 validation](docs/validation/stage-03-execution-engine.md). |
 | EXEC-02 | Until Stage 04 secure environments/capture exist, permit only explicitly synthetic disposable runs and mark capture limited while retaining observation metadata rather than terminal bytes. | Accepted Stage 03 safety boundary | Production settings are rejected; the agent FFI has no engine dependency or operator intent surface. |
 | SEC-01 | Encrypt environment revision payloads and per-run transcript chunks with `ring` AES-256-GCM; protect the versioned wrapping key in macOS Keychain and use a separate wrapped data key per run. | Accepted for Stage 04 | [ADR 0005](docs/decisions/0005-secure-environments-capture.md) and [Stage 04 validation](docs/validation/stage-04-secrets-capture-recovery.md). |
@@ -43,8 +43,57 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | UI-01 | Keep the native view behind a local app-owned operator bridge; authorization, manual-input gates, capture, and immutable evidence remain in Rust services rather than Swift UI state. | Accepted for Stage 05 | [ADR 0006](docs/decisions/0006-native-operator-boundary.md) and [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md). |
 | MCP-01 | Use the official `rmcp` SDK over stdio and authenticate every bounded request to the app-owned owner-only socket with a per-installation credential file; the MCP process has no direct storage or engine authority. | Accepted for Stage 06 | [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md) and [Stage 06 validation](docs/validation/stage-06-mcp-integration.md). |
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
+| FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
 
 ## Change entries
+
+### ROADMAP-001 — 2026-10-28T00:26:15Z — Post-AppKit Hermetic TUI direction
+
+Objective: preserve the agreed direction for a future terminal-only Hermetic operator frontend without expanding the current AppKit release scope.
+
+Status: complete at 2026-10-28T00:26:15Z.
+
+Actual documentation changes:
+
+- Added `docs/future/hermetic-tui.md` with the frontend/service boundary, parsed terminal-pane direction, input and authority invariants, workflow target, portability limits, suggested sequence, and explicit post-Stage-08 scope.
+- Linked the direction from README and registered FUTURE-01 without changing any current stage status or implementation.
+
+Verification: documentation-only change; `git diff --check` passed. No application source, dependency, schema, build, or test behavior changed.
+
+Next action: finish the AppKit-first Stage 08 release work. Begin `hermetic-tui` only through a separately authorized plan afterward.
+
+### DESIGN-001 — 2026-10-28T00:08:47Z — Portable libghostty terminal-view specification
+
+Objective: produce a self-contained specification for a separate reusable project that wraps `libghostty-vt` in externally driven desktop terminal views without taking ownership of the host application's PTY or process lifecycle.
+
+Status: complete at 2026-10-28T00:10:47Z.
+
+Planned scope:
+
+- Define the transport/view authority boundary, typed separation of human input and terminal protocol replies, rendering and native-integration requirements, platform targets, packaging, conformance tests, milestones, risks, and upstream adoption criteria.
+- Keep the document implementation-neutral and portable outside this repository; use Hermetic only as a motivating consumer and make no Hermetic application changes.
+
+Initial evidence:
+
+- `libghostty-vt` currently exposes portable terminal parsing, state, input encoding, selection/search, and incremental render-state APIs, but deliberately leaves drawing and windowing to consumers and warns that its public API is still evolving.
+- Ghostty's `Ghostling` reference demonstrates an external renderer over `libghostty-vt`; Hermetic's existing renderer boundary establishes the need for an externally supplied byte stream and separately classified output paths.
+
+Initial next action: write the standalone specification and verify its requirements against the current official `libghostty-vt` and Ghostling documentation.
+
+Actual changes:
+
+- Produced and handed off `PORTABLE-LIBGHOSTTY-VIEW-SPEC.md`, a portable 0.1 project specification covering goals/non-goals, authority and layering, versioned host semantics, lossless byte ingestion, separately typed human/protocol writes, native rendering/input/accessibility, bounded concurrency, security, packaging, conformance, acceptance criteria, staged delivery, risks, and open decisions. The user moved the standalone artifact out of this repository as intended, so it is not retained here.
+- Kept the proposed project independent of Hermetic and the Ghostty internal rendered-surface API. Hermetic appears only as a motivating policy-controlled host pattern.
+
+Verification:
+
+- Reconciled claims with the current official `libghostty-vt` header, Ghostty repository guidance, internal embedder header, and Ghostling reference project on 2026-10-28.
+- `git diff --check` passed. No application source, dependency, schema, build, or stage-status changes were made for this documentation-only task.
+
+Limitations and next action:
+
+- The specification deliberately leaves implementation language, renderer strategy, Linux toolkit, snapshot/replay model, and numeric performance budgets for evidence-driven Stages 0–2 of the separate project.
+- The handed-off specification's upstream `main` links must become audited commit-pinned references during that project's Stage 0.
 
 ### STAGE-07-001 — 2026-10-25T00:51:57Z — Disclosure, export, and confirmed retention
 
