@@ -1,4 +1,4 @@
-.PHONY: doctor format check-format check-portable check-shell check-engine check-agent setup-terminal-prototype build-terminal-prototype run-terminal-prototype build-macos run-operator smoke-macos check
+.PHONY: doctor format check-format check-portable check-shell check-engine check-agent setup-terminal-prototype build-terminal-prototype run-terminal-prototype build-macos build-release-macos verify-release-macos package-release-macos run-operator smoke-macos check
 
 doctor:
 	./scripts/check-toolchain.sh
@@ -38,6 +38,15 @@ run-terminal-prototype: build-terminal-prototype
 
 build-macos: doctor
 	./scripts/build-macos.sh
+
+build-release-macos: doctor
+	./scripts/build-release-macos.sh
+
+verify-release-macos: build-release-macos
+	./scripts/verify-release-macos.sh
+
+package-release-macos: verify-release-macos
+	./scripts/package-release-macos.sh
 
 run-operator: build-macos
 	HERMETIC_OPERATOR_BRIDGE="$(CURDIR)/target/debug/operator-bridge" \

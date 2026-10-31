@@ -22,7 +22,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | 05 | Native macOS operator application: Deliver the complete human review and execution workflow using the established service and controller. | Complete | STAGE-05-001; native fixture and all automated checks pass. Stage 06 is next. |
 | 06 | MCP bridge, pairing, and agent workflow: Allow agents to submit and inspect runbooks without acquiring execution authority or environment values. | Complete | STAGE-06-001; authenticated SDK round trips, native pairing, isolation, reconnect, and full regression checks pass. Stage 07 is next. |
 | 07 | Result bundles, exports, and confirmed retention: Let operators deliberately release selected results and manage history without silent deletion or overbroad access. | Complete | STAGE-07-001; fixed client-bound snapshots, safe exports, and digest-confirmed resumable cleanup pass the full repository gate. Stage 08 is next. |
-| 08 | Release validation and distribution: Produce a reproducible macOS release candidate with honest acceptance evidence and a clear handoff. | Not started | Read [stage prompt](docs/stages/08-release-validation.md); verify prerequisites first. |
+| 08 | Release validation and distribution: Produce a reproducible macOS release candidate with honest acceptance evidence and a clear handoff. | Complete for local unsigned RC; P7 partial | STAGE-08-001; 26/26 criteria pass on tested arm64 host. Signing, notarization, clean-target, x86_64/older-runtime, legal review, and publication remain explicit gates. |
 
 ## Decision register
 
@@ -43,9 +43,68 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | UI-01 | Keep the native view behind a local app-owned operator bridge; authorization, manual-input gates, capture, and immutable evidence remain in Rust services rather than Swift UI state. | Accepted for Stage 05 | [ADR 0006](docs/decisions/0006-native-operator-boundary.md) and [Stage 05 validation](docs/validation/stage-05-native-operator-ui.md). |
 | MCP-01 | Use the official `rmcp` SDK over stdio and authenticate every bounded request to the app-owned owner-only socket with a per-installation credential file; the MCP process has no direct storage or engine authority. | Accepted for Stage 06 | [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md) and [Stage 06 validation](docs/validation/stage-06-mcp-integration.md). |
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
+| RELEASE-01 | Produce a self-describing unsigned local candidate and keep signing, notarization, clean-target validation, and publication as separate explicit gates. | Accepted for Stage 08 | [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md) and [Stage 08 release report](docs/validation/stage-08-release-candidate.md). |
 | FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
 
 ## Change entries
+
+### STAGE-08-001 — 2026-10-31T04:33:30Z — Release validation and distribution
+
+Objective: produce a reproducible macOS release candidate with criterion-by-criterion evidence, packaged-runtime validation, and an explicit distribution handoff without claiming unavailable signing, notarization, publication, or clean-machine results.
+
+Status: complete for the tested local unsigned release candidate at 2026-10-31T04:47:00Z. P7 remains partial and the candidate is not approved for public distribution.
+
+Planned scope:
+
+- Audit all 26 product acceptance criteria and P1–P7 against current code, prior validation, and fresh Stage 08 checks; record pass/fail/not-run with commands, targets, references, and gaps.
+- Add deterministic local release packaging plus optional signing/notarization helpers that require explicit authorized credentials and never imply success when credentials are absent.
+- Exercise the representative submission/revision/review/environment/approval/state/manual-input/retry/disclosure/cleanup path and four-run isolation using packaged helpers rather than development-only process paths.
+- Re-run crash, capture, storage, authorization, and performance workloads as evidence and measurements, not throughput promises.
+- Inspect packaged architectures, deployment targets, resources, dynamic libraries, helper paths, IPC permissions, renderer pins, and available Keychain behavior; test the artifact on every actually available target.
+- Publish acceptance, performance/fault, release-candidate, troubleshooting, and portability documentation; do not publish or upload an artifact.
+
+Initial evidence and constraints:
+
+- Stages 00–07 are implemented at commits through `d109764`; the clean starting tree also contains committed post-release design notes at `833152d` and preserves Stage 08 as the next implementation stage.
+- The existing development bundle builds an unsigned `.app` with `operator-bridge` and `hermetic-mcp`, and prior checks cover the engine, real PTY, official MCP client, native state, and isolated operator fixtures. No release archive, signing/notarization workflow, clean-target report, or complete acceptance matrix exists.
+- No signing identity, notarization credentials, second architecture, clean machine, virtual machine, or publication authorization has been supplied. Those checks will remain visibly blocked unless the local environment independently provides an authorized non-interactive path.
+
+Initial next action: inventory the current build/package boundary and map product criteria to concrete code/tests before modifying release scripts.
+
+Material decisions recorded 2026-10-31T04:44:39Z:
+
+- Accepted [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md). Build one self-describing release-mode arm64 app/archive and keep optional Developer ID signing and notarization as separate credential-gated operations. Product acceptance, local artifact validation, and public-distribution gates are reported independently.
+- Keep the minimum deployment target at macOS 13.0 and inspect it in every packaged Mach-O, but make no runtime-support claim for macOS versions or architectures that were unavailable. A fresh extraction on the build Mac is useful package evidence, not a clean-machine result.
+- Record exact SwiftTerm commit/patch state, component inventory, source revision/dirty state, resources, helper layout, and dynamic dependencies in or beside the artifact. This is a reproducible local procedure, not a bit-for-bit reproducibility claim.
+- Treat the 2 MiB/500-step and 10 MiB/s-for-60-seconds workloads as opt-in release measurements. They are not normal regression duration or throughput promises.
+
+Implementation progress:
+
+- Added release build, verification, packaging, signing, and notarization scripts plus Make targets. The app now uses bundle ID `app.hermetic.operator`, packages its license/notices/build metadata/component inventory, pins SwiftTerm `2dad6a1e516f755bed77cf9bbd09455062f54758`, and contains release-mode `operator-bridge` and `hermetic-mcp` helpers.
+- Added a representative agent-to-cleanup integration test, four-concurrent-run isolation test, and two explicit optimized performance workloads. The representative test covers prose-only revision, document/command diffs, environment selection, immutable review, one/selected approvals, exported state/cwd, disabled/enabled manual input, explicit resume, failure/retry, withheld results, fixed bundle release, and digest-confirmed output cleanup.
+- Added the 26-row acceptance matrix, release-candidate and performance/fault reports, Linux/Windows portability boundary, ADR 0009, and README build/install/use/troubleshooting guidance.
+
+Observed release evidence so far:
+
+- `make verify-release-macos` passed for all three arm64 executables with macOS 13.0 load commands, system-only dynamic libraries, required resources, exact renderer pin, and a bundled bridge smoke test. `make package-release-macos` produced the explicitly unsigned local archive and sidecars.
+- The archive was extracted to a fresh temporary directory and verified again. Its app launched directly with no development launcher or helper override, loaded through the bundled bridge, marked an immutable version reviewed, executed three real Bash attempts under whole-runbook approval with healthy capture/exported state/current cwd, and visibly finished.
+- The optimized maximum workload parsed two exact 2 MiB/500-step documents in 14 ms and reported their reverse-order diff below 1 ms; maximum RSS was 51,396,608 bytes. The sustained capture workload stored 629,145,600 bytes in 2,400 encrypted chunks over 60,004 ms (9.99 MiB/s observed); maximum RSS was 51,527,680 bytes and SQLite totals matched.
+- The release Keychain test created, read, and removed a synthetic login-Keychain item. Missing signing/notary variables were exercised and both scripts refused with status 2. No credential, signature, submission, upload, or OS-security bypass occurred.
+
+Final verification:
+
+- `make check` passed on the final source tree: toolchain/format checks, warning-denied Rust Clippy, all non-ignored core/FFI/shell/engine/agent/MCP tests, 15 real-PTY tests, both Stage 08 release-validation tests, both official-SDK MCP round trips, native build/foundation/bridge smoke, and eight Swift state tests. The aggregate suite left the credential-requiring Keychain test and two long measurements ignored by design; all three were run explicitly as described below.
+- `cargo test --release --locked --package hermetic-engine --test a_keychain -- --ignored --test-threads=1` passed the synthetic real login-Keychain create/read/delete round trip.
+- Both ignored release-performance tests passed explicitly under optimized builds. The 2 MiB/500-step pair and 60-second 600 MiB encrypted capture results are recorded in [the performance/fault report](docs/validation/stage-08-performance-faults.md).
+- `make package-release-macos` passed after the implementation and release-documentation update, before this closing worklog record. It rebuilt and reverified the unsigned arm64 app, then produced `.build/release/Hermetic-Operator-0.1.0-arm64.zip`; final local SHA-256 is `d8aed40e10afb671210a554f7f91f1627d34c1aaa65f593ed863f4591b5ef2f0`. Its sidecar says arm64, bundle ID `app.hermetic.operator`, deployment target 13.0, base commit `833152d4a9a5a86efcc7efaa9088e0ce6c4c97f7`, dirty source, unsigned, and not submitted.
+- The packaged UI walkthrough and fresh extraction verification passed before the final documentation-only/package-manifest refinement; the final rebuilt executables passed the same automated verifier and bundled-bridge smoke. `sh -n` on all five release scripts and `git diff --check` passed.
+- Negative credential checks passed: signing without `HERMETIC_SIGN_IDENTITY` and notarization without `HERMETIC_NOTARY_PROFILE` each refused with exit 2. No signing identity, notarization profile, upload, or publication operation was attempted.
+
+Known limitations and handoff:
+
+- All 26 first-release behavior criteria pass only for the tested arm64 macOS host and evidence named in [the acceptance matrix](docs/validation/acceptance-matrix.md). The candidate records dirty source because Stage 08 is uncommitted; make a clean committed-checkout build before any release ceremony.
+- P7 is partial: no authorized Developer ID signature/notarization, clean second Mac/VM, x86_64 system, macOS 13–15 runtime, distribution-time legal review, or publication authorization was available. The extracted archive was tested only on the build Mac and is not misreported as a clean target.
+- The next release action is an authorized release ceremony: commit/review the tree; build from a clean checkout; audit component licenses; sign/notarize; run the clean target/architecture/OS matrix; and obtain separate publication approval. Product development can meanwhile begin the separately scoped `hermetic-tui` roadmap only when explicitly requested.
 
 ### ROADMAP-001 — 2026-10-28T00:26:15Z — Post-AppKit Hermetic TUI direction
 

@@ -9,7 +9,7 @@
   <key>CFBundleExecutable</key>
   <string>hermetic-operator</string>
   <key>CFBundleIdentifier</key>
-  <string>app.hermetic.operator.local</string>
+  <string>app.hermetic.operator</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>
