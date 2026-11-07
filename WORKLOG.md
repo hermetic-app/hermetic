@@ -48,6 +48,52 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-005 — 2026-11-07T05:22:24Z — live MCP catalog refresh
+
+Objective: make projects, sessions, runbooks, and immutable versions created through the paired MCP
+service appear in the running macOS application without requiring an application restart.
+
+Status: complete at 2026-11-07T05:24:31Z.
+
+Planned scope:
+
+- Periodically refresh lightweight catalog metadata through the existing app-owned bridge.
+- Preserve current project/session/runbook/version selections and only rebuild controls whose
+  metadata changed, avoiding review-context churn while a user is working.
+- Add an explicit Command-R refresh action and verify the native build and smoke suite.
+
+Initial evidence: navigation is loaded only at bootstrap, after in-app project creation, or after a
+direct selection change. MCP mutations share the database through the app service but do not emit a
+native UI invalidation event, so the running popup state remains stale indefinitely.
+
+Initial next action: add selection-preserving hierarchical refresh helpers and invoke them on a
+bounded cadence from the existing UI poll timer.
+
+Material decisions and actual changes:
+
+- Reuse the existing serialized operator bridge rather than add filesystem watching or let the UI
+  read SQLite. Every two seconds the app requests bounded project/session/runbook/version metadata,
+  compares ID/label signatures, and rebuilds only changed controls.
+- Preserve selected IDs at every navigation level. New MCP objects become available without
+  forcing the operator away from the version currently under review; removed/empty selections fall
+  back safely and clear dependent stale state.
+- Added **View → Refresh** with Command-R for immediate synchronization. Background refresh errors
+  remain non-disruptive and do not replace more relevant operator status messages.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- Real running-app check passed: while the rebuilt app remained open on **Hermetic Demo**, the
+  paired MCP client created **Live Refresh Verification**. Three seconds later the open Project
+  popup contained Hermetic Demo, Hermetic UI Test, Live Refresh Verification, and test without an
+  application restart, while Hermetic Demo remained selected.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
+Limitations and next action: refresh is bounded polling rather than push notification, so external
+changes may take up to roughly two seconds to appear. The verification project is an intentional
+local test fixture and was not destructively removed.
+
 ### UI-004 — 2026-11-07T05:15:09Z — File menu export
 
 Objective: move the sanitized run export action from the main operator navigation into the

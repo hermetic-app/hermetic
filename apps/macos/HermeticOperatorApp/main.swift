@@ -91,6 +91,8 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     let viewMenu = NSMenu(title: "View")
     let viewItem = main.addItem(withTitle: "View", action: nil, keyEquivalent: "")
     main.setSubmenu(viewMenu, for: viewItem)
+    viewMenu.addItem(withTitle: "Refresh", action: #selector(refreshCatalog), keyEquivalent: "r")
+    viewMenu.addItem(.separator())
     let fullScreen = viewMenu.addItem(
       withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
       keyEquivalent: "f")
@@ -120,6 +122,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
 
   @objc private func newProject() { controller?.createNewProject(nil) }
   @objc private func exportRun() { controller?.exportResults() }
+  @objc private func refreshCatalog() { controller?.refreshCatalogNow() }
   @objc private func showSettings() { controller?.showSettings() }
   @objc private func showHelp() {
     let alert = NSAlert()
@@ -183,6 +186,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var closingAfterEndingRuns = false
   private var mcpSocketPath = ""
   private var mcpExecutablePath = ""
+  private var lastCatalogRefresh = Date.distantPast
 
   func start() {
     buildWindow()
@@ -532,6 +536,118 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     for object in objects {
       popup.addItem(withTitle: string(object, nameKey))
     }
+  }
+
+  func refreshCatalogNow() {
+    lastCatalogRefresh = Date()
+    refreshProjectsPreservingSelection()
+  }
+
+  private func refreshProjectsPreservingSelection() {
+    let selectedProjectID = selectedID(projectPopup, in: projects)
+    request(["type": "projects"], reportErrors: false) { [weak self] value in
+      guard let self else { return }
+      let refreshed = dictionaries(value)
+      if catalogSignature(refreshed, labelKey: "name")
+        != catalogSignature(projects, labelKey: "name")
+      {
+        projects = refreshed
+        fill(projectPopup, objects: projects, nameKey: "name")
+        select(selectedProjectID, in: projectPopup, objects: projects)
+      }
+      guard let projectID = selectedID(projectPopup, in: projects) else {
+        clearProjectDependents()
+        return
+      }
+      refreshSessionsPreservingSelection(projectID: projectID)
+    }
+  }
+
+  private func refreshSessionsPreservingSelection(projectID: String) {
+    let selectedSessionID = selectedID(sessionPopup, in: sessions)
+    request(["type": "sessions", "project_id": projectID], reportErrors: false) {
+      [weak self] value in
+      guard let self else { return }
+      let refreshed = dictionaries(value)
+      if catalogSignature(refreshed, labelKey: "title")
+        != catalogSignature(sessions, labelKey: "title")
+      {
+        sessions = refreshed
+        fill(sessionPopup, objects: sessions, nameKey: "title")
+        select(selectedSessionID, in: sessionPopup, objects: sessions)
+      }
+      guard let sessionID = selectedID(sessionPopup, in: sessions) else {
+        clearSessionDependents()
+        return
+      }
+      refreshRunbooksPreservingSelection(sessionID: sessionID)
+    }
+  }
+
+  private func refreshRunbooksPreservingSelection(sessionID: String) {
+    let selectedRunbookID = selectedID(runbookPopup, in: runbooks)
+    request(["type": "runbooks", "session_id": sessionID], reportErrors: false) {
+      [weak self] value in
+      guard let self else { return }
+      let refreshed = dictionaries(value)
+      if catalogSignature(refreshed, labelKey: "title")
+        != catalogSignature(runbooks, labelKey: "title")
+      {
+        runbooks = refreshed
+        fill(runbookPopup, objects: runbooks, nameKey: "title")
+        select(selectedRunbookID, in: runbookPopup, objects: runbooks)
+      }
+      guard let runbookID = selectedID(runbookPopup, in: runbooks) else {
+        clearRunbookDependents()
+        return
+      }
+      refreshVersionsPreservingSelection(runbookID: runbookID)
+    }
+  }
+
+  private func refreshVersionsPreservingSelection(runbookID: String) {
+    let selectedVersionID = state.selectedVersionID
+    request(["type": "versions", "runbook_id": runbookID], reportErrors: false) {
+      [weak self] value in
+      guard let self else { return }
+      let refreshed = dictionaries(value)
+      guard
+        catalogSignature(refreshed, labelKey: "created_at")
+          != catalogSignature(versions, labelKey: "created_at")
+      else { return }
+      versions = refreshed
+      versionsTable.reloadData()
+      let row =
+        selectedVersionID.flatMap { id in
+          versions.firstIndex(where: { string($0, "id") == id })
+        } ?? (versions.isEmpty ? nil : 0)
+      if let row {
+        versionsTable.selectRowIndexes([row], byExtendingSelection: false)
+        loadVersion(row)
+      } else {
+        clearVersionSelection()
+      }
+    }
+  }
+
+  private func selectedID(_ popup: NSPopUpButton, in objects: [[String: Any]]) -> String? {
+    let index = popup.indexOfSelectedItem
+    guard index >= 0, index < objects.count else { return nil }
+    return string(objects[index], "id")
+  }
+
+  private func select(
+    _ preferredID: String?, in popup: NSPopUpButton, objects: [[String: Any]]
+  ) {
+    let index =
+      preferredID.flatMap { id in
+        objects.firstIndex(where: { string($0, "id") == id })
+      } ?? (objects.isEmpty ? nil : 0)
+    if let index { popup.selectItem(at: index) }
+  }
+
+  private func catalogSignature(_ objects: [[String: Any]], labelKey: String) -> [String] {
+    objects.map { string($0, "id") + "\u{1f}" + string($0, labelKey) }
   }
 
   @objc private func projectChanged() {
@@ -1276,6 +1392,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func poll() {
     guard state.serviceAvailable else { return }
+    if Date().timeIntervalSince(lastCatalogRefresh) >= 2 {
+      refreshCatalogNow()
+    }
     request(["type": "poll", "milliseconds": 0], reportErrors: false)
     request(["type": "live_runs"], reportErrors: false) { [weak self] value in
       self?.state.setLiveRuns(value as? [String] ?? [])
