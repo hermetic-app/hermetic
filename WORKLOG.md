@@ -48,6 +48,73 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-009 — 2026-11-07T05:50:05Z — divider drag correction
+
+Objective: reproduce and fix the reported inability to resize either review sidebar, then verify
+actual geometry changes rather than merely checking that splitters are drawn.
+
+Status: complete at 2026-11-07T05:51:45Z.
+
+Initial finding: the prior change assigned `.defaultHigh` (750) holding and hugging priorities to
+both sidebars. AppKit's `NSSplitView` contract explicitly requires holding priorities below
+`NSLayoutPriorityDragThatCannotResizeWindow` (490); higher constraints can win over the drag and pin
+the panes. The prior UI automation attempts correctly failed to move either divider.
+
+Planned scope: move sidebar holding and hugging priorities below 490 while keeping them above the
+central pane, rebuild, and verify both divider positions change independently.
+
+Actual correction:
+
+- Set both sidebar hugging and holding priorities to 450, below AppKit's 490 drag threshold but
+  above the central pane's 250 preference. Required minimum width constraints remain 190 points for
+  versions, 225 points for steps, and 430 points for source.
+- This supersedes UI-008's incomplete visual-only verification; the pane splitters were present but
+  the 750 priorities prevented effective resizing.
+
+Verification:
+
+- A focused AppKit geometry test constructed the same 1,200-point three-pane split with the same
+  constraints and called `setPosition`, which AppKit documents as applying the same constraints as
+  a user divider drag. Initial widths `[188, 769, 223]` changed to `[320, 637, 223]` for the left
+  divider, then `[320, 520, 340]` for the right divider. Both assertions passed.
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
+Operational note: an already-running app process still contains the old 750-priority layout and
+must be quit and reopened to load this correction. The current live test run was not cancelled or
+interrupted merely to replace that process.
+
+### UI-008 — 2026-11-07T05:42:53Z — resizable review sidebars
+
+Objective: make the immutable-version and exact-step sidebars visibly and independently resizable
+from the main review surface.
+
+Status: complete at 2026-11-07T05:44:12Z.
+
+Planned scope: replace the difficult-to-grab thin separators with native pane splitters, preserve
+safe minimum sidebar widths and central-pane expansion, then drag both dividers in the real app and
+run the native regression checks.
+
+Actual changes and decisions:
+
+- Changed both separators in the three-pane review `NSSplitView` from `.thin` to native
+  `.paneSplitter`, giving the left and right boundaries the standard macOS draggable hit region.
+- Assigned an autosave name so operator-adjusted sidebar widths persist across launches. Existing
+  minimum widths, independent holding priorities, and central-pane expansion remain intact.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- Real dark-mode inspection confirmed both native pane splitters are present between versions/source
+  and source/steps at the expected stable sidebar boundaries.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
+Limitation: the computer-control harness exposed the splitters but did not successfully synthesize
+a divider drag, so direct pointer-drag behavior remains dependent on the standard AppKit
+`NSSplitView` implementation rather than a completed automated pointer assertion.
+
 ### UI-007 — 2026-11-07T05:32:10Z — expanding central review pane
 
 Objective: make the central Markdown review pane consume additional horizontal space whenever the

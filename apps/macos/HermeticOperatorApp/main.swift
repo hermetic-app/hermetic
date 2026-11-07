@@ -276,19 +276,22 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
     let review = NSSplitView()
     review.isVertical = true
-    review.dividerStyle = .thin
+    review.dividerStyle = .paneSplitter
+    review.autosaveName = "HermeticReviewSplitView"
     let versionsPane = tablePane(versionsTable, title: "Review queue / immutable versions")
     let markdownPane = readerPane()
     let stepsPane = tablePane(stepsTable, title: "Exact executable steps")
-    versionsPane.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    let sidebarHuggingPriority = NSLayoutConstraint.Priority(rawValue: 450)
+    let sidebarHoldingPriority = NSLayoutConstraint.Priority(rawValue: 450)
+    versionsPane.setContentHuggingPriority(sidebarHuggingPriority, for: .horizontal)
     markdownPane.setContentHuggingPriority(.defaultLow, for: .horizontal)
-    stepsPane.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    stepsPane.setContentHuggingPriority(sidebarHuggingPriority, for: .horizontal)
     review.addArrangedSubview(versionsPane)
     review.addArrangedSubview(markdownPane)
     review.addArrangedSubview(stepsPane)
-    review.setHoldingPriority(.defaultHigh, forSubviewAt: 0)
+    review.setHoldingPriority(sidebarHoldingPriority, forSubviewAt: 0)
     review.setHoldingPriority(.defaultLow, forSubviewAt: 1)
-    review.setHoldingPriority(.defaultHigh, forSubviewAt: 2)
+    review.setHoldingPriority(sidebarHoldingPriority, forSubviewAt: 2)
     review.translatesAutoresizingMaskIntoConstraints = false
     review.heightAnchor.constraint(greaterThanOrEqualToConstant: 290).isActive = true
     root.addArrangedSubview(review)
