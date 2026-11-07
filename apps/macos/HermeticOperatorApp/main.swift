@@ -115,7 +115,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   }
 
   @objc private func newProject() { controller?.createNewProject(nil) }
-  @objc private func showSettings() { controller?.manageRetention() }
+  @objc private func showSettings() { controller?.showSettings() }
   @objc private func showHelp() {
     let alert = NSAlert()
     alert.messageText = "Hermetic Operator Help"
@@ -156,6 +156,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let cwdField = NSTextField(string: FileManager.default.currentDirectoryPath)
   private let annotationField = NSTextField(string: "")
   private let historyLabel = NSTextField(wrappingLabelWithString: "No run selected")
+  private let settingsProjectLabel = NSTextField(wrappingLabelWithString: "No project selected")
+  private var settingsWindow: NSWindow?
   private var state = OperatorViewState()
   private var projects: [[String: Any]] = []
   private var sessions: [[String: Any]] = []
@@ -250,9 +252,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
     let navigation = NSStackView(views: [
       label("Project"), projectPopup, label("Session"), sessionPopup, label("Runbook"),
-      runbookPopup, button("Pair MCP…", #selector(pairMcpClient)),
-      button("Clients…", #selector(manageMcpClients)),
-      button("Disclose…", #selector(discloseResults)),
+      runbookPopup, button("Disclose…", #selector(discloseResults)),
       button("Export…", #selector(exportResults)),
       button("Retention…", #selector(manageRetention)), status,
     ])
@@ -405,6 +405,66 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
   private func label(_ text: String) -> NSTextField { NSTextField(labelWithString: text) }
 
+  func showSettings() {
+    if settingsWindow == nil { settingsWindow = buildSettingsWindow() }
+    updateSettingsProjectLabel()
+    settingsWindow?.center()
+    settingsWindow?.makeKeyAndOrderFront(nil)
+    NSApp.activate(ignoringOtherApps: true)
+  }
+
+  private func buildSettingsWindow() -> NSWindow {
+    let settingsWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 520, height: 230),
+      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+    settingsWindow.title = "Settings"
+    settingsWindow.isReleasedWhenClosed = false
+    settingsWindow.setFrameAutosaveName("HermeticOperatorSettingsWindow")
+
+    let heading = NSTextField(labelWithString: "MCP Clients")
+    heading.font = .systemFont(ofSize: 15, weight: .semibold)
+    let explanation = NSTextField(
+      wrappingLabelWithString:
+        "Pair an MCP client installation with the currently selected project. Credentials remain concealed in an owner-only file. Client access can be reviewed, narrowed, or revoked at any time."
+    )
+    explanation.textColor = .secondaryLabelColor
+    settingsProjectLabel.setAccessibilityLabel("Project used for new MCP client pairing")
+    let pair = button("Pair New Client…", #selector(pairMcpClient))
+    pair.keyEquivalent = "\r"
+    let manage = button("Manage Paired Clients…", #selector(manageMcpClients))
+    let actions = NSStackView(views: [pair, manage])
+    actions.spacing = 8
+    actions.alignment = .centerY
+
+    let stack = NSStackView(views: [heading, explanation, settingsProjectLabel, actions])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 12
+    stack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 22, right: 24)
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    settingsWindow.contentView = NSView()
+    settingsWindow.contentView?.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: settingsWindow.contentView!.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: settingsWindow.contentView!.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: settingsWindow.contentView!.topAnchor),
+      stack.bottomAnchor.constraint(lessThanOrEqualTo: settingsWindow.contentView!.bottomAnchor),
+    ])
+    return settingsWindow
+  }
+
+  private func updateSettingsProjectLabel() {
+    guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
+    else {
+      settingsProjectLabel.stringValue = "New clients cannot be paired until a project is selected."
+      settingsProjectLabel.textColor = .systemOrange
+      return
+    }
+    settingsProjectLabel.stringValue =
+      "New client access: \(string(projects[projectPopup.indexOfSelectedItem], "name"))"
+    settingsProjectLabel.textColor = .labelColor
+  }
+
   private func request(
     _ payload: [String: Any], reportErrors: Bool = true,
     success: @escaping (Any) -> Void = { _ in }
@@ -477,6 +537,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       return
     }
     let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
+    updateSettingsProjectLabel()
     request(["type": "sessions", "project_id": projectID]) { [weak self] value in
       guard let self else { return }
       sessions = dictionaries(value)
@@ -1433,6 +1494,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let active = activeRunIsLive ? [activeRunID].compactMap { $0 } : []
     let knownLiveRuns = Set(state.liveRunIDs + active)
     if closingAfterEndingRuns || knownLiveRuns.isEmpty {
+      settingsWindow?.close()
       bridge.stop()
       return true
     }

@@ -48,6 +48,51 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-003 — 2026-11-07T05:09:53Z — native settings window
+
+Objective: provide a conventional macOS settings window through the application Settings menu and
+move MCP pairing out of the main operator window into that settings surface.
+
+Status: complete at 2026-11-07T05:10:56Z.
+
+Planned scope:
+
+- Replace the Settings menu's direct retention action with a reusable, single-instance settings
+  window that is brought forward by Command-comma.
+- Move MCP pairing and paired-client management controls from the main navigation row into an MCP
+  Clients section in Settings while retaining the existing authorization flow.
+- Preserve project-scoped pairing, owner-only credential files, and the existing operator-service
+  boundary; run native build/smoke and formatting checks before handoff.
+
+Initial evidence: Settings currently opens the run-specific retention cleanup alert, while Pair MCP
+and Clients occupy the already dense main navigation row. The pairing implementation is controller
+owned and can be invoked from a settings-window control without changing bridge authority.
+
+Initial next action: add the settings window lifecycle and move the two MCP client actions into it.
+
+Material decisions and actual changes:
+
+- `apps/macos/HermeticOperatorApp/main.swift` now keeps one reusable Settings window and brings it
+  forward through the conventional Command-comma menu item. Closing Settings hides that window;
+  closing the operator window also closes Settings before stopping the bridge.
+- The Settings window begins with an MCP Clients section, explains the credential boundary, shows
+  the project that a new client will receive, and exposes **Pair New Client…** plus **Manage Paired
+  Clients…**. The prior Pair MCP and Clients buttons were removed from the main navigation row.
+- The pairing and client-management implementations remain unchanged behind those controls, so
+  project-scoped grants, concealed credentials, revocation, and grant replacement still flow
+  through the app-owned operator service. Retention remains a run-specific main-window action.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`, compile-checking the
+  Settings menu target, window construction, constraints, and MCP action selectors.
+- `scripts/smoke-macos.sh` passed: foundation smoke and all eight native operator-state tests.
+- Strict Swift formatting and `git diff --check` passed.
+
+Limitations and next action: the new Settings window was not manually inspected with VoiceOver in
+this task. Additional settings categories can now be added to this surface without returning
+configuration controls to the main operator workflow.
+
 ### UI-002 — 2026-11-07T04:59:22Z — macOS menus and project creation
 
 Objective: make the native macOS application provide the conventional application, File, Edit,
