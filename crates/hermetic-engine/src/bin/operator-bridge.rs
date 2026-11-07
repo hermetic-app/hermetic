@@ -32,6 +32,9 @@ struct Request {
 enum Command {
     BootstrapDemo,
     Projects,
+    CreateProject {
+        name: String,
+    },
     Sessions {
         project_id: String,
     },
@@ -258,6 +261,10 @@ impl Bridge {
         match command {
             Command::BootstrapDemo => self.bootstrap_demo(),
             Command::Projects => value(self.engine.list_projects()),
+            Command::CreateProject { name } => value(
+                Repository::open(&self.database)
+                    .and_then(|repository| repository.create_project(&name)),
+            ),
             Command::Sessions { project_id } => value(self.engine.list_sessions(&project_id)),
             Command::Runbooks { session_id } => value(self.engine.list_runbooks(&session_id)),
             Command::Versions { runbook_id } => value(self.engine.list_versions(&runbook_id)),

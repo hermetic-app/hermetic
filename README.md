@@ -21,6 +21,7 @@ Hermetic is a human-operated runbook application for shell commands supplied in 
 | File | Purpose |
 | --- | --- |
 | [Product specification](docs/hermetic-specification.md) | Accepted product behavior and 26 acceptance criteria. |
+| [macOS operator guide](docs/operator-guide-macos.md) | First launch, review and execution, MCP pairing, disclosure, retention, and troubleshooting. |
 | [Technical specification](docs/hermetic-technical-specification.md) | Proposed architecture, data model, contracts, and validation plan. |
 | [CODEX.md](CODEX.md) | Engineering instructions and boundaries for implementation. |
 | [Stage index](docs/stages/README.md) | Ordered build prompts and completion criteria. |
@@ -108,6 +109,8 @@ HERMETIC_NOTARY_PROFILE='notarytool-profile' scripts/notarize-release-macos.sh
 The first variable must name an available authorized Developer ID Application identity. The second must name a pre-created `notarytool` Keychain profile. Both scripts refuse missing credentials; Stage 08 did not sign or submit anything. After signing/notarization, invoke `scripts/package-release-macos.sh` directly so the normal `make` prerequisite does not rebuild the app; then repeat verification and the clean-target matrix. Publication is a separate action and is not performed by these scripts.
 
 Pair an MCP client from `Pair MCP…` in the native app after selecting the project it may access. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use `Clients…` to inspect grant counts, replace a client's grants with the selected project, or revoke it.
+
+The complete task-oriented procedure is in the [macOS operator guide](docs/operator-guide-macos.md). It also records a current release-candidate workflow gap: the tested `get_run_results` path requires the full disclosure ID, but the UI currently displays only its abbreviated form. Use the fully previewed Markdown export when an operator-controlled complete artifact is required until that UI handoff is implemented.
 
 The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without the exact client-bound disclosure ID it returns `results_withheld`; revocation and confirmed content deletion are explicit. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant tool.
 

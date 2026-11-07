@@ -48,6 +48,102 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-002 — 2026-11-07T04:59:22Z — macOS menus and project creation
+
+Objective: make the native macOS application provide the conventional application, File, Edit,
+View, Window, and Help menus with standard keyboard behavior, and let an operator create a new
+project without leaving the interface.
+
+Status: complete at 2026-11-07T05:01:44Z.
+
+Planned scope:
+
+- Add a conventional AppKit main menu whose standard items use the native responder chain and
+  whose New Project action is available as Command-N.
+- Add an operator-only project-creation command to the existing local bridge/repository boundary;
+  keep execution and agent authority unchanged.
+- Refresh and select the created project, clear empty dependent navigation state, and cover the
+  service behavior plus relevant native state with automated checks.
+- Run focused Rust and Swift checks, strict formatting, and reconcile this entry before handoff.
+
+Initial evidence: the application currently constructs its window programmatically without an
+`NSMenu`, and projects can only be created through the paired agent API or demo bootstrap. The
+repository already validates and persists project names, but the operator bridge exposes only
+project listing.
+
+Initial next action: expose repository-backed creation through the operator bridge, then wire it to
+a native New Project sheet and standard menu command.
+
+Material decisions:
+
+- Use AppKit's responder chain for Undo/Redo, Cut/Copy/Paste, Select All, window management, and
+  full-screen actions. Only application-specific commands target the app delegate/controller.
+- Treat Settings as the existing retention/settings workflow rather than adding a second settings
+  store. Keep project creation operator-only through the app-owned bridge and existing repository;
+  it grants no execution or agent authority.
+- A new project is intentionally empty. After creation the UI selects it and clears all dependent
+  navigation and review state instead of displaying stale objects from the previous project.
+
+Actual changes:
+
+- `apps/macos/HermeticOperatorApp/main.swift`: added conventional application, File, Edit, View,
+  Window, and Help menus; standard shortcuts and responder-chain actions; Command-N New Project;
+  a focused native name sheet; created-project selection; and empty-navigation state clearing.
+- `crates/hermetic-engine/src/bin/operator-bridge.rs`: added the `create_project` operator command,
+  delegating validation and persistence to `Repository::create_project`.
+- No schema, execution-engine authority, MCP permissions, or immutable runbook behavior changed.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and produced `.build/Hermetic Operator.app`; this compile-checks
+  every selector and the programmatic menu construction on the tested arm64 macOS host.
+- `cargo test -p hermetic-core -p hermetic-engine` passed: 40 tests passed, three performance tests
+  and the authorization-requiring login-Keychain test remained intentionally ignored.
+- `scripts/smoke-macos.sh` passed: foundation smoke plus all eight native state tests.
+- A disposable direct `operator-bridge` round trip created `Interface Project` and immediately
+  listed the same ID/name through the new command and existing projects command.
+- Strict Swift/Rust formatting and `git diff --check` passed.
+
+Limitations and next action: no manual menu click-through or accessibility inspection was performed
+in this task, so visual placement, dynamic menu-title changes, and VoiceOver behavior remain not
+manually verified. A useful next UI slice is native session/runbook creation inside an empty project;
+today those still arrive through the paired agent workflow.
+
+### DOCS-002 — 2026-10-31T05:15:45Z — macOS operator guide
+
+Objective: create a task-oriented operator guide for the macOS application, including first launch, review and execution, environment/Keychain handling, MCP pairing and client management, result disclosure, export, retention, recovery, and troubleshooting.
+
+Status: complete at 2026-10-31T05:16:56Z.
+
+Planned scope:
+
+- Document only controls and behavior verified in the current AppKit application and Stages 05–08; distinguish unsigned local-candidate setup from normal operator workflow.
+- Explain the generated path-based stdio MCP configuration, project grants, app-lifetime socket, credential-file handling, supported agent tools, and the authority that MCP deliberately lacks.
+- Provide concise operational playbooks for review/approval, manual input, retry versus restart, disclosure/export, cleanup, shutdown, and common failures.
+- Link the guide from README and record any operator-facing limitation discovered while reconciling documentation with the implemented UI.
+
+Initial evidence: the packaged arm64 application, native walkthroughs, MCP official-client tests, and release reports pass. The UI generates its client configuration from the bundled `hermetic-mcp` path, application-owned socket, and owner-only per-client credential file; no generic operator guide currently joins these workflows.
+
+Initial next action: reconcile the UI controls and MCP tool surface with the validation reports, then write and link the guide without changing application behavior.
+
+Actual documentation changes:
+
+- Added [the macOS operator guide](docs/operator-guide-macos.md), covering release status and first launch, application data/security boundaries, a window map, generated MCP configuration, connection verification, all exposed MCP tools and excluded authorities, client grants/revocation, immutable review, environment/Keychain revisions, approval scopes, execution/recovery controls, manual input, history/annotations, disclosure/export/retention, shutdown, troubleshooting, and pre-action checklists.
+- Added the guide to README's primary document table and MCP section so operators do not need to reconstruct a workflow from stage-validation reports.
+- Used placeholder-only paths and labels in examples. No credential value, personal path, or client-specific configuration was recorded.
+
+Material documentation finding:
+
+- The tested agent API requires an exact disclosure ID for `get_run_results`, but the current operator UI shows only the first eight characters after release and in **Manage Existing**. The storage/MCP retrieval boundary remains tested, but the normal UI cannot yet transfer the complete identifier to the intended client. The guide and README label this as a current release-candidate operator-workflow gap and direct operators to the fully previewed sanitized Markdown export when a usable complete artifact is needed. No application behavior was changed in this documentation task.
+
+Verification:
+
+- Reconciled every documented control and tool name against `apps/macos/HermeticOperatorApp/main.swift`, `OperatorState.swift`, `crates/hermetic-mcp/src/main.rs`, and Stage 05–08 validation evidence.
+- Verified all relative guide links resolve to existing repository files; `git diff --check` passed.
+- Documentation-only change: no application build or test was rerun because source, schema, package, and runtime behavior are unchanged.
+
+Limitations and next action: MCP-host configuration file locations and reload procedures remain host-specific, so the guide uses the exact JSON generated by Hermetic rather than inventing per-client instructions. A ready follow-up is to expose a safe full disclosure identifier/copy action—or add authorized disclosure discovery to the paired client's bounded API—then validate and remove the documented retrieval handoff gap.
+
 ### STAGE-08-001 — 2026-10-31T04:33:30Z — Release validation and distribution
 
 Objective: produce a reproducible macOS release candidate with criterion-by-criterion evidence, packaged-runtime validation, and an explicit distribution handoff without claiming unavailable signing, notarization, publication, or clean-machine results.

@@ -14,6 +14,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   private var controller: OperatorController?
 
   func applicationDidFinishLaunching(_ notification: Notification) {
+    buildMainMenu()
     let controller = OperatorController()
     self.controller = controller
     controller.start()
@@ -21,6 +22,107 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   }
 
   func applicationShouldTerminateAfterLastWindowClosed(_ sender: NSApplication) -> Bool { true }
+
+  private func buildMainMenu() {
+    let main = NSMenu()
+    let applicationMenu = NSMenu()
+    let applicationItem = main.addItem(
+      withTitle: "Hermetic Operator", action: nil, keyEquivalent: "")
+    main.setSubmenu(applicationMenu, for: applicationItem)
+    applicationMenu.addItem(
+      withTitle: "About Hermetic Operator",
+      action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
+      keyEquivalent: "")
+    applicationMenu.addItem(.separator())
+    applicationMenu.addItem(
+      withTitle: "Settings…", action: #selector(showSettings), keyEquivalent: ",")
+    applicationMenu.addItem(.separator())
+    let services = NSMenu()
+    let servicesItem = applicationMenu.addItem(
+      withTitle: "Services", action: nil, keyEquivalent: "")
+    applicationMenu.setSubmenu(services, for: servicesItem)
+    NSApp.servicesMenu = services
+    applicationMenu.addItem(.separator())
+    applicationMenu.addItem(
+      withTitle: "Hide Hermetic Operator", action: #selector(NSApplication.hide(_:)),
+      keyEquivalent: "h")
+    let hideOthers = applicationMenu.addItem(
+      withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)),
+      keyEquivalent: "h")
+    hideOthers.keyEquivalentModifierMask = [.command, .option]
+    applicationMenu.addItem(
+      withTitle: "Show All", action: #selector(NSApplication.unhideAllApplications(_:)),
+      keyEquivalent: "")
+    applicationMenu.addItem(.separator())
+    applicationMenu.addItem(
+      withTitle: "Quit Hermetic Operator", action: #selector(NSApplication.terminate(_:)),
+      keyEquivalent: "q")
+
+    let fileMenu = NSMenu(title: "File")
+    let fileItem = main.addItem(withTitle: "File", action: nil, keyEquivalent: "")
+    main.setSubmenu(fileMenu, for: fileItem)
+    fileMenu.addItem(withTitle: "New Project…", action: #selector(newProject), keyEquivalent: "n")
+    fileMenu.addItem(.separator())
+    fileMenu.addItem(
+      withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
+
+    let editMenu = NSMenu(title: "Edit")
+    let editItem = main.addItem(withTitle: "Edit", action: nil, keyEquivalent: "")
+    main.setSubmenu(editMenu, for: editItem)
+    editMenu.addItem(withTitle: "Undo", action: Selector(("undo:")), keyEquivalent: "z")
+    let redo = editMenu.addItem(withTitle: "Redo", action: Selector(("redo:")), keyEquivalent: "Z")
+    redo.keyEquivalentModifierMask = [.command, .shift]
+    editMenu.addItem(.separator())
+    editMenu.addItem(withTitle: "Cut", action: #selector(NSText.cut(_:)), keyEquivalent: "x")
+    editMenu.addItem(withTitle: "Copy", action: #selector(NSText.copy(_:)), keyEquivalent: "c")
+    editMenu.addItem(withTitle: "Paste", action: #selector(NSText.paste(_:)), keyEquivalent: "v")
+    editMenu.addItem(
+      withTitle: "Paste and Match Style", action: #selector(NSTextView.pasteAsPlainText(_:)),
+      keyEquivalent: "V")
+    editMenu.items.last?.keyEquivalentModifierMask = [.command, .option, .shift]
+    editMenu.addItem(withTitle: "Delete", action: #selector(NSText.delete(_:)), keyEquivalent: "")
+    editMenu.addItem(
+      withTitle: "Select All", action: #selector(NSText.selectAll(_:)), keyEquivalent: "a")
+
+    let viewMenu = NSMenu(title: "View")
+    let viewItem = main.addItem(withTitle: "View", action: nil, keyEquivalent: "")
+    main.setSubmenu(viewMenu, for: viewItem)
+    let fullScreen = viewMenu.addItem(
+      withTitle: "Enter Full Screen", action: #selector(NSWindow.toggleFullScreen(_:)),
+      keyEquivalent: "f")
+    fullScreen.keyEquivalentModifierMask = [.command, .control]
+
+    let windowMenu = NSMenu(title: "Window")
+    let windowItem = main.addItem(withTitle: "Window", action: nil, keyEquivalent: "")
+    main.setSubmenu(windowMenu, for: windowItem)
+    windowMenu.addItem(
+      withTitle: "Minimize", action: #selector(NSWindow.performMiniaturize(_:)), keyEquivalent: "m")
+    windowMenu.addItem(
+      withTitle: "Zoom", action: #selector(NSWindow.performZoom(_:)), keyEquivalent: "")
+    windowMenu.addItem(.separator())
+    windowMenu.addItem(
+      withTitle: "Bring All to Front", action: #selector(NSApplication.arrangeInFront(_:)),
+      keyEquivalent: "")
+    NSApp.windowsMenu = windowMenu
+
+    let helpMenu = NSMenu(title: "Help")
+    let helpItem = main.addItem(withTitle: "Help", action: nil, keyEquivalent: "")
+    main.setSubmenu(helpMenu, for: helpItem)
+    helpMenu.addItem(
+      withTitle: "Hermetic Operator Help", action: #selector(showHelp), keyEquivalent: "?")
+    NSApp.helpMenu = helpMenu
+    NSApp.mainMenu = main
+  }
+
+  @objc private func newProject() { controller?.createNewProject(nil) }
+  @objc private func showSettings() { controller?.manageRetention() }
+  @objc private func showHelp() {
+    let alert = NSAlert()
+    alert.messageText = "Hermetic Operator Help"
+    alert.informativeText =
+      "Create a project with File › New Project, then use a paired MCP client to create sessions and submit runbooks. Review and approve immutable versions here before execution."
+    alert.runModal()
+  }
 }
 
 @MainActor
@@ -316,13 +418,48 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  private func loadProjects() {
+  private func loadProjects(selecting projectID: String? = nil) {
     request(["type": "projects"]) { [weak self] value in
       guard let self else { return }
       projects = dictionaries(value)
       fill(projectPopup, objects: projects, nameKey: "name")
-      projectChanged()
-      status.stringValue = "Ready — select an immutable version to review"
+      if let projectID,
+        let index = projects.firstIndex(where: { string($0, "id") == projectID })
+      {
+        projectPopup.selectItem(at: index)
+      }
+      if projects.isEmpty {
+        clearProjectDependents()
+        status.stringValue = "No projects — choose File › New Project"
+      } else {
+        projectChanged()
+        status.stringValue = "Ready — select an immutable version to review"
+      }
+    }
+  }
+
+  @objc func createNewProject(_ sender: Any?) {
+    let nameField = NSTextField(string: "")
+    nameField.placeholderString = "Project name"
+    nameField.frame = NSRect(x: 0, y: 0, width: 320, height: 24)
+    let alert = NSAlert()
+    alert.messageText = "New Project"
+    alert.informativeText = "Projects contain sessions, runbooks, environments, and run history."
+    alert.accessoryView = nameField
+    alert.addButton(withTitle: "Create")
+    alert.addButton(withTitle: "Cancel")
+    alert.window.initialFirstResponder = nameField
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    let name = nameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else {
+      status.stringValue = "Project name cannot be empty"
+      return
+    }
+    request(["type": "create_project", "name": name]) { [weak self] value in
+      guard let self else { return }
+      let project = dictionary(value)
+      loadProjects(selecting: string(project, "id"))
+      status.stringValue = "Created project “\(string(project, "name"))”"
     }
   }
 
@@ -335,33 +472,42 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc private func projectChanged() {
     guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
-    else { return }
+    else {
+      clearProjectDependents()
+      return
+    }
     let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
     request(["type": "sessions", "project_id": projectID]) { [weak self] value in
       guard let self else { return }
       sessions = dictionaries(value)
       fill(sessionPopup, objects: sessions, nameKey: "title")
-      sessionChanged()
+      if sessions.isEmpty { clearSessionDependents() } else { sessionChanged() }
     }
     loadEnvironments(projectID)
   }
 
   @objc private func sessionChanged() {
     guard sessionPopup.indexOfSelectedItem >= 0, sessionPopup.indexOfSelectedItem < sessions.count
-    else { return }
+    else {
+      clearSessionDependents()
+      return
+    }
     request([
       "type": "runbooks", "session_id": string(sessions[sessionPopup.indexOfSelectedItem], "id"),
     ]) { [weak self] value in
       guard let self else { return }
       runbooks = dictionaries(value)
       fill(runbookPopup, objects: runbooks, nameKey: "title")
-      runbookChanged()
+      if runbooks.isEmpty { clearRunbookDependents() } else { runbookChanged() }
     }
   }
 
   @objc private func runbookChanged() {
     guard runbookPopup.indexOfSelectedItem >= 0, runbookPopup.indexOfSelectedItem < runbooks.count
-    else { return }
+    else {
+      clearRunbookDependents()
+      return
+    }
     request([
       "type": "versions", "runbook_id": string(runbooks[runbookPopup.indexOfSelectedItem], "id"),
     ]) { [weak self] value in
@@ -371,8 +517,40 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       if !versions.isEmpty {
         versionsTable.selectRowIndexes([0], byExtendingSelection: false)
         loadVersion(0)
+      } else {
+        clearVersionSelection()
       }
     }
+  }
+
+  private func clearProjectDependents() {
+    sessions = []
+    sessionPopup.removeAllItems()
+    environments = []
+    environmentPopup.removeAllItems()
+    clearSessionDependents()
+  }
+
+  private func clearSessionDependents() {
+    runbooks = []
+    runbookPopup.removeAllItems()
+    clearRunbookDependents()
+  }
+
+  private func clearRunbookDependents() {
+    versions = []
+    versionsTable.reloadData()
+    clearVersionSelection()
+  }
+
+  private func clearVersionSelection() {
+    selectedVersion = [:]
+    comparison = [:]
+    steps = []
+    stepsTable.reloadData()
+    reader.string = ""
+    findings.stringValue = "No version selected"
+    settings.stringValue = "No execution settings prepared"
   }
 
   private func loadVersion(_ row: Int) {
@@ -776,7 +954,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  @objc private func manageRetention() {
+  @objc func manageRetention() {
     guard let runID = selectedHistoryRunID ?? activeRunID else {
       status.stringValue = "Select a retained run before planning cleanup"
       return

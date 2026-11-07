@@ -1,0 +1,242 @@
+# Hermetic Operator for macOS
+
+This guide covers the current AppKit application: connecting an MCP client, reviewing agent-submitted runbooks, approving local execution, handling interactive commands, and deliberately releasing or removing retained results.
+
+> Hermetic separates four actions: **submission**, **review**, **execution approval**, and **result disclosure**. Pairing an MCP client authorizes submission and bounded metadata access. It never authorizes command execution.
+
+## Current release status
+
+Hermetic Operator 0.1.0 is presently an unsigned, unnotarized arm64 macOS release candidate tested on one macOS 26.3.1 host. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised. Do not weaken Gatekeeper to launch it; use a local build or an artifact signed and notarized by an authorized release operator.
+
+Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
+
+## First launch
+
+1. Put `Hermetic Operator.app` in its intended permanent location before pairing clients. Generated MCP configurations contain the app's absolute path.
+2. Open the application normally. The status should change from **Starting local operator service…** to **Ready — select an immutable version to review**.
+3. Confirm the demo project and environment are visible. The current build creates an idempotent local demo on startup; agent-created projects appear in the same Project menu.
+
+Default local data lives under:
+
+```text
+~/Library/Application Support/Hermetic/
+```
+
+This includes the SQLite database, encrypted transcript files, the app-lifetime MCP socket, and owner-only MCP credential files. The wrapping key and Keychain-backed environment values use the macOS login Keychain. Fixed result snapshots are sanitized copies in the local database, not encrypted transcript chunks; protect the account and its backups accordingly.
+
+## The operator window
+
+| Area | Purpose |
+| --- | --- |
+| Project / Session / Runbook | Navigate the hierarchy visible to the operator. MCP grants are project-scoped. |
+| Review queue | Select an immutable version. A checkmark means it was marked reviewed; it does not mean it was executed. |
+| Source / Full diff / Command diff / History | Inspect exact Markdown, all textual changes, extracted-command changes, or retained run evidence and masked transcript. |
+| Exact executable steps | Shows only explicitly marked executable blocks in document order. Prose and ordinary code fences are inert. |
+| Environment / Initial cwd / settings line | Select the immutable environment revision and working directory that will be bound to a run. |
+| Approval and recovery controls | Start an approved scope or act on a paused/live run. |
+| Manual-input checkbox / terminal | Open the off-script human-input gate. Keyboard and paste are blocked while it is off. |
+| History run / Annotation | Select retained evidence and add an operator note. Notes do not change the runbook version. |
+| Pair MCP / Clients / Disclose / Export / Retention | Manage the agent connection and post-run information lifecycle. |
+
+## Connect an MCP client
+
+Hermetic uses a local stdio MCP executable. That executable authenticates to an owner-only Unix socket owned by the running application. The client receives paths to a credential file; Hermetic never displays or embeds the credential value itself.
+
+### Pair the installation
+
+1. Launch Hermetic Operator and select the project the client may access.
+2. Choose **Pair MCP…**.
+3. Enter a descriptive installation name such as `Workstation agent` or `Local Codex`.
+4. Read the project grant shown in the confirmation, then choose **Pair**.
+5. Copy the entire generated JSON configuration into the MCP server settings of the intended client. Merge the `hermetic` entry with any existing `mcpServers` entries instead of replacing unrelated configuration.
+
+The generated values are installation-specific and resemble:
+
+```json
+{
+  "mcpServers": {
+    "hermetic": {
+      "command": "/Applications/Hermetic Operator.app/Contents/Helpers/hermetic-mcp",
+      "args": [
+        "--socket",
+        "/Users/YOU/Library/Application Support/Hermetic/agent-service.sock",
+        "--credential-file",
+        "/Users/YOU/Library/Application Support/Hermetic/mcp-clients/CLIENT-ID.credential"
+      ]
+    }
+  }
+}
+```
+
+Use the exact configuration produced by the app. Do not copy the illustrative paths above, open the credential file, paste its contents into configuration, relax its permissions, or share it between client installations. The generic placeholder example is also available at [hermetic-mcp-config.json](examples/hermetic-mcp-config.json).
+
+The MCP host's configuration file and reload procedure are host-specific. After adding the entry, restart or reload that host so it launches the stdio command. Keep Hermetic Operator running: the socket exists only while the app-owned service is available.
+
+### Verify the connection
+
+Ask the client to call `get_capabilities`, then `list_projects`. The selected project should appear. A newly created project is automatically granted to the creating paired installation.
+
+The MCP server exposes these bounded tools:
+
+- `get_capabilities`
+- `list_projects`, `create_project`
+- `list_sessions`, `create_session`
+- `list_runbooks`, `submit_runbook`, `get_runbook`, `compare_versions`
+- `list_environments`, `get_environment_schema`
+- `get_review_status`
+- `list_runs`, `get_run_status`, `get_run_results`
+
+Mutation tools use caller-supplied idempotency keys. A client should reuse the same key when retrying the same logical create or submission request. Updating a runbook requires its current parent version; a stale parent returns an explicit conflict rather than overwriting another submission.
+
+MCP cannot approve or execute commands, send terminal input, create or edit environments, retrieve environment values or secure-store identifiers, add operator notes, grant disclosures, export files, delete evidence, or access raw/live terminal output. Public run status also omits cwd, host, shell settings, exit status, notes, and transcript bytes.
+
+### Manage or revoke clients
+
+Choose **Clients…** to see active installations, abbreviated IDs, and project-grant counts.
+
+- **Grant Only Current Project** replaces the selected client's existing grants with the project currently selected in the main window.
+- **Revoke Selected** rejects future requests and removes that client's local credential file. It does not cancel an operator-approved run or retract information the client already received.
+- Pair each installation separately. Do not duplicate a credential file to another computer or application.
+
+If the app is moved after pairing, update the `command` path in the client configuration or pair again from the app's permanent location.
+
+## Review an agent submission
+
+1. Select the Project, Session, and Runbook.
+2. Select the newest item in **Review queue / immutable versions**.
+3. Read **Source** in full. Source is inert in the viewer.
+4. If the version has a parent, inspect both **Full diff** and **Command diff**. A prose-only change should not appear as a command change.
+5. Read all parser findings. Do not execute a version with findings you do not understand.
+6. Inspect every row in **Exact executable steps**. These are the exact command bodies Hermetic will source into Bash.
+7. Choose **Mark reviewed** only after reconciling the explanation, diffs, commands, and intended effect.
+
+Marking reviewed acknowledges one immutable version. A later submission is a new version and must be reviewed separately. An already-running execution continues to use its original version.
+
+## Prepare the execution environment
+
+Select an environment and confirm the settings line before approval. It shows the version, environment revision, variable names and literal/Keychain classification, shell, initial/current cwd, and approval scope. Agents can discover environment and variable names, but not their values.
+
+### Create or revise an environment
+
+- **New…** creates an environment and its first immutable revision.
+- **Edit…** creates a new revision; existing values are never revealed. The current dialog accepts a replacement variable/value entry.
+- **Duplicate…** creates a separately named environment from the selected configuration.
+- **Delete…** first shows dependency references. The service refuses deletion while retained records depend on it.
+
+Check **Store as Keychain-backed secret** for sensitive values. Hermetic immediately stores the value through the secure-store adapter and retains an opaque reference in configuration. A missing, locked, or denied Keychain item blocks run startup without returning its value. Editing or rotating an environment does not alter the revision already selected by a live run.
+
+Set **Initial cwd** to an existing directory appropriate for the commands. Hermetic starts `/bin/bash --noprofile --norc -i` with a fixed reviewed baseline plus the selected environment; it does not inherit arbitrary application credentials.
+
+## Approve and operate a run
+
+Approval binds the selected immutable version, environment revision, initial cwd, shell, and exact ordered scope.
+
+- **Approve one** starts a run containing the selected step.
+- **Approve selection** starts a run for the selected step rows in document order. Use standard macOS multi-selection in the steps table.
+- **Approve whole runbook** starts a run for all extracted steps.
+
+Selected sequences advance automatically while steps succeed. Exports, cwd changes, functions, shell variables, and other live Bash state carry between steps of that run. Separate runs start separate shells.
+
+Watch the terminal and status line. The terminal is a live, best-effort masked view; retained encrypted capture is authoritative. If the live display reports that older bytes were dropped, history remains retained unless capture itself reports failed or incomplete.
+
+### Failure and recovery controls
+
+- A nonzero exit pauses the selected sequence and preserves the failed attempt.
+- **Retry step** creates another attempt in the same shell, so it sees current shell state and prior side effects.
+- **Skip** marks a selected queued step skipped; **Continue** separately resumes advancement.
+- **Restart run** creates a new run and fresh shell using the last approval scope. It does not roll back filesystem, network, or other external effects.
+- **Cancel** requests interruption of current work. **Terminate** and **Force kill** are escalating explicit process actions; none is reported as success.
+- **Finish** closes the run without disclosing results.
+
+After a crash, lost completion channel, shell exit, or unconfirmed interruption, inspect **History** and external side effects. Hermetic records an unknown/incomplete outcome and does not rerun commands automatically.
+
+### Interactive commands
+
+Terminal keyboard and paste input are rejected by default.
+
+1. Wait until the command actually requires interaction.
+2. Enable **Allow manual terminal input — off script**. Automation pauses and input is now outside the reviewed runbook.
+3. Type only the required input.
+4. Clear the checkbox when finished. Hermetic retains the interval, not raw keystrokes.
+5. Choose **Resume automation** explicitly.
+
+Disabling the checkbox does not undo anything entered. Password keystrokes are not retained as raw input, but the target program may print or echo sensitive content into its own output.
+
+## Inspect history and add notes
+
+Choose a run from **History run**, then select the **History** reader mode. Hermetic shows retained run/attempt/event evidence followed by a best-effort masked transcript. The viewer is bounded at 2 MiB; the underlying retained evidence is not truncated by that display limit.
+
+Enter a note in **Annotation** and choose **Add** to attach operator context to the run history. Notes are operator evidence; they do not change source, approval, or agent-visible public status.
+
+## Release, export, and retain results
+
+Results remain operator-only unless you take a separate action.
+
+### Release a fixed snapshot to MCP
+
+1. Select the retained run and choose **Disclose…**.
+2. Select the exact paired client.
+3. Select one completed attempt or **Bundle all completed attempts**.
+4. Inspect the complete sanitized preview and SHA-256.
+5. Choose **Release Snapshot** only if every displayed byte and the destination are acceptable.
+
+The snapshot is immutable and client-bound. Later attempts, output, or notes cannot expand it. Revocation stops future fetches but cannot retract a copy already received. Masking covers configured known values on a best-effort basis; transformed, encoded, or otherwise unrecognized secrets can remain.
+
+**Current RC limitation:** `get_run_results` requires the exact run ID and disclosure ID, while the current operator UI displays only an abbreviated disclosure ID after release and in its management list. The engine/MCP retrieval path is tested, but the normal UI does not yet provide the complete identifier to hand to the client. Treat MCP result retrieval as an operator-workflow gap in this candidate; use the inspected Markdown export when you need a complete operator-controlled artifact.
+
+Use **Disclose… → Manage Existing** to revoke a snapshot for future retrieval.
+
+### Export sanitized Markdown
+
+Choose **Export…**, inspect the complete preview, then choose a new destination. Hermetic refuses to overwrite an existing file and writes the export owner-only. It neutralizes terminal controls and Markdown fences and masks configured literals, resolved secrets, and secure-reference identifiers on a best-effort basis. Review the preview as if it may still contain sensitive data.
+
+### Retention and confirmed cleanup
+
+Choose **Retention…** to set optional age, transcript quota, per-run, and free-space warning thresholds. These thresholds only prompt; they never delete automatically.
+
+For the selected run, choose **Output only** or **Full run record**, decide whether frozen snapshot content is included, and inspect the exact dependency/space plan. Active runs are protected. Final deletion requires the current plan digest and resumes after interruption only because that exact job was already confirmed.
+
+Cleanup is logical deletion, not assured physical erasure from SQLite/WAL pages, SSD media, caches, or backups. External Keychain entries and referenced immutable versions are preserved.
+
+## Closing the application
+
+With no live runs, closing the last window terminates the app and its MCP socket. If runs are live, Hermetic presents **Keep Open** or **End Runs and Quit**. Keep the application open unless you deliberately intend to end those runs. Closing or disconnecting an MCP client does not cancel approved execution.
+
+## Troubleshooting
+
+| Symptom | Operator action |
+| --- | --- |
+| **Operator service unavailable** | Stop and preserve the displayed error. Confirm the app bundle still contains `Contents/Helpers/operator-bridge` and that the Application Support directory is writable. Do not edit the database manually. |
+| MCP reports `service_unavailable` | Launch Hermetic Operator first. Confirm the client uses the exact generated socket and executable paths. Reload the MCP host after changing its configuration. |
+| MCP executable will not start | Confirm the app has not moved and the credential file still exists with owner-only mode 0600. Pair again instead of copying credential contents or loosening permissions. |
+| Project is absent from `list_projects` | Select that project in Hermetic and use **Clients… → Grant Only Current Project**, or create a separately paired installation with the intended grant. |
+| Requests return `not_found_or_forbidden` | The ID is absent or outside this client's project grant, or the client was revoked. Hermetic deliberately does not distinguish those cases. |
+| Submission reports a stale parent | Refresh the runbook head, compare the intervening version, and submit a deliberate new revision. Do not retry with a fabricated parent ID. |
+| Keychain value is missing/denied | Unlock or correct access in macOS, then start a new run. Hermetic fails closed before starting the shell. |
+| Input does nothing in the terminal | Enable the off-script checkbox. After disabling it, use **Resume automation**; paste and typing remain blocked otherwise. |
+| Run is paused after failure | Inspect the attempt and external side effects before choosing retry, skip/continue, restart, or finish. Retry is same-shell; restart is fresh-shell. |
+| Capture is failed or incomplete | Stop approving further work, preserve the evidence, and resolve storage health. Do not interpret missing output as success. |
+| Results remain withheld | Project access is not result authority. The operator must preview and release an exact snapshot; note the current full-disclosure-ID UI limitation above. |
+| Cleanup does not reclaim the displayed amount | Estimates are conservative and logical deletion may leave SQLite/WAL, filesystem, SSD, cache, or backup copies. |
+
+## Operator checklist
+
+Before approval:
+
+- Verify the immutable version, full diff, command diff, parser findings, and exact steps.
+- Verify the selected environment revision, variable classifications, initial cwd, shell, and scope.
+- Understand external side effects and how you will recognize partial completion.
+
+During execution:
+
+- Watch lifecycle, advancement, capture health, attempts, and current cwd.
+- Open manual input only when necessary and close it immediately afterward.
+- Treat cancel/timeout/crash uncertainty as unknown until independently reconciled.
+
+Before disclosure or deletion:
+
+- Verify the exact destination, preview, provenance, scope, and digest.
+- Assume best-effort masking can miss transformed secrets.
+- Remember that revocation cannot retract received data and cleanup is not secure physical erasure.
+
+For implementation evidence and release constraints, see the [acceptance matrix](validation/acceptance-matrix.md) and [Stage 08 release-candidate report](validation/stage-08-release-candidate.md).
