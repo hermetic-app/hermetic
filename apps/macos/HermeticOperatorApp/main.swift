@@ -9,6 +9,178 @@ private func string(_ object: [String: Any], _ key: String) -> String {
   object[key] as? String ?? ""
 }
 
+private struct EnvironmentVariableDraft {
+  var name: String
+  var value: String
+  var secret: Bool
+}
+
+@MainActor
+private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
+  NSTableViewDelegate, NSTextFieldDelegate
+{
+  let view = NSView(frame: NSRect(x: 0, y: 0, width: 620, height: 280))
+  let environmentName: NSTextField
+  private let table = NSTableView()
+  private var entries: [EnvironmentVariableDraft]
+
+  init(name: String, descriptors: [[String: Any]], nameEditable: Bool) {
+    environmentName = NSTextField(string: name)
+    environmentName.placeholderString = "Environment name, for example development"
+    environmentName.isEditable = nameEditable
+    environmentName.isSelectable = true
+    entries = descriptors.map {
+      EnvironmentVariableDraft(
+        name: string($0, "name"), value: "", secret: $0["secret_backed"] as? Bool == true)
+    }
+    if entries.isEmpty { entries = [EnvironmentVariableDraft(name: "", value: "", secret: false)] }
+    super.init()
+    buildView(nameEditable: nameEditable)
+  }
+
+  var payload: [[String: Any]] {
+    entries.map {
+      [
+        "name": $0.name.trimmingCharacters(in: .whitespacesAndNewlines), "value": $0.value,
+        "secret": $0.secret,
+      ]
+    }
+  }
+
+  var validationMessage: String? {
+    let environment = environmentName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    if environment.isEmpty { return "Environment name must not be empty." }
+    var names = Set<String>()
+    let reserved = Set([
+      "BASH_ENV", "BASHOPTS", "CDPATH", "ENV", "FPATH", "GLOBIGNORE", "HOME", "IFS", "LANG",
+      "LC_ALL", "LOGNAME", "PATH", "PROMPT_COMMAND", "SHELLOPTS", "TERM", "TMPDIR", "USER",
+    ])
+    for entry in entries {
+      let name = entry.name.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let first = name.utf8.first,
+        first == 95 || (65...90).contains(first) || (97...122).contains(first),
+        name.utf8.allSatisfy({
+          $0 == 95 || (48...57).contains($0) || (65...90).contains($0) || (97...122).contains($0)
+        })
+      else { return "“\(entry.name)” is not a valid shell environment-variable name." }
+      if reserved.contains(name) { return "“\(name)” is reserved by Hermetic's shell baseline." }
+      if !names.insert(name).inserted {
+        return "Environment variable “\(name)” appears more than once."
+      }
+    }
+    return nil
+  }
+
+  private func buildView(nameEditable: Bool) {
+    let nameLabel = NSTextField(
+      labelWithString: nameEditable ? "Environment name" : "Environment name (unchanged)")
+    let nameStack = NSStackView(views: [nameLabel, environmentName])
+    nameStack.orientation = .vertical
+    nameStack.alignment = .leading
+    nameStack.spacing = 4
+    environmentName.widthAnchor.constraint(equalToConstant: 590).isActive = true
+
+    let nameColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("name"))
+    nameColumn.title = "Variable"
+    nameColumn.width = 220
+    let valueColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("value"))
+    valueColumn.title = "Replacement value"
+    valueColumn.width = 260
+    let secretColumn = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("secret"))
+    secretColumn.title = "Keychain"
+    secretColumn.width = 85
+    table.addTableColumn(nameColumn)
+    table.addTableColumn(valueColumn)
+    table.addTableColumn(secretColumn)
+    table.delegate = self
+    table.dataSource = self
+    table.usesAlternatingRowBackgroundColors = true
+    table.allowsEmptySelection = true
+    table.setAccessibilityLabel("Environment variable collection")
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.documentView = table
+    scroll.heightAnchor.constraint(equalToConstant: 150).isActive = true
+
+    let add = NSButton(title: "Add Variable", target: self, action: #selector(addVariable))
+    let remove = NSButton(
+      title: "Remove Selected", target: self, action: #selector(removeSelectedVariable))
+    let actions = NSStackView(views: [add, remove])
+    actions.spacing = 8
+    let note = NSTextField(
+      wrappingLabelWithString:
+        "Each variable is included when Hermetic constructs the selected environment's shell. On save, Keychain-backed values are stored securely and are never shown again."
+    )
+    note.textColor = .secondaryLabelColor
+    let stack = NSStackView(views: [nameStack, scroll, actions, note])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 8
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    view.addSubview(stack)
+    NSLayoutConstraint.activate([
+      stack.leadingAnchor.constraint(equalTo: view.leadingAnchor),
+      stack.trailingAnchor.constraint(equalTo: view.trailingAnchor),
+      stack.topAnchor.constraint(equalTo: view.topAnchor),
+      stack.bottomAnchor.constraint(lessThanOrEqualTo: view.bottomAnchor),
+      scroll.widthAnchor.constraint(equalTo: stack.widthAnchor),
+      note.widthAnchor.constraint(equalTo: stack.widthAnchor),
+    ])
+  }
+
+  func numberOfRows(in tableView: NSTableView) -> Int { entries.count }
+
+  func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
+  {
+    guard let identifier = tableColumn?.identifier else { return nil }
+    if identifier.rawValue == "secret" {
+      let checkbox = NSButton(
+        checkboxWithTitle: "", target: self, action: #selector(secretChanged(_:)))
+      checkbox.tag = row
+      checkbox.state = entries[row].secret ? .on : .off
+      checkbox.setAccessibilityLabel("Store \(entries[row].name) in Keychain")
+      return checkbox
+    }
+    let field: NSTextField =
+      identifier.rawValue == "value" && entries[row].secret
+      ? NSSecureTextField(string: entries[row].value) : NSTextField(string: "")
+    field.stringValue = identifier.rawValue == "name" ? entries[row].name : entries[row].value
+    field.placeholderString = identifier.rawValue == "name" ? "VARIABLE_NAME" : "Value"
+    field.identifier = identifier
+    field.tag = row
+    field.delegate = self
+    return field
+  }
+
+  func controlTextDidChange(_ notification: Notification) {
+    guard let field = notification.object as? NSTextField, field.tag < entries.count else { return }
+    if field.identifier?.rawValue == "name" {
+      entries[field.tag].name = field.stringValue
+    } else {
+      entries[field.tag].value = field.stringValue
+    }
+  }
+
+  @objc private func addVariable() {
+    entries.append(EnvironmentVariableDraft(name: "", value: "", secret: false))
+    table.reloadData()
+    table.selectRowIndexes([entries.count - 1], byExtendingSelection: false)
+    table.scrollRowToVisible(entries.count - 1)
+  }
+
+  @objc private func removeSelectedVariable() {
+    guard table.selectedRow >= 0, table.selectedRow < entries.count else { return }
+    entries.remove(at: table.selectedRow)
+    table.reloadData()
+  }
+
+  @objc private func secretChanged(_ sender: NSButton) {
+    guard sender.tag < entries.count else { return }
+    entries[sender.tag].secret = sender.state == .on
+    table.reloadData(forRowIndexes: [sender.tag], columnIndexes: [1, 2])
+  }
+}
+
 @MainActor
 final class OperatorApp: NSObject, NSApplicationDelegate {
   private var controller: OperatorController?
@@ -1572,35 +1744,35 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func environmentForm(
-    title: String, defaultName: String = "", descriptors: [[String: Any]] = []
+    title: String, defaultName: String = "", descriptors: [[String: Any]] = [],
+    editing: Bool = false
   ) -> (String, [[String: Any]])? {
     let alert = NSAlert()
     alert.messageText = title
     alert.informativeText =
-      descriptors.isEmpty
-      ? "Create a revision with one variable. Sensitive input is immediately stored in Keychain and never returned to this view."
-      : "Editing creates a new immutable revision. Enter the replacement value; existing values are never revealed."
+      editing
+      ? "Editing creates one new immutable revision of the complete collection. Enter every replacement value; existing values are never revealed."
+      : "Create a named runtime environment containing all variables needed to construct its shell."
     alert.addButton(withTitle: "Save")
     alert.addButton(withTitle: "Cancel")
-    let name = NSTextField(string: defaultName)
-    name.placeholderString = "Environment name"
-    let variable = NSTextField(string: descriptors.first.map { string($0, "name") } ?? "DEMO_MODE")
-    variable.placeholderString = "VARIABLE_NAME"
-    let value = NSSecureTextField(string: "")
-    value.placeholderString = "Value (concealed)"
-    let secret = NSButton(
-      checkboxWithTitle: "Store as Keychain-backed secret", target: nil, action: nil)
-    if descriptors.first?["secret_backed"] as? Bool == true { secret.state = .on }
-    let stack = NSStackView(views: [name, variable, value, secret])
-    stack.orientation = .vertical
-    stack.spacing = 7
-    stack.frame = NSRect(x: 0, y: 0, width: 430, height: 100)
-    alert.accessoryView = stack
-    guard alert.runModal() == .alertFirstButtonReturn else { return nil }
-    return (
-      name.stringValue,
-      [["name": variable.stringValue, "value": value.stringValue, "secret": secret.state == .on]]
-    )
+    let editor = EnvironmentVariablesEditor(
+      name: defaultName, descriptors: descriptors, nameEditable: !editing)
+    alert.accessoryView = editor.view
+    while alert.runModal() == .alertFirstButtonReturn {
+      if let message = editor.validationMessage {
+        let invalid = NSAlert()
+        invalid.alertStyle = .warning
+        invalid.messageText = "Environment cannot be saved"
+        invalid.informativeText = message
+        invalid.runModal()
+        continue
+      }
+      return (
+        editor.environmentName.stringValue.trimmingCharacters(in: .whitespacesAndNewlines),
+        editor.payload
+      )
+    }
+    return nil
   }
 
   @objc private func createEnvironment() {
@@ -1619,7 +1791,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     guard
       let form = environmentForm(
         title: "New environment revision", defaultName: string(environment, "name"),
-        descriptors: dictionaries(item["variables"] as Any))
+        descriptors: dictionaries(item["variables"] as Any), editing: true)
     else { return }
     request([
       "type": "edit_environment", "environment_id": string(environment, "id"), "entries": form.1,

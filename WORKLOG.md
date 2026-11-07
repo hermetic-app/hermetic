@@ -48,6 +48,63 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-010 — 2026-11-07T05:56:21Z — multi-variable environment editor
+
+Objective: represent each runtime environment as a named collection of environment variables, with
+independent literal or system-credential-store backing per variable.
+
+Status: complete at 2026-11-07T06:05:33Z.
+
+Planned scope:
+
+- Replace the single name/value environment form with an editable variable table supporting add,
+  remove, and multiple entries in one immutable environment revision.
+- Preserve project-scoped environments, revision creation, value concealment, Keychain storage,
+  duplicate/delete behavior, and exact environment selection at run preparation.
+- Validate collection semantics in the UI and verify that multiple variables reach shell
+  construction through the existing engine boundary.
+
+Initial evidence: the Rust environment service and operator bridge already accept and validate a
+vector of `EnvironmentEntry` values, persist immutable revisions, resolve all selected entries into
+the constructed shell, and support secure references per entry. Only the native editor truncates
+the model to `descriptors.first` and submits a one-element array.
+
+Initial next action: add a native table-backed draft editor and route create/edit through its full
+entry collection.
+
+Material decisions and actual changes:
+
+- Added a table-backed environment draft editor with one row per variable, editable names and
+  values, **Add Variable**, **Remove Selected**, and an independent Keychain checkbox per row.
+- A new environment is named for its runtime purpose (for example development, staging, or
+  production) and saves the complete row collection in one immutable revision. Editing preloads
+  every variable name and secret-backed flag, requires replacement values because existing values
+  are never returned, and leaves the environment's stable name unchanged.
+- Literal rows use normal text fields; selecting Keychain immediately changes that row to a secure
+  concealed field. Saving still delegates secure-reference creation to the operator bridge and
+  system credential store; no secret value is retained in view state after the dialog closes.
+- UI validation trims names, rejects invalid shell identifiers, duplicates, and the same reserved
+  baseline variables rejected by the engine before the payload reaches secure storage.
+- No schema or engine change was required: `EnvironmentService` already stores entry collections
+  per revision and resolves every selected entry into the isolated shell environment.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- An isolated copy of the rebuilt app displayed the collection editor. A canceled `staging` draft
+  successfully held `API_URL=https://staging.example.invalid` as a visible literal and `API_TOKEN`
+  as a separately concealed Keychain-backed row. Add Variable produced a second editable row; no
+  environment or credential was persisted by the canceled visual test.
+- `cargo test -p hermetic-engine immutable_environments_resolve_rotation_only_for_new_shells_and_capture_is_encrypted`
+  passed. That real-shell test uses a two-entry environment (`MODE` literal plus `TOKEN` secure),
+  verifies both values are constructed into the shell, and covers revision/rotation behavior.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
+Limitations: revision editing deliberately requires re-entry of every value; Hermetic cannot safely
+reveal or silently reuse concealed values through this UI. Duplication continues to copy the full
+existing immutable collection through the service without exposing it.
+
 ### UI-009 — 2026-11-07T05:50:05Z — divider drag correction
 
 Objective: reproduce and fix the reported inability to resize either review sidebar, then verify
