@@ -277,13 +277,22 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let review = NSSplitView()
     review.isVertical = true
     review.dividerStyle = .thin
-    review.addArrangedSubview(tablePane(versionsTable, title: "Review queue / immutable versions"))
-    review.addArrangedSubview(readerPane())
-    review.addArrangedSubview(tablePane(stepsTable, title: "Exact executable steps"))
+    let versionsPane = tablePane(versionsTable, title: "Review queue / immutable versions")
+    let markdownPane = readerPane()
+    let stepsPane = tablePane(stepsTable, title: "Exact executable steps")
+    versionsPane.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    markdownPane.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    stepsPane.setContentHuggingPriority(.defaultHigh, for: .horizontal)
+    review.addArrangedSubview(versionsPane)
+    review.addArrangedSubview(markdownPane)
+    review.addArrangedSubview(stepsPane)
     review.setHoldingPriority(.defaultHigh, forSubviewAt: 0)
+    review.setHoldingPriority(.defaultLow, forSubviewAt: 1)
+    review.setHoldingPriority(.defaultHigh, forSubviewAt: 2)
     review.translatesAutoresizingMaskIntoConstraints = false
     review.heightAnchor.constraint(greaterThanOrEqualToConstant: 290).isActive = true
     root.addArrangedSubview(review)
+    review.widthAnchor.constraint(equalTo: root.widthAnchor, constant: -20).isActive = true
 
     let execution = buildExecutionControls()
     root.addArrangedSubview(execution)

@@ -48,6 +48,34 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-007 — 2026-11-07T05:32:10Z — expanding central review pane
+
+Objective: make the central Markdown review pane consume additional horizontal space whenever the
+main window widens, while keeping the version and executable-step sidebars stable.
+
+Status: complete at 2026-11-07T05:33:11Z.
+
+Planned scope: constrain the review split view to the full stack width, lower the central pane's
+horizontal hugging/holding priority, retain higher sidebar priorities, then rebuild and verify the
+behavior by resizing the real application window.
+
+Actual changes and decisions:
+
+- The review `NSSplitView` now tracks the full content-stack width (inside the existing 10-point
+  insets) instead of remaining at its intrinsic minimum width.
+- The version and exact-step panes have high horizontal hugging and split holding priorities; the
+  central Markdown pane has low priorities. Extra width therefore flows to the source/diff/history
+  reader while both sidebars remain stable and manually adjustable.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- Real dark-mode wide-window verification passed: the version pane remained approximately 190
+  points, the exact-step pane stayed compact, and the central highlighted Markdown pane expanded to
+  more than 1,300 points and reflowed its text across the available width.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
 ### UI-006 — 2026-11-07T05:26:45Z — full Markdown source highlighting
 
 Objective: ensure the central runbook reader displays the complete immutable Markdown source with
