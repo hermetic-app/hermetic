@@ -63,6 +63,10 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     main.setSubmenu(fileMenu, for: fileItem)
     fileMenu.addItem(withTitle: "New Project…", action: #selector(newProject), keyEquivalent: "n")
     fileMenu.addItem(.separator())
+    let export = fileMenu.addItem(
+      withTitle: "Export Run…", action: #selector(exportRun), keyEquivalent: "e")
+    export.keyEquivalentModifierMask = [.command, .shift]
+    fileMenu.addItem(.separator())
     fileMenu.addItem(
       withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
@@ -115,6 +119,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   }
 
   @objc private func newProject() { controller?.createNewProject(nil) }
+  @objc private func exportRun() { controller?.exportResults() }
   @objc private func showSettings() { controller?.showSettings() }
   @objc private func showHelp() {
     let alert = NSAlert()
@@ -253,7 +258,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let navigation = NSStackView(views: [
       label("Project"), projectPopup, label("Session"), sessionPopup, label("Runbook"),
       runbookPopup, button("Disclose…", #selector(discloseResults)),
-      button("Export…", #selector(exportResults)),
       button("Retention…", #selector(manageRetention)), status,
     ])
     navigation.spacing = 7
@@ -978,7 +982,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  @objc private func exportResults() {
+  @objc func exportResults() {
     guard let runID = selectedHistoryRunID ?? activeRunID else {
       status.stringValue = "Select a retained run before exporting"
       return

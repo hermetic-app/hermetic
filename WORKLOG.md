@@ -48,6 +48,29 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-004 — 2026-11-07T05:15:09Z — File menu export
+
+Objective: move the sanitized run export action from the main operator navigation into the
+conventional macOS File menu.
+
+Status: complete at 2026-11-07T05:15:37Z.
+
+Planned scope: add **Export Run…** to File with the standard Command-Shift-E shortcut, forward the
+menu command to the existing export preview/save workflow, remove the redundant main-window button,
+and rerun the native build and smoke checks without changing export authorization or masking.
+
+Actual changes and decisions:
+
+- Added **File → Export Run…** with Command-Shift-E and forwarded it through the app delegate to the
+  existing controller-owned sanitized export workflow.
+- Removed the Export button from the main navigation. Selection requirements, complete preview,
+  best-effort masking warning, explicit destination choice, no-overwrite behavior, and mode-0600
+  file creation remain unchanged.
+
+Verification: `scripts/build-macos.sh` passed and rebuilt the application; `scripts/smoke-macos.sh`
+passed the foundation smoke and all eight native tests; strict Swift formatting and
+`git diff --check` passed.
+
 ### UI-003 — 2026-11-07T05:09:53Z — native settings window
 
 Objective: provide a conventional macOS settings window through the application Settings menu and
