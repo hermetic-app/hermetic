@@ -48,6 +48,54 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-006 — 2026-11-07T05:26:45Z — full Markdown source highlighting
+
+Objective: ensure the central runbook reader displays the complete immutable Markdown source with
+clear native syntax highlighting.
+
+Status: complete at 2026-11-07T05:29:24Z.
+
+Planned scope:
+
+- Keep Source mode bound to the exact stored source, without parsing or rewriting execution text.
+- Add read-only highlighting for Markdown structure and fenced command bodies using dynamic macOS
+  colors and accessible text rendering.
+- Preserve plain diff/history behavior, build the native app, and visually verify the MCP-created
+  test runbook in the central reader.
+
+Initial evidence: Source mode already assigns the complete `source` returned by the shared parser
+snapshot to the central `NSTextView`, but the view is configured and populated as undifferentiated
+plain monospaced text.
+
+Initial next action: add an attributed-source renderer at the view layer and route only Source mode
+through it.
+
+Material decisions and actual changes:
+
+- Source mode still consumes the exact immutable `source` string returned by the operator bridge;
+  highlighting is a display-only attributed-string pass and does not feed the parser or execution.
+- Added dynamic macOS styling for headings, block quotes, list markers, links, strong emphasis,
+  inline code, fenced delimiters, and fenced command bodies. Diff and history modes explicitly
+  reset to accessible plain monospaced rendering.
+- Corrected the central `NSTextView` document layout: it now fills the scroll view, tracks width,
+  wraps long Markdown lines, resizes vertically, and uses text-specific adaptive foreground and
+  background colors. This fixed a pre-existing condition where accessibility contained the source
+  but the pane could draw blank.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app`.
+- Real dark-mode visual verification passed against **Hermetic UI Test → Basic command smoke test →
+  Basic macOS Commands**: the central Source pane visibly showed the complete document from its H1
+  through all four fenced steps, with blue headings, purple fences, teal command bodies, wrapping,
+  and a vertical scrollbar. The accessibility tree exposed the same complete source.
+- `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests; strict Swift
+  formatting and `git diff --check` passed.
+
+Limitations and next action: highlighting intentionally covers common review-oriented Markdown and
+does not attempt to be a full CommonMark presentation renderer. The exact stored source remains
+visible, including fence metadata required for execution review.
+
 ### UI-005 — 2026-11-07T05:22:24Z — live MCP catalog refresh
 
 Objective: make projects, sessions, runbooks, and immutable versions created through the paired MCP

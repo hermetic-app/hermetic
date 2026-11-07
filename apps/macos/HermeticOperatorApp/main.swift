@@ -314,12 +314,26 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     mode.target = self
     mode.action = #selector(readerModeChanged)
     reader.isEditable = false
-    reader.isRichText = false
+    reader.isRichText = true
+    reader.importsGraphics = false
     reader.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
-    reader.setAccessibilityLabel("Immutable runbook source or diff")
+    reader.textColor = .textColor
+    reader.backgroundColor = .textBackgroundColor
+    reader.drawsBackground = true
+    reader.setAccessibilityLabel("Complete immutable Markdown runbook source or diff")
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
-    scroll.hasHorizontalScroller = true
+    scroll.hasHorizontalScroller = false
+    reader.frame = scroll.contentView.bounds
+    reader.minSize = NSSize(width: 0, height: 0)
+    reader.maxSize = NSSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    reader.isVerticallyResizable = true
+    reader.isHorizontallyResizable = false
+    reader.autoresizingMask = [.width]
+    reader.textContainer?.containerSize = NSSize(
+      width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
+    reader.textContainer?.widthTracksTextView = true
     scroll.documentView = reader
     let mark = button("Mark reviewed", #selector(markReviewed))
     mark.keyEquivalent = "r"
@@ -775,19 +789,107 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc private func readerModeChanged() {
     switch mode.selectedSegment {
-    case 1: reader.string = renderDiff(dictionaries(comparison["source_diff"] as Any))
+    case 1: renderPlainReader(renderDiff(dictionaries(comparison["source_diff"] as Any)))
     case 2:
       let values = dictionaries(comparison["steps"] as Any)
-      reader.string = values.map { step in
-        let flags = [
-          "presence=\(string(step, "presence"))", "changed=\(step["execution_changed"] ?? false)",
-          "reordered=\(step["reordered"] ?? false)",
-        ]
-        return "## \(string(step, "step_id")) [\(flags.joined(separator: ", "))]\n"
-          + renderDiff(dictionaries(step["execution_diff"] as Any))
-      }.joined(separator: "\n")
+      renderPlainReader(
+        values.map { step in
+          let flags = [
+            "presence=\(string(step, "presence"))", "changed=\(step["execution_changed"] ?? false)",
+            "reordered=\(step["reordered"] ?? false)",
+          ]
+          return "## \(string(step, "step_id")) [\(flags.joined(separator: ", "))]\n"
+            + renderDiff(dictionaries(step["execution_diff"] as Any))
+        }.joined(separator: "\n"))
     case 3: loadHistory()
-    default: reader.string = string(selectedVersion, "source")
+    default: renderMarkdownSource(string(selectedVersion, "source"))
+    }
+  }
+
+  private func renderPlainReader(_ text: String) {
+    reader.textStorage?.setAttributedString(
+      NSAttributedString(
+        string: text,
+        attributes: [
+          .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+          .foregroundColor: NSColor.textColor,
+        ]))
+  }
+
+  private func renderMarkdownSource(_ source: String) {
+    let paragraph = NSMutableParagraphStyle()
+    paragraph.lineSpacing = 2
+    let highlighted = NSMutableAttributedString(
+      string: source,
+      attributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+        .foregroundColor: NSColor.textColor,
+        .paragraphStyle: paragraph,
+      ])
+    applyMarkdownPattern(
+      "(?m)^#{1,6}[ \\t].*$", to: highlighted,
+      attributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 14, weight: .bold),
+        .foregroundColor: NSColor.systemBlue,
+      ])
+    applyMarkdownPattern(
+      "(?m)^[ \\t]*>[ \\t]?.*$", to: highlighted,
+      attributes: [.foregroundColor: NSColor.systemGray])
+    applyMarkdownPattern(
+      "(?m)^[ \\t]*(?:[-+*]|[0-9]+\\.)[ \\t]+", to: highlighted,
+      attributes: [.foregroundColor: NSColor.systemBlue])
+    applyMarkdownPattern(
+      "\\[[^\\]\\n]+\\]\\([^\\)\\n]+\\)", to: highlighted,
+      attributes: [
+        .foregroundColor: NSColor.linkColor, .underlineStyle: NSUnderlineStyle.single.rawValue,
+      ])
+    applyMarkdownPattern(
+      "(?:\\*\\*[^*\\n]+\\*\\*|__[^_\\n]+__)", to: highlighted,
+      attributes: [.font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold)])
+    applyMarkdownPattern(
+      "(?<!`)`[^`\\n]+`(?!`)", to: highlighted,
+      attributes: [
+        .foregroundColor: NSColor.systemOrange,
+        .backgroundColor: NSColor.quaternaryLabelColor,
+      ])
+    highlightFencedCode(in: highlighted, source: source)
+    reader.textStorage?.setAttributedString(highlighted)
+  }
+
+  private func applyMarkdownPattern(
+    _ pattern: String, to text: NSMutableAttributedString,
+    attributes: [NSAttributedString.Key: Any]
+  ) {
+    guard let expression = try? NSRegularExpression(pattern: pattern) else { return }
+    let range = NSRange(location: 0, length: text.length)
+    for match in expression.matches(in: text.string, range: range) {
+      text.addAttributes(attributes, range: match.range)
+    }
+  }
+
+  private func highlightFencedCode(in text: NSMutableAttributedString, source: String) {
+    let value = source as NSString
+    var location = 0
+    var insideFence = false
+    while location < value.length {
+      let lineRange = value.lineRange(for: NSRange(location: location, length: 0))
+      let line = value.substring(with: lineRange).trimmingCharacters(in: .whitespacesAndNewlines)
+      let isFence = line.hasPrefix("```") || line.hasPrefix("~~~")
+      if isFence {
+        text.addAttributes(
+          [
+            .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .bold),
+            .foregroundColor: NSColor.systemPurple,
+          ], range: lineRange)
+        insideFence.toggle()
+      } else if insideFence {
+        text.addAttributes(
+          [
+            .foregroundColor: NSColor.systemTeal,
+            .backgroundColor: NSColor.quaternaryLabelColor,
+          ], range: lineRange)
+      }
+      location = NSMaxRange(lineRange)
     }
   }
 
@@ -800,7 +902,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func loadHistory() {
     guard let runID = selectedHistoryRunID ?? activeRunID else {
-      reader.string = "No retained run is available."
+      renderPlainReader("No retained run is available.")
       return
     }
     request(["type": "run_detail", "run_id": runID]) { [weak self] value in
@@ -809,13 +911,15 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       let data = try? JSONSerialization.data(
         withJSONObject: detail, options: [.prettyPrinted, .sortedKeys])
       let history = data.flatMap { String(data: $0, encoding: .utf8) } ?? "History unavailable"
-      self.reader.string = self.boundedHistory(history)
+      self.renderPlainReader(self.boundedHistory(history))
       self.request(["type": "masked_transcript", "run_id": runID], reportErrors: false) { value in
         let encoded = dictionary(value)["bytes_base64"] as? String
         let bytes = encoded.flatMap { Data(base64Encoded: $0) } ?? Data()
         let transcript = String(decoding: bytes, as: UTF8.self)
-        self.reader.string = self.boundedHistory(
-          history + "\n\n--- MASKED TRANSCRIPT (best effort exact known values) ---\n" + transcript)
+        self.renderPlainReader(
+          self.boundedHistory(
+            history + "\n\n--- MASKED TRANSCRIPT (best effort exact known values) ---\n"
+              + transcript))
       }
     }
   }
