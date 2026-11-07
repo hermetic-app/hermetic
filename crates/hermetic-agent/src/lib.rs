@@ -108,6 +108,9 @@ pub enum AgentCommand {
         cursor: Option<String>,
         page_size: Option<u32>,
     },
+    GetProject {
+        project_id: String,
+    },
     CreateProject {
         name: String,
         idempotency_key: String,
@@ -377,6 +380,7 @@ impl AgentService {
             AgentCommand::ListProjects { cursor, page_size } => {
                 self.list_projects(&client_id, cursor.as_deref(), page_size)
             }
+            AgentCommand::GetProject { project_id } => self.get_project(&client_id, &project_id),
             AgentCommand::CreateProject {
                 name,
                 idempotency_key,
@@ -594,6 +598,33 @@ impl AgentService {
             |row| row.get(0),
         )?;
         allowed.then_some(()).ok_or_else(not_found_or_forbidden)
+    }
+
+    fn get_project(&self, client_id: &str, project_id: &str) -> Result<Value, AgentError> {
+        let connection = configured_connection(&self.database)?;
+        connection
+            .query_row(
+                "SELECT p.id, p.name, p.created_at,
+                        (SELECT COUNT(*) FROM sessions s WHERE s.project_id = p.id),
+                        (SELECT COUNT(*) FROM runbooks r JOIN sessions s ON s.id = r.session_id WHERE s.project_id = p.id),
+                        (SELECT COUNT(*) FROM environments e WHERE e.project_id = p.id)
+                 FROM projects p
+                 JOIN mcp_project_grants g ON g.project_id = p.id
+                 WHERE p.id = ?1 AND g.client_id = ?2",
+                params![project_id, client_id],
+                |row| {
+                    Ok(json!({
+                        "id": row.get::<_, String>(0)?,
+                        "name": row.get::<_, String>(1)?,
+                        "created_at": row.get::<_, String>(2)?,
+                        "session_count": row.get::<_, u64>(3)?,
+                        "runbook_count": row.get::<_, u64>(4)?,
+                        "environment_count": row.get::<_, u64>(5)?,
+                    }))
+                },
+            )
+            .optional()?
+            .ok_or_else(not_found_or_forbidden)
     }
 
     fn require_session(&self, client_id: &str, session_id: &str) -> Result<String, AgentError> {

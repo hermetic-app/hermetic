@@ -36,7 +36,8 @@ This includes the SQLite database, encrypted transcript files, the app-lifetime 
 | Approval and recovery controls | Start an approved scope or act on a paused/live run. |
 | Manual-input checkbox / terminal | Open the off-script human-input gate. Keyboard and paste are blocked while it is off. |
 | History run / Annotation | Select retained evidence and add an operator note. Notes do not change the runbook version. |
-| Pair MCP / Clients / Disclose / Export / Retention | Manage the agent connection and post-run information lifecycle. |
+| Settings → MCP Clients | Pair installations and manage their exact project grants. |
+| Disclose / Retention and File → Export Run | Manage the post-run information lifecycle. |
 
 ## Connect an MCP client
 
@@ -45,7 +46,7 @@ Hermetic uses a local stdio MCP executable. That executable authenticates to an 
 ### Pair the installation
 
 1. Launch Hermetic Operator and select the project the client may access.
-2. Choose **Pair MCP…**.
+2. Open **Hermetic Operator → Settings…**, then choose **Pair New Client…**.
 3. Enter a descriptive installation name such as `Workstation agent` or `Local Codex`.
 4. Read the project grant shown in the confirmation, then choose **Pair**.
 5. Copy the entire generated JSON configuration into the MCP server settings of the intended client. Merge the `hermetic` entry with any existing `mcpServers` entries instead of replacing unrelated configuration.
@@ -79,7 +80,7 @@ Ask the client to call `get_capabilities`, then `list_projects`. The selected pr
 The MCP server exposes these bounded tools:
 
 - `get_capabilities`
-- `list_projects`, `create_project`
+- `list_projects`, `get_project`, `create_project`
 - `list_sessions`, `create_session`
 - `list_runbooks`, `submit_runbook`, `get_runbook`, `compare_versions`
 - `list_environments`, `get_environment_schema`
@@ -92,7 +93,9 @@ MCP cannot approve or execute commands, send terminal input, create or edit envi
 
 ### Manage or revoke clients
 
-Choose **Clients…** to see active installations, abbreviated IDs, and project-grant counts.
+Open **Hermetic Operator → Settings… → Manage Paired Clients…** to see active installations,
+abbreviated IDs, and project-grant counts. Choose **Manage Project Access…** to review all existing
+projects and save the client's exact checked grant set, or revoke the selected client separately.
 
 - **Grant Only Current Project** replaces the selected client's existing grants with the project currently selected in the main window.
 - **Revoke Selected** rejects future requests and removes that client's local credential file. It does not cancel an operator-approved run or retract information the client already received.
@@ -209,7 +212,7 @@ With no live runs, closing the last window terminates the app and its MCP socket
 | **Operator service unavailable** | Stop and preserve the displayed error. Confirm the app bundle still contains `Contents/Helpers/operator-bridge` and that the Application Support directory is writable. Do not edit the database manually. |
 | MCP reports `service_unavailable` | Launch Hermetic Operator first. Confirm the client uses the exact generated socket and executable paths. Reload the MCP host after changing its configuration. |
 | MCP executable will not start | Confirm the app has not moved and the credential file still exists with owner-only mode 0600. Pair again instead of copying credential contents or loosening permissions. |
-| Project is absent from `list_projects` | Select that project in Hermetic and use **Clients… → Grant Only Current Project**, or create a separately paired installation with the intended grant. |
+| Project is absent from `list_projects` | Open **Settings… → Manage Paired Clients… → Manage Project Access…**, check the project for that client, and save the exact grant set. |
 | Requests return `not_found_or_forbidden` | The ID is absent or outside this client's project grant, or the client was revoked. Hermetic deliberately does not distinguish those cases. |
 | Submission reports a stale parent | Refresh the runbook head, compare the intervening version, and submit a deliberate new revision. Do not retry with a fabricated parent ID. |
 | Keychain value is missing/denied | Unlock or correct access in macOS, then start a new run. Hermetic fails closed before starting the shell. |

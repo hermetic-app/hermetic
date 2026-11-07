@@ -27,6 +27,11 @@ struct CreateProjectInput {
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct ProjectInput {
+    project_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
 struct ProjectPageInput {
     project_id: String,
     cursor: Option<String>,
@@ -167,6 +172,17 @@ impl HermeticMcp {
         self.invoke(AgentCommand::ListProjects {
             cursor: input.cursor,
             page_size: input.page_size,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "get_project",
+        description = "Return bounded metadata for one explicitly identified project granted to this paired client."
+    )]
+    async fn get_project(&self, Parameters(input): Parameters<ProjectInput>) -> Json<Value> {
+        self.invoke(AgentCommand::GetProject {
+            project_id: input.project_id,
         })
         .await
     }

@@ -108,7 +108,7 @@ HERMETIC_NOTARY_PROFILE='notarytool-profile' scripts/notarize-release-macos.sh
 
 The first variable must name an available authorized Developer ID Application identity. The second must name a pre-created `notarytool` Keychain profile. Both scripts refuse missing credentials; Stage 08 did not sign or submit anything. After signing/notarization, invoke `scripts/package-release-macos.sh` directly so the normal `make` prerequisite does not rebuild the app; then repeat verification and the clean-target matrix. Publication is a separate action and is not performed by these scripts.
 
-Pair an MCP client from `Pair MCP…` in the native app after selecting the project it may access. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use `Clients…` to inspect grant counts, replace a client's grants with the selected project, or revoke it.
+Pair an MCP client from **Hermetic Operator → Settings… → Pair New Client…** after selecting its initial project. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use **Manage Paired Clients… → Manage Project Access…** to review and save each client's exact multi-project grant set, or revoke it separately. Authorized clients can resolve explicit project IDs with `get_project`.
 
 The complete task-oriented procedure is in the [macOS operator guide](docs/operator-guide-macos.md). It also records a current release-candidate workflow gap: the tested `get_run_results` path requires the full disclosure ID, but the UI currently displays only its abbreviated form. Use the fully previewed Markdown export when an operator-controlled complete artifact is required until that UI handoff is implemented.
 
@@ -124,7 +124,7 @@ Use `Retention…` to configure age/quota/per-run/free-space warnings and previe
 
 - **SwiftTerm is not prepared:** run `make setup-terminal-prototype`. The release build intentionally refuses any commit or patch state other than the recorded pin.
 - **The unsigned app is blocked:** do not disable Gatekeeper. Build it locally, or have an authorized release operator sign and notarize it, then validate on a clean Mac.
-- **MCP reports `service_unavailable`:** launch Hermetic Operator first and use the exact executable/socket/credential-file paths produced by `Pair MCP…`. The app owns the local socket lifecycle.
+- **MCP reports `service_unavailable`:** launch Hermetic Operator first and use the exact executable/socket/credential-file paths produced by **Settings… → Pair New Client…**. The app owns the local socket lifecycle.
 - **Pairing or IPC fails:** confirm the credential path still exists and was produced for that client. Hermetic expects owner-only directory/file/socket permissions; revoke and pair again rather than copying credential contents into logs.
 - **A secure value is missing, denied, or the Keychain is locked:** execution fails closed before starting the shell. Resolve access in macOS and retry startup; Hermetic does not expose the value through agent APIs.
 - **Capture/storage is unhealthy:** new dispatch pauses rather than silently discarding output. Use the visible capture/retention status, preserve evidence, and preview any cleanup before confirming it.

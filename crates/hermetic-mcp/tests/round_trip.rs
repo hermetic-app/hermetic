@@ -69,6 +69,7 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     let tools = client.list_all_tools().await?;
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(names.contains(&"submit_runbook"));
+    assert!(names.contains(&"get_project"));
     for forbidden in [
         "approve",
         "execute",
@@ -87,6 +88,9 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     .await?;
     assert_eq!(project["ok"], true);
     let project_id = project["data"]["project_id"].as_str().unwrap();
+    let project_metadata = call(&client, "get_project", json!({"project_id": project_id})).await?;
+    assert_eq!(project_metadata["ok"], true);
+    assert_eq!(project_metadata["data"]["name"], "MCP project");
     let session = call(
         &client,
         "create_session",

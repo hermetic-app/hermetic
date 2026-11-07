@@ -48,6 +48,60 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-011 — 2026-11-07T06:23:15Z — MCP project grants and lookup
+
+Objective: let operators manage the complete set of existing projects granted to each paired MCP
+client, and add an explicit authorized `get_project(project_id)` MCP tool.
+
+Status: complete at 2026-11-07T06:38:08Z.
+
+Planned scope:
+
+- Replace the destructive **Grant Only Current Project** shortcut with a multi-project checklist
+  showing exact current grants before save.
+- Preserve separate client revocation and make grant replacement explicit without affecting live
+  operator-approved runs.
+- Add a project-ID lookup tool that returns metadata only through the authenticated grant join, with
+  the same indistinguishable absent/unauthorized behavior as other MCP objects.
+- Cover service isolation, official SDK discovery/round-trip, native UI, and regression checks.
+
+Initial evidence: the operator service already supports atomic exact-set grant replacement, but the
+native UI exposes only a one-project replacement action. MCP can page authorized projects but has no
+direct exact-ID project lookup.
+
+Initial next action: add the bounded agent command/tool and tests, then replace the client dialog's
+single-project action with an exact checkbox grant editor.
+
+Material decisions and actual changes:
+
+- `hermetic-agent` now handles `GetProject` through a direct authenticated client/project grant
+  join. It returns project ID, name, creation time, and bounded session/runbook/environment counts;
+  absent and unauthorized IDs retain the uniform `not_found_or_forbidden` result.
+- `hermetic-mcp` exposes `get_project(project_id)` with an explicit-ID schema and official SDK tool
+  metadata. It adds no implicit current-project state and no new mutation authority.
+- The native **Manage Paired Clients…** flow now separates **Manage Project Access…** from
+  **Revoke Selected**. Access management shows every existing project as a checkbox initialized
+  from the client's actual grants and atomically saves the exact checked set, including zero or
+  multiple projects. Live approved runs are explicitly unaffected.
+- README and the macOS operator guide now describe Settings-based pairing, exact multi-project grant
+  management, troubleshooting, and the new lookup tool instead of the removed one-project shortcut.
+
+Verification:
+
+- `cargo test -p hermetic-agent -p hermetic-mcp` passed outside the restricted sandbox where the
+  owner-only Unix-socket fixtures are permitted: four agent tests and two official-SDK MCP round
+  trips passed. The SDK enumerated `get_project` and retrieved an authorized created project.
+- Agent isolation tests verify authorized lookup metadata/counts, indistinguishable unauthorized
+  lookup, adding a second grant, successful lookup after grant, exact-set replacement, and denial
+  after removing that grant.
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app` with the checkbox access
+  editor; `scripts/smoke-macos.sh` passed the foundation smoke and all eight native state tests.
+- Strict Rust/Swift formatting and `git diff --check` passed.
+
+Operational note: existing running app and MCP processes must be restarted to load the rebuilt
+operator bridge, native grant editor, and MCP tool inventory. Existing credentials and grants remain
+valid; no re-pairing or schema migration is required.
+
 ### UI-010 — 2026-11-07T05:56:21Z — multi-variable environment editor
 
 Objective: represent each runtime environment as a named collection of environment variables, with

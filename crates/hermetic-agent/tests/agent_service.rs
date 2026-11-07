@@ -95,6 +95,17 @@ fn paired_identity_and_guessed_ids_are_uniformly_isolated() {
         .unwrap();
     assert_eq!(items(&projects).len(), 1);
     assert_eq!(items(&projects)[0]["id"], fixture.project_a);
+    let project = service
+        .handle(
+            &credential,
+            AgentCommand::GetProject {
+                project_id: fixture.project_a.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(project["name"], "Granted");
+    assert_eq!(project["session_count"], 1);
+    assert_eq!(project["runbook_count"], 1);
     service
         .handle(
             &credential,
@@ -146,8 +157,52 @@ fn paired_identity_and_guessed_ids_are_uniformly_isolated() {
             },
         )
         .unwrap_err();
+    let project_error = service
+        .handle(
+            &credential,
+            AgentCommand::GetProject {
+                project_id: fixture.project_b.clone(),
+            },
+        )
+        .unwrap_err();
     assert_eq!(session_error.failure().code, "not_found_or_forbidden");
     assert_eq!(random_error.failure().code, "not_found_or_forbidden");
+    assert_eq!(project_error.failure().code, "not_found_or_forbidden");
+    let client_id = service
+        .list_clients()
+        .unwrap()
+        .into_iter()
+        .find(|client| client.display_name == "client A")
+        .unwrap()
+        .id;
+    service
+        .update_grants(
+            &client_id,
+            &[fixture.project_a.clone(), fixture.project_b.clone()],
+        )
+        .unwrap();
+    let newly_granted = service
+        .handle(
+            &credential,
+            AgentCommand::GetProject {
+                project_id: fixture.project_b.clone(),
+            },
+        )
+        .unwrap();
+    assert_eq!(newly_granted["name"], "Forbidden");
+    service
+        .update_grants(&client_id, std::slice::from_ref(&fixture.project_a))
+        .unwrap();
+    assert!(
+        service
+            .handle(
+                &credential,
+                AgentCommand::GetProject {
+                    project_id: fixture.project_b.clone(),
+                },
+            )
+            .is_err()
+    );
     assert_eq!(
         session_error.failure().message,
         random_error.failure().message

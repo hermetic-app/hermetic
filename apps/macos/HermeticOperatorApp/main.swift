@@ -1215,10 +1215,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         return
       }
       alert.informativeText =
-        "Revocation immediately rejects future requests. It does not cancel operator-approved runs or retract information already received."
+        "Choose a client to manage its exact project access or revoke it. Grant changes do not cancel operator-approved runs or retract information already received."
       alert.addButton(withTitle: "Done")
+      alert.addButton(withTitle: "Manage Project Access…")
       alert.addButton(withTitle: "Revoke Selected")
-      alert.addButton(withTitle: "Grant Only Current Project")
       let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 480, height: 26))
       for client in active {
         let grants = (client["project_ids"] as? [String] ?? []).count
@@ -1233,18 +1233,54 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       guard response != .alertFirstButtonReturn else { return }
       let selected = active[popup.indexOfSelectedItem]
       if response == .alertSecondButtonReturn {
+        self.editProjectGrants(selected)
+      } else {
         self.request(["type": "revoke_client", "client_id": string(selected, "id")]) { _ in
           self.status.stringValue = "MCP client revoked; live runs were not affected"
         }
-      } else if projectPopup.indexOfSelectedItem >= 0 {
-        let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
-        self.request([
-          "type": "update_client_grants", "client_id": string(selected, "id"),
-          "project_ids": [projectID],
-        ]) { _ in
-          self.status.stringValue = "MCP client grants replaced with the selected project"
-        }
       }
+    }
+  }
+
+  private func editProjectGrants(_ client: [String: Any]) {
+    let existing = Set(client["project_ids"] as? [String] ?? [])
+    let checkboxes = projects.enumerated().map { index, project in
+      let checkbox = NSButton(
+        checkboxWithTitle: string(project, "name"), target: nil, action: nil)
+      checkbox.tag = index
+      checkbox.state = existing.contains(string(project, "id")) ? .on : .off
+      checkbox.setAccessibilityLabel("Grant access to project \(string(project, "name"))")
+      return checkbox
+    }
+    let projectStack = NSStackView(views: checkboxes)
+    projectStack.orientation = .vertical
+    projectStack.alignment = .leading
+    projectStack.spacing = 6
+    projectStack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+    projectStack.frame = NSRect(
+      x: 0, y: 0, width: 500,
+      height: max(60, min(260, CGFloat(checkboxes.count * 28 + 16))))
+    let scroll = NSScrollView(
+      frame: NSRect(x: 0, y: 0, width: 500, height: min(260, projectStack.frame.height)))
+    scroll.hasVerticalScroller = true
+    scroll.documentView = projectStack
+    let alert = NSAlert()
+    alert.messageText = "Project access for \(string(client, "display_name"))"
+    alert.informativeText =
+      "Checked projects become visible to this client after Save. Unchecked projects are immediately unavailable to future MCP requests."
+    alert.addButton(withTitle: "Save Access")
+    alert.addButton(withTitle: "Cancel")
+    alert.accessoryView = scroll
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    let projectIDs = checkboxes.compactMap { checkbox in
+      checkbox.state == .on ? string(projects[checkbox.tag], "id") : nil
+    }
+    request([
+      "type": "update_client_grants", "client_id": string(client, "id"),
+      "project_ids": projectIDs,
+    ]) { [weak self] _ in
+      self?.status.stringValue =
+        "Updated MCP project access to \(projectIDs.count) project(s); live runs were not affected"
     }
   }
 
