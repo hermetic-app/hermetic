@@ -16,6 +16,18 @@ private struct EnvironmentVariableDraft {
   var secret: Bool
 }
 
+private final class CompactSelectionRowView: NSTableRowView {
+  override func drawSelection(in dirtyRect: NSRect) {
+    guard selectionHighlightStyle != .none else { return }
+    let color: NSColor =
+      isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
+    color.setFill()
+    NSBezierPath(
+      roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 3, yRadius: 3
+    ).fill()
+  }
+}
+
 @MainActor
 private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
   NSTableViewDelegate, NSTextFieldDelegate
@@ -557,6 +569,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     table.dataSource = self
     table.allowsMultipleSelection = table === stepsTable
     table.usesAlternatingRowBackgroundColors = true
+    table.style = .plain
+    table.rowHeight = 28
+    table.intercellSpacing = NSSize(width: 0, height: 2)
     table.setAccessibilityLabel(title)
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
@@ -2011,6 +2026,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   func tableView(_ tableView: NSTableView, viewFor tableColumn: NSTableColumn?, row: Int) -> NSView?
   {
     let cell = NSTextField(labelWithString: "")
+    cell.translatesAutoresizingMaskIntoConstraints = false
     cell.lineBreakMode = .byTruncatingMiddle
     if tableView === versionsTable {
       let version = versions[row]
@@ -2021,13 +2037,23 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         "\(reviewed ? "Reviewed" : "Awaiting review") version \(string(version, "id"))")
     } else {
       let step = steps[row]
-      cell.stringValue =
-        "\(step["ordinal"] ?? row + 1). \(string(step, "step_id"))\n\(string(step, "execution_text"))"
-      cell.maximumNumberOfLines = 3
-      cell.setAccessibilityLabel(
-        "Step \(string(step, "step_id")), exact command \(string(step, "execution_text"))")
+      cell.stringValue = "\(row + 1). \(string(step, "step_id"))"
+      cell.maximumNumberOfLines = 1
+      cell.setAccessibilityLabel("Step \(row + 1), \(string(step, "step_id"))")
     }
-    return cell
+    let container = NSView()
+    container.addSubview(cell)
+    NSLayoutConstraint.activate([
+      cell.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 6),
+      cell.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -6),
+      cell.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      cell.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 3),
+      cell.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -3),
+    ])
+    return container
+  }
+  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+    CompactSelectionRowView()
   }
   func tableViewSelectionDidChange(_ notification: Notification) {
     guard notification.object as? NSTableView === versionsTable else { return }

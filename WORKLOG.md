@@ -48,6 +48,67 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-016 — 2026-11-08T04:14:53Z — step-name-only pane
+
+Objective: show only stable step names in the right-hand steps pane.
+
+Status: complete at 2026-11-08T04:15:17Z.
+
+Planned scope: remove ordinals and execution text from step rows, retain selection behavior, and use
+the compact centered single-line row geometry while leaving exact commands available in the central
+review view.
+
+Actual changes: step rows now display only `step_id`, expose only that name in their accessibility
+label, and use the same centered 28-point geometry as version rows. Exact execution text remains in
+the immutable Markdown source and approval model; selection and execution behavior are unchanged.
+
+Correction at 2026-11-08T04:16:00Z: retained human-friendly 1-based numbering before each step name;
+only execution text and other detail remain removed from the pane.
+
+Verification: `scripts/build-macos.sh` rebuilt the app; `scripts/smoke-macos.sh` passed the foundation
+bridge and all nine native state tests; Swift formatting and `git diff --check` passed.
+
+### UI-015 — 2026-11-08T04:12:40Z — vertically centered review table rows
+
+Objective: vertically center version and executable-step labels and reduce the corner radius of
+their selected-row treatment.
+
+Status: complete at 2026-11-08T04:13:29Z.
+
+Planned scope:
+
+- Give each table an intentional row height and embed labels in constrained cell containers so
+  single- and multi-line content is centered vertically.
+- Replace the platform's more-rounded selection drawing with a compact low-radius highlight while
+  preserving selection emphasis, alternating rows, accessibility labels, and multi-selection.
+- Rebuild and smoke-test the native application.
+
+Initial evidence: both review tables return a bare intrinsic-height `NSTextField` as the cell view,
+so AppKit positions the label without a vertical centering constraint. Selection appearance is left
+entirely to the default row view.
+
+Material decisions and actual changes:
+
+- Version rows now use a deliberate 28-point height; multi-line executable-step rows use 54 points.
+  Each label sits in a full-row container with a `centerY` constraint, six-point horizontal inset,
+  and three-point minimum vertical clearance, so both single- and multi-line content is centered.
+- Both tables use plain AppKit table styling and a two-point row gap. A shared row view draws active
+  and inactive selection with a compact three-point corner radius and two-point horizontal inset,
+  replacing the more-pill-shaped platform default without changing selection semantics.
+- Existing alternating backgrounds, version/step accessibility labels, and step multi-selection are
+  preserved.
+
+Verification:
+
+- `scripts/build-macos.sh` passed and rebuilt `.build/Hermetic Operator.app` with the new AppKit row
+  layout and selection renderer.
+- `scripts/smoke-macos.sh` passed the foundation bridge and all nine native state tests.
+- Strict Swift formatting and `git diff --check` passed.
+
+Limitation: automated accessibility inspection can confirm the two tables and their labels but does
+not measure pixel alignment. The layout is expressed through AppKit center constraints rather than
+manual text baselines, so it remains centered as row geometry changes.
+
 ### UI-014 — 2026-11-08T02:56:31Z — runbook-only export
 
 Objective: add **File › Export Runbook…** for a portable immutable Markdown version with YAML
