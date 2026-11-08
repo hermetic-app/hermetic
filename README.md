@@ -120,7 +120,16 @@ The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook
 
 Use `Disclose…` on a retained run to choose the receiving client and one attempt or a multi-attempt bundle. Hermetic shows the exact sanitized payload and hash before release. Snapshots never grow with later attempts or notes. Revocation blocks future retrieval but cannot retract copies already received, and best-effort masking cannot guarantee transformed secrets are absent.
 
-Use `Export…` to preview the complete sanitized Markdown before selecting a new destination file. Configured literals, resolved secrets, and secure-reference identifiers are masked; terminal controls and embedded fences are made inert. Hermetic refuses to overwrite an existing file.
+Use **File › Export Run…** to preview a revision-control-friendly Markdown artifact before selecting
+a new destination file. Versioned YAML front matter records source and step hashes, provenance,
+shell/cwd settings, and environment variable names/classifications—never values or secure-store
+references. Configured literals and resolved secrets are masked, terminal controls and embedded
+fences are made inert, and Hermetic refuses to overwrite an existing file.
+
+Use **File › Import Runbook…** with a project and session selected to verify the artifact's runnable
+source and step manifest and create a new pending immutable runbook locally. Import requires normal
+review, environment selection, and approval, but no MCP connection. Environment values are
+deliberately not portable; configure or select a compatible local environment before execution.
 
 Use `Retention…` to configure age/quota/per-run/free-space warnings and preview output-only or full-record cleanup. Limits only prompt: nothing is deleted automatically. Every cleanup requires a current plan digest and final confirmation; active runs are protected, immutable versions and external Keychain entries are preserved, and confirmed jobs resume after restart. Deletion is not guaranteed physical erasure from SQLite/WAL pages, SSDs, caches, or backups.
 

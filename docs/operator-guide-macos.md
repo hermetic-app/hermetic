@@ -37,7 +37,7 @@ This includes the SQLite database, encrypted transcript files, the app-lifetime 
 | Manual-input checkbox / terminal | Open the off-script human-input gate. Keyboard and paste are blocked while it is off. |
 | History run / Annotation | Select retained evidence and add an operator note. Notes do not change the runbook version. |
 | Settings → MCP Clients | Pair installations and manage their exact project grants. |
-| Disclose / Retention and File → Export Run | Manage the post-run information lifecycle. |
+| Disclose / Retention and File → Export Run / Import Runbook | Manage the post-run information lifecycle and move reviewable runbooks through revision control. |
 
 ## Connect an MCP client
 
@@ -198,7 +198,30 @@ Use **Disclose… → Manage Existing** to revoke a snapshot for future retrieva
 
 ### Export sanitized Markdown
 
-Choose **Export…**, inspect the complete preview, then choose a new destination. Hermetic refuses to overwrite an existing file and writes the export owner-only. It neutralizes terminal controls and Markdown fences and masks configured literals, resolved secrets, and secure-reference identifiers on a best-effort basis. Review the preview as if it may still contain sensitive data.
+Choose **File › Export Run…**, inspect the complete preview, then choose a new destination. Hermetic
+refuses to overwrite an existing file and writes the export owner-only. The document begins with
+versioned YAML front matter containing the project/session/runbook title, origin IDs, parser and
+runnable-source hashes, exact step IDs/hashes, original shell/cwd/timeout settings, capture state,
+and environment variable names plus literal/Keychain classification. It contains no environment
+values or secure-store identifiers.
+
+The runnable Hermetic Markdown follows the front matter. A fixed, length- and hash-checked boundary
+separates it from the sanitized terminal transcript, so transcript text cannot become executable on
+import. Terminal controls and Markdown fences are neutralized, while configured literals and
+resolved secrets are masked on a best-effort basis. Review the preview as if transformed or encoded
+secrets may still remain.
+
+### Import and execute without MCP
+
+Select the destination project and session, then choose **File › Import Runbook…**. Hermetic accepts
+only its supported export format, verifies the runnable-source length/SHA-256 and every extracted
+step ID, shell, and execution hash, and creates a new immutable runbook with review pending. The
+exported initial cwd is restored as a visible, overridable suggestion.
+
+Import never carries environment values or credentials. Select or create a compatible local
+environment using the variable-name schema shown in the YAML, inspect the source, mark it reviewed,
+and approve it through the normal operator workflow. No MCP client needs to be configured or
+connected for import, review, or execution.
 
 ### Retention and confirmed cleanup
 

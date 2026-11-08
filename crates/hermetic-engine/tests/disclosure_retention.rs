@@ -10,7 +10,7 @@ use hermetic_engine::{
     AdvancementState, AttemptDisclosureSelection, CleanupItemRequest, CleanupMode, CleanupRequest,
     DisclosureRequest, EnvironmentEntry, EnvironmentService, EnvironmentValue, ExecutionEngine,
     FakeSecretStore, OperatorIntent, ResultService, RetentionSettings, RunLifecycle, RunSettings,
-    StepSelection,
+    StepSelection, parse_runbook_export,
 };
 use rusqlite::{Connection, params};
 use sha2::{Digest, Sha256};
@@ -23,6 +23,7 @@ struct Fixture {
     database: std::path::PathBuf,
     capture_root: std::path::PathBuf,
     project_id: String,
+    session_id: String,
     version_id: String,
     revision_id: String,
     account: String,
@@ -70,7 +71,7 @@ impl Fixture {
         let receipt = repository
             .submit_version(&SubmitVersionRequest {
                 project_id: project.id.clone(),
-                session_id: session.id,
+                session_id: session.id.clone(),
                 target: SubmissionTarget::New {
                     title: "Results".into(),
                 },
@@ -93,6 +94,7 @@ impl Fixture {
             database,
             capture_root,
             project_id: project.id,
+            session_id: session.id,
             version_id: receipt.version_id,
             revision_id: revision.id,
             account,
@@ -309,6 +311,11 @@ fn exact_step_and_bundle_snapshots_are_fixed_isolated_revocable_and_export_safe(
     );
 
     let export = results.preview_markdown_export(&run_id).unwrap();
+    assert!(export.starts_with("---\nhermetic_export_version: 1\n"));
+    assert!(export.contains("kind: hermetic_runbook"));
+    assert!(export.contains("environment:\n  name: Export\n  variables:"));
+    assert!(export.contains("name: MODE\n    secret_backed: false"));
+    assert!(export.contains("name: TOKEN\n    secret_backed: true"));
     assert!(!export.contains("stage07-secret-sentinel"));
     assert!(!export.contains("stage07-literal-sentinel"));
     assert!(!export.contains(&fixture.account));
@@ -322,6 +329,51 @@ fn exact_step_and_bundle_snapshots_are_fixed_isolated_revocable_and_export_safe(
         .write_markdown_export(&run_id, &export_path, &export_hash)
         .unwrap();
     assert_eq!(std::fs::read_to_string(export_path).unwrap(), export);
+
+    let artifact = parse_runbook_export(&export).unwrap();
+    assert_eq!(artifact.title, "Results");
+    assert!(!artifact.markdown.contains("Sanitized terminal transcript"));
+    assert_eq!(
+        artifact.suggested_initial_cwd.as_deref(),
+        Some(fixture.temporary.path().to_str().unwrap())
+    );
+    let mut tampered = export.clone();
+    tampered = tampered.replacen("printf '\\033[31m", "printf 'changed-\\033[31m", 1);
+    assert!(parse_runbook_export(&tampered).is_err());
+
+    let imported = Repository::open(&fixture.database)
+        .unwrap()
+        .submit_version(&SubmitVersionRequest {
+            project_id: fixture.project_id.clone(),
+            session_id: fixture.session_id.clone(),
+            target: SubmissionTarget::New {
+                title: artifact.title,
+            },
+            markdown: artifact.markdown.into_bytes(),
+            client_id: "local-import-test".into(),
+            idempotency_key: "local-import".into(),
+            author: AuthorMetadata {
+                kind: AuthorKind::Import,
+                client_id: None,
+                display_name: Some("operator".into()),
+            },
+            revision_explanation: Some("local import without MCP".into()),
+            suggested_initial_cwd: artifact.suggested_initial_cwd,
+        })
+        .unwrap()
+        .receipt()
+        .clone();
+    engine
+        .mark_reviewed(&imported.version_id, "operator")
+        .unwrap();
+    let mut imported_settings = RunSettings::synthetic(fixture.temporary.path().to_str().unwrap());
+    imported_settings.synthetic_disposable = false;
+    imported_settings.environment_revision_id = fixture.revision_id.clone();
+    let imported_run = engine
+        .prepare_run(&imported.version_id, imported_settings)
+        .unwrap();
+    execute_all(&mut engine, &imported_run.id);
+    assert_eq!(engine.list_attempts(&imported_run.id).unwrap().len(), 2);
 
     results.revoke_disclosure(&released.id).unwrap();
     let revoked = agent

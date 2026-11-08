@@ -18,9 +18,74 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
+use hermetic_core::model::ParseLimits;
+use hermetic_core::parser::parse_runbook;
+
 use crate::{CaptureLimits, EncryptedCaptureStore, EnvironmentService, SecretStore, masked_view};
 
 const MAX_DISCLOSURE_BYTES: usize = 2 * 1024 * 1024;
+const EXPORT_FORMAT_VERSION: u32 = 1;
+const TRANSCRIPT_MARKER: &str = "\n<!-- hermetic:transcript -->\n";
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct ExportStep {
+    id: String,
+    shell: String,
+    execution_sha256: String,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct ExportVariable {
+    name: String,
+    secret_backed: bool,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct ExportEnvironment {
+    name: Option<String>,
+    variables: Vec<ExportVariable>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct ExportShell {
+    path: String,
+    version: String,
+    flags: Vec<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct RunExportFrontMatter {
+    hermetic_export_version: u32,
+    kind: String,
+    title: String,
+    project: String,
+    session: String,
+    exported_at: String,
+    run_id: String,
+    version_id: String,
+    origin_source_sha256: String,
+    runnable_source_sha256: String,
+    runnable_source_bytes: usize,
+    parser_version: String,
+    capture_state: String,
+    suggested_initial_cwd: Option<String>,
+    initial_cwd: String,
+    host: String,
+    shell: ExportShell,
+    timeout_ms: Option<u64>,
+    environment: ExportEnvironment,
+    steps: Vec<ExportStep>,
+    limitation: String,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq, Serialize)]
+pub struct ImportedRunbookArtifact {
+    pub title: String,
+    pub markdown: String,
+    pub suggested_initial_cwd: Option<String>,
+    pub origin_run_id: String,
+    pub origin_version_id: String,
+}
 
 #[derive(Debug)]
 pub enum ResultError {
@@ -29,6 +94,7 @@ pub enum ResultError {
     Capture(crate::CaptureError),
     Environment(crate::EnvironmentError),
     Serialization(serde_json::Error),
+    Yaml(serde_yaml::Error),
     Invalid(String),
     NotFoundOrForbidden,
     StalePlan,
@@ -42,6 +108,7 @@ impl fmt::Display for ResultError {
             Self::Capture(error) => error.fmt(formatter),
             Self::Environment(error) => error.fmt(formatter),
             Self::Serialization(error) => error.fmt(formatter),
+            Self::Yaml(error) => error.fmt(formatter),
             Self::Invalid(message) => formatter.write_str(message),
             Self::NotFoundOrForbidden => {
                 formatter.write_str("object was not found or is not authorized")
@@ -77,6 +144,11 @@ impl From<crate::EnvironmentError> for ResultError {
 impl From<serde_json::Error> for ResultError {
     fn from(value: serde_json::Error) -> Self {
         Self::Serialization(value)
+    }
+}
+impl From<serde_yaml::Error> for ResultError {
+    fn from(value: serde_yaml::Error) -> Self {
+        Self::Yaml(value)
     }
 }
 
@@ -442,17 +514,129 @@ impl ResultService {
 
     pub fn preview_markdown_export(&self, run_id: &str) -> Result<String, ResultError> {
         let connection = self.connection()?;
-        let (version_id, source, capture_state): (String, Vec<u8>, String) = connection.query_row(
-            "SELECT r.version_id, v.source, r.capture_state FROM runs r JOIN runbook_versions v ON v.id = r.version_id WHERE r.id = ?1",
-            [run_id], |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
-        ).optional()?.ok_or(ResultError::NotFoundOrForbidden)?;
+        let metadata = connection
+            .query_row(
+            "SELECT r.version_id, v.source, r.capture_state, rb.title, p.name, s.title,
+                    v.source_sha256, v.parser_version, v.suggested_initial_cwd, r.environment_revision_id,
+                    e.name, r.host_id, r.shell_path, r.shell_version, r.shell_flags_json,
+                    r.initial_cwd, r.timeout_ms,
+                    COALESCE((SELECT MAX(tc.created_at) FROM transcript_chunks tc
+                              WHERE tc.run_id = r.id), r.created_at)
+             FROM runs r
+             JOIN runbook_versions v ON v.id = r.version_id
+             JOIN runbooks rb ON rb.id = v.runbook_id
+             JOIN sessions s ON s.id = rb.session_id
+             JOIN projects p ON p.id = s.project_id
+             LEFT JOIN environment_revisions er ON er.id = r.environment_revision_id
+             LEFT JOIN environments e ON e.id = er.environment_id
+             WHERE r.id = ?1",
+                [run_id],
+                |row| {
+                    Ok((
+                        row.get::<_, String>(0)?,
+                        row.get::<_, Vec<u8>>(1)?,
+                        row.get::<_, String>(2)?,
+                        row.get::<_, String>(3)?,
+                        row.get::<_, String>(4)?,
+                        row.get::<_, String>(5)?,
+                    row.get::<_, String>(6)?,
+                    row.get::<_, String>(7)?,
+                    row.get::<_, Option<String>>(8)?,
+                    row.get::<_, String>(9)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, String>(11)?,
+                    row.get::<_, String>(12)?,
+                    row.get::<_, String>(13)?,
+                    row.get::<_, String>(14)?,
+                    row.get::<_, String>(15)?,
+                    row.get::<_, Option<u64>>(16)?,
+                    row.get::<_, String>(17)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(ResultError::NotFoundOrForbidden)?;
+        let (
+            version_id,
+            source,
+            capture_state,
+            title,
+            project,
+            session,
+            origin_source_sha256,
+            parser_version,
+            suggested_initial_cwd,
+            environment_revision_id,
+            environment_name,
+            host,
+            shell_path,
+            shell_version,
+            shell_flags_json,
+            initial_cwd,
+            timeout_ms,
+            exported_at,
+        ) = metadata;
         let raw = self.capture_store()?.read_raw_operator(run_id)?;
         let all_values = self.resolved_values(&connection, run_id, true)?;
         let sanitized = sanitize_transcript(&raw, all_values.clone());
         let source = neutralize_terminal(&masked_view(&[&source], all_values));
+        let parsed_source = parse_runbook(source.as_bytes(), ParseLimits::default())
+            .map_err(|error| ResultError::Invalid(format!("export source is invalid: {error}")))?;
+        let steps = parsed_source
+            .steps
+            .iter()
+            .map(|step| ExportStep {
+                id: step.step_id.clone(),
+                shell: step.shell_dialect.as_str().into(),
+                execution_sha256: step.execution_sha256.clone(),
+            })
+            .collect();
+        let mut variables_statement = connection.prepare(
+            "SELECT name, secret_backed FROM environment_entry_index
+             WHERE revision_id = ?1 ORDER BY name",
+        )?;
+        let variables = variables_statement
+            .query_map([environment_revision_id], |row| {
+                Ok(ExportVariable {
+                    name: row.get(0)?,
+                    secret_backed: row.get(1)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let front_matter = RunExportFrontMatter {
+            hermetic_export_version: EXPORT_FORMAT_VERSION,
+            kind: "hermetic_runbook".into(),
+            title,
+            project,
+            session,
+            exported_at,
+            run_id: run_id.into(),
+            version_id,
+            origin_source_sha256,
+            runnable_source_sha256: hex_sha256(source.as_bytes()),
+            runnable_source_bytes: source.len(),
+            parser_version,
+            capture_state,
+            suggested_initial_cwd,
+            initial_cwd,
+            host,
+            shell: ExportShell {
+                path: shell_path,
+                version: shell_version,
+                flags: serde_json::from_str(&shell_flags_json)?,
+            },
+            timeout_ms,
+            environment: ExportEnvironment {
+                name: environment_name,
+                variables,
+            },
+            steps,
+            limitation: "known configured values are masked best effort; transformed or encoded values may remain".into(),
+        };
+        let yaml = serde_yaml::to_string(&front_matter)?;
         let fence = safe_fence(&sanitized);
         Ok(format!(
-            "# Hermetic run export\n\n- Run: `{run_id}`\n- Version: `{version_id}`\n- Capture state: `{capture_state}`\n- Limitation: known configured values are masked best effort; transformed or encoded values may remain.\n\n## Reviewed runbook\n\n{source}\n\n## Sanitized terminal transcript\n\n{fence}text\n{sanitized}\n{fence}\n"
+            "---\n{yaml}---\n{source}{TRANSCRIPT_MARKER}## Sanitized terminal transcript\n\n{fence}text\n{sanitized}\n{fence}\n"
         ))
     }
 
@@ -826,6 +1010,79 @@ impl ResultService {
         connection.busy_timeout(Duration::from_secs(5))?;
         Ok(connection)
     }
+}
+
+pub fn parse_runbook_export(content: &str) -> Result<ImportedRunbookArtifact, ResultError> {
+    if content.len() > 4 * 1024 * 1024 {
+        return Err(ResultError::Invalid(
+            "runbook import exceeds the 4 MiB artifact limit".into(),
+        ));
+    }
+    let remainder = content
+        .strip_prefix("---\n")
+        .ok_or_else(|| ResultError::Invalid("runbook import requires YAML front matter".into()))?;
+    let (yaml, body) = remainder.split_once("\n---\n").ok_or_else(|| {
+        ResultError::Invalid("runbook import has unterminated YAML front matter".into())
+    })?;
+    let metadata: RunExportFrontMatter = serde_yaml::from_str(yaml)?;
+    if metadata.hermetic_export_version != EXPORT_FORMAT_VERSION
+        || metadata.kind != "hermetic_runbook"
+    {
+        return Err(ResultError::Invalid(
+            "unsupported Hermetic runbook export format".into(),
+        ));
+    }
+    if metadata.title.trim().is_empty() || metadata.title.len() > 512 {
+        return Err(ResultError::Invalid(
+            "imported runbook title must be 1–512 bytes".into(),
+        ));
+    }
+    if body.len() < metadata.runnable_source_bytes
+        || !body.is_char_boundary(metadata.runnable_source_bytes)
+    {
+        return Err(ResultError::Invalid(
+            "imported runnable source length is invalid".into(),
+        ));
+    }
+    let (source, evidence) = body.split_at(metadata.runnable_source_bytes);
+    if !evidence.starts_with(TRANSCRIPT_MARKER) {
+        return Err(ResultError::Invalid(
+            "runbook import is missing its transcript boundary".into(),
+        ));
+    }
+    if hex_sha256(source.as_bytes()) != metadata.runnable_source_sha256 {
+        return Err(ResultError::Invalid(
+            "imported runnable source does not match its front matter hash".into(),
+        ));
+    }
+    let parsed = parse_runbook(source.as_bytes(), ParseLimits::default())
+        .map_err(|error| ResultError::Invalid(format!("imported runbook is invalid: {error}")))?;
+    let parsed_steps = parsed
+        .steps
+        .iter()
+        .map(|step| ExportStep {
+            id: step.step_id.clone(),
+            shell: step.shell_dialect.as_str().into(),
+            execution_sha256: step.execution_sha256.clone(),
+        })
+        .collect::<Vec<_>>();
+    if parsed_steps != metadata.steps {
+        return Err(ResultError::Invalid(
+            "imported executable steps do not match the front matter manifest".into(),
+        ));
+    }
+    if !parsed.execution_eligible() {
+        return Err(ResultError::Invalid(
+            "imported runbook has no valid executable steps".into(),
+        ));
+    }
+    Ok(ImportedRunbookArtifact {
+        title: metadata.title,
+        markdown: source.into(),
+        suggested_initial_cwd: Some(metadata.initial_cwd),
+        origin_run_id: metadata.run_id,
+        origin_version_id: metadata.version_id,
+    })
 }
 
 struct AttemptRow {

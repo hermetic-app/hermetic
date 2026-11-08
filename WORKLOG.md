@@ -48,6 +48,72 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-013 — 2026-11-08T02:44:42Z — round-trippable YAML run exports
+
+Objective: make **Export Run…** produce a revision-control-friendly Markdown artifact with YAML
+front matter and enough bounded provenance/runtime metadata to import, review, and execute its tasks
+locally without an MCP client.
+
+Status: complete at 2026-11-08T02:50:03Z.
+
+Planned scope:
+
+- Replace the Markdown metadata list with a versioned YAML front matter contract covering runnable
+  source identity, parser/step hashes, original run settings, and environment variable schema only.
+- Keep the sanitized transcript as non-executable evidence and add a hash-bound source boundary so
+  import cannot accidentally treat transcript text as commands.
+- Add **File › Import Runbook…** into the currently selected project/session, creating a new pending
+  immutable runbook authored as an import; preserve the exported initial cwd as an overridable
+  suggestion and require normal review/environment selection/approval.
+- Verify safe masking/fences, malformed or altered artifact rejection, and a real local import-to-
+  execution flow with no MCP authority involved.
+
+Initial evidence: the current export uses a Markdown bullet list for run/version/capture metadata,
+wraps the reviewed source inside a report, and has no importer. It is suitable for operator-readable
+evidence but does not define a stable interchange boundary or local execution workflow.
+
+Initial next action: define the v1 front matter and source/transcript boundary in the result service,
+then connect a bounded operator-only import command and File menu workflow.
+
+Material decisions and actual changes:
+
+- Export now emits a deterministic `hermetic_export_version: 1` YAML front matter document. It
+  records the project/session/runbook title, origin run/version/source identity, runnable source
+  byte length and SHA-256, parser version, exact ordered step IDs/shells/execution hashes, capture
+  state, initial cwd, host, shell/version/flags, timeout, and environment name plus variable names
+  and literal/Keychain classification. It never includes environment values or secure references.
+- The sanitized runnable Markdown is the primary body. Its byte length and hash identify an exact
+  boundary before an inert sanitized transcript section; a marker-like string inside the runbook
+  cannot shorten the imported source. Step manifests are regenerated after masking so the artifact
+  describes exactly what an import will review and execute.
+- Added a bounded v1 importer that rejects unsupported/malformed, oversized, source-altered, or
+  step-manifest-altered artifacts. **File › Import Runbook…** imports into the selected project and
+  session as a new pending immutable version with `Import` authorship and the exported run initial
+  cwd as an overridable suggestion.
+- Import remains an operator-only local path. It neither requires nor grants MCP authority, and it
+  deliberately does not recreate credentials or environment values; the operator selects or
+  creates a compatible local environment and performs normal review and approval.
+- Added pinned YAML serialization support and documented the front matter contract, revision-control
+  workflow, security boundary, and local import/execute procedure in README and the operator guide.
+
+Verification:
+
+- `cargo check --workspace --all-targets` passed.
+- `cargo test -p hermetic-engine` passed: 24 applicable unit/integration tests across masking,
+  disclosure/retention, execution, capture, and release validation; the existing Keychain and two
+  measured performance tests remained ignored by their explicit gates.
+- The disclosure/export integration test verifies YAML metadata and non-secret environment schema,
+  safe masking/fences, deterministic preview/write, exact source and step-manifest parsing, altered
+  source rejection, local import as `AuthorKind::Import`, normal review/preparation, and successful
+  execution of both imported steps through a real shell without an MCP service call.
+- `scripts/build-macos.sh` rebuilt `.build/Hermetic Operator.app`; `scripts/smoke-macos.sh` passed the
+  foundation bridge and all nine native state tests after the new File-menu importer compiled.
+- Strict Rust/Swift formatting and `git diff --check` passed.
+
+Limitation: the v1 artifact carries the environment schema but intentionally not values. Import can
+be executed without MCP, but the operator must select or create a local environment providing the
+named variables before approval. This prevents revision control from becoming a credential bundle.
+
 ### UI-012 — 2026-11-08T01:05:00Z — client-suggested initial cwd
 
 Objective: let an MCP client attach an initial working-directory suggestion to an immutable runbook

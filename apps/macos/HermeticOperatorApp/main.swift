@@ -2,6 +2,7 @@ import AppKit
 import Foundation
 import HermeticOperatorKit
 import SwiftTerm
+import UniformTypeIdentifiers
 
 private func dictionary(_ value: Any) -> [String: Any] { value as? [String: Any] ?? [:] }
 private func dictionaries(_ value: Any) -> [[String: Any]] { value as? [[String: Any]] ?? [] }
@@ -234,6 +235,8 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     let fileItem = main.addItem(withTitle: "File", action: nil, keyEquivalent: "")
     main.setSubmenu(fileMenu, for: fileItem)
     fileMenu.addItem(withTitle: "New Project…", action: #selector(newProject), keyEquivalent: "n")
+    fileMenu.addItem(
+      withTitle: "Import Runbook…", action: #selector(importRunbook), keyEquivalent: "i")
     fileMenu.addItem(.separator())
     let export = fileMenu.addItem(
       withTitle: "Export Run…", action: #selector(exportRun), keyEquivalent: "e")
@@ -293,6 +296,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   }
 
   @objc private func newProject() { controller?.createNewProject(nil) }
+  @objc private func importRunbook() { controller?.importRunbook() }
   @objc private func exportRun() { controller?.exportResults() }
   @objc private func refreshCatalog() { controller?.refreshCatalogNow() }
   @objc private func showSettings() { controller?.showSettings() }
@@ -1445,9 +1449,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       guard let self else { return }
       let preview = dictionary(value)
       let alert = NSAlert()
-      alert.messageText = "Preview sanitized Markdown export"
+      alert.messageText = "Preview portable Hermetic run export"
       alert.informativeText =
-        "Configured values and secure references are excluded by exact best-effort masking. Transformed or encoded secrets may remain; inspect the complete preview before choosing a destination."
+        "YAML front matter records the runnable source manifest and non-secret runtime metadata. Configured values and secure references are excluded by exact best-effort masking. Transformed or encoded secrets may remain; inspect the complete preview before choosing a destination."
       alert.addButton(withTitle: "Choose Destination…")
       alert.addButton(withTitle: "Cancel")
       let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 650, height: 300))
@@ -1455,7 +1459,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       editor.isRichText = false
       editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
       editor.string = string(preview, "content")
-      editor.setAccessibilityLabel("Exact sanitized Markdown export preview")
+      editor.setAccessibilityLabel("Exact portable Hermetic run export preview")
       alert.accessoryView = editor
       guard alert.runModal() == .alertFirstButtonReturn else { return }
       let panel = NSSavePanel()
@@ -1469,6 +1473,48 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         self.status.stringValue =
           "Wrote sanitized export (" + String(describing: written) + " bytes) to "
           + url.lastPathComponent
+      }
+    }
+  }
+
+  func importRunbook() {
+    guard let projectID = selectedID(projectPopup, in: projects),
+      let sessionID = selectedID(sessionPopup, in: sessions)
+    else {
+      status.stringValue = "Select a project and session before importing a runbook"
+      return
+    }
+    let panel = NSOpenPanel()
+    panel.title = "Import Hermetic Runbook"
+    panel.message =
+      "Choose a Hermetic Markdown export. It will be imported as a new pending runbook for normal review and approval."
+    if let markdownType = UTType(filenameExtension: "md") {
+      panel.allowedContentTypes = [markdownType]
+    }
+    panel.allowsMultipleSelection = false
+    guard panel.runModal() == .OK, let url = panel.url else { return }
+    let content: String
+    do {
+      content = try String(contentsOf: url, encoding: .utf8)
+    } catch {
+      status.stringValue = "Could not read import: \(error.localizedDescription)"
+      return
+    }
+    request([
+      "type": "import_runbook", "project_id": projectID, "session_id": sessionID,
+      "content": content, "operator_id": NSUserName(),
+    ]) { [weak self] value in
+      guard let self else { return }
+      let imported = dictionary(value)
+      let importedRunbookID = string(imported, "runbook_id")
+      request(["type": "runbooks", "session_id": sessionID]) { [weak self] value in
+        guard let self else { return }
+        runbooks = dictionaries(value)
+        fill(runbookPopup, objects: runbooks, nameKey: "title")
+        select(importedRunbookID, in: runbookPopup, objects: runbooks)
+        runbookChanged()
+        status.stringValue =
+          "Imported runbook; review its source and choose an environment before approval"
       }
     }
   }

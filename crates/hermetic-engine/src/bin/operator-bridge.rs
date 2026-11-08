@@ -63,6 +63,12 @@ enum Command {
         explanation: String,
         operator_id: String,
     },
+    ImportRunbook {
+        project_id: String,
+        session_id: String,
+        content: String,
+        operator_id: String,
+    },
     Environments {
         project_id: String,
     },
@@ -304,6 +310,35 @@ impl Bridge {
                     },
                     revision_explanation: (!explanation.trim().is_empty()).then_some(explanation),
                     suggested_initial_cwd: None,
+                }))
+            }
+            Command::ImportRunbook {
+                project_id,
+                session_id,
+                content,
+                operator_id,
+            } => {
+                let artifact = hermetic_engine::parse_runbook_export(&content).map_err(display)?;
+                let repository = Repository::open(&self.database).map_err(display)?;
+                value(repository.submit_version(&SubmitVersionRequest {
+                    project_id,
+                    session_id,
+                    target: SubmissionTarget::New {
+                        title: artifact.title,
+                    },
+                    markdown: artifact.markdown.into_bytes(),
+                    client_id: format!("import:{operator_id}"),
+                    idempotency_key: Uuid::new_v4().to_string(),
+                    author: AuthorMetadata {
+                        kind: AuthorKind::Import,
+                        client_id: None,
+                        display_name: Some(operator_id),
+                    },
+                    revision_explanation: Some(format!(
+                        "Imported from run {} version {}",
+                        artifact.origin_run_id, artifact.origin_version_id
+                    )),
+                    suggested_initial_cwd: artifact.suggested_initial_cwd,
                 }))
             }
             Command::Environments { project_id } => {
