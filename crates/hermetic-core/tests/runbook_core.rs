@@ -51,6 +51,7 @@ fn new_request(
         idempotency_key: key.into(),
         author: author(),
         revision_explanation: Some("initial version".into()),
+        suggested_initial_cwd: None,
     }
 }
 
@@ -248,6 +249,13 @@ fn repository_stores_invalid_versions_and_replays_identical_requests() {
             total_step_count: 2,
         }),
         Err(RepositoryError::InvalidRequest(_))
+    ));
+
+    let mut cwd_changed = request.clone();
+    cwd_changed.suggested_initial_cwd = Some("/tmp/client-choice".into());
+    assert!(matches!(
+        repository.submit_version(&cwd_changed),
+        Err(RepositoryError::IdempotencyConflict)
     ));
 
     let mut changed = request;

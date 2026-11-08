@@ -75,6 +75,7 @@ fn maximum_document_and_five_hundred_step_diff_measurement() {
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })
         .unwrap()
         .receipt()
@@ -96,6 +97,7 @@ fn maximum_document_and_five_hundred_step_diff_measurement() {
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })
         .unwrap()
         .receipt()
@@ -148,6 +150,7 @@ fn sustained_ten_mib_per_second_capture_measurement() {
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })
         .unwrap()
         .receipt()

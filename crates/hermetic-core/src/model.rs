@@ -163,6 +163,7 @@ pub struct VersionSnapshot {
     pub parser_version: String,
     pub author: AuthorMetadata,
     pub revision_explanation: Option<String>,
+    pub suggested_initial_cwd: Option<String>,
     pub created_at: String,
     pub valid: bool,
     pub execution_eligible: bool,
@@ -216,6 +217,7 @@ pub struct SubmitVersionRequest {
     pub idempotency_key: String,
     pub author: AuthorMetadata,
     pub revision_explanation: Option<String>,
+    pub suggested_initial_cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]

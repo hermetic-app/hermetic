@@ -214,9 +214,9 @@ impl ResultService {
         };
         let connection = service.connection()?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 6 {
+        if version != 7 {
             return Err(ResultError::Invalid(format!(
-                "result service requires schema version 6, found {version}"
+                "result service requires schema version 7, found {version}"
             )));
         }
         Ok(service)

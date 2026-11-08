@@ -48,6 +48,66 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-012 — 2026-11-08T01:05:00Z — client-suggested initial cwd
+
+Objective: let an MCP client attach an initial working-directory suggestion to an immutable runbook
+version while preserving the operator's visible, editable, approval-bound override.
+
+Status: complete at 2026-11-08T01:31:05Z.
+
+Planned scope:
+
+- Store an optional bounded `suggested_initial_cwd` with each immutable version and include it in
+  submission idempotency.
+- Expose the field on `submit_runbook`, return it through version review, and prefill the native
+  Initial cwd control when that version is selected.
+- Keep run preparation authoritative: the operator may edit the prefilled path, and the exact final
+  value remains part of the approval settings snapshot.
+- Verify migration, replay/conflict behavior, MCP round trips, native override behavior, and real
+  shell cwd execution.
+
+Initial evidence: initial cwd currently exists only as an operator-entered `RunSettings` value at
+prepare time. The immutable version has no place for a client suggestion, while the service already
+binds and displays the final operator-visible cwd before approval.
+
+Initial next action: add schema 7 and the optional version field, then thread it through submission,
+review, and the native prefill without granting MCP any prepare/approve/execute authority.
+
+Material decisions and actual changes:
+
+- Added schema 7 with an optional, immutable `suggested_initial_cwd` on each runbook version. The
+  bounded field is part of the canonical submission hash, so a retry that changes only the cwd is
+  an idempotency conflict rather than a silent replay.
+- `submit_runbook` accepts the optional suggestion and both its response and `get_runbook` return
+  it. This adds no MCP preparation, approval, execution, or environment-value authority.
+- Selecting a version in the native app prefills **Initial cwd** from the suggestion, or retains the
+  local process cwd fallback when none exists. A visible source label says **Client suggestion** and
+  changes live to **Operator override** when edited. Run preparation still reads the field's final
+  operator-visible value into the approval snapshot.
+- README and the macOS operator guide document the convenience/authority boundary and operator
+  override workflow.
+
+Verification:
+
+- `cargo check --workspace --all-targets` passed with schema 7 across all services and fixtures.
+- `cargo test -p hermetic-core -p hermetic-agent -p hermetic-mcp` passed after the MCP round-trip
+  was extended to submit and retrieve `/tmp/mcp-suggested`; the focused official-SDK MCP rerun
+  passed 2/2 tests.
+- `cargo test -p hermetic-core --test runbook_core` passed 12/12, including conflict detection when
+  only the cwd suggestion changes.
+- `cargo test -p hermetic-engine --test execution_engine
+  separate_approval_units_share_exact_shell_state_and_cwd` passed against a real Bash PTY, retaining
+  the approval-bound operator cwd and later shell cwd changes.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed. The rebuilt app compiled and all nine
+  native state tests passed, including client-suggestion/operator-override labeling.
+- `cargo test -p hermetic-engine` passed its full applicable suite; expected Keychain/performance
+  tests remained ignored by their existing gates. Strict Rust/Swift formatting and
+  `git diff --check` passed.
+
+Operational note: restart the running app and MCP host to load the rebuilt bridge, migrated schema,
+new tool schema, and native prefill behavior. Existing versions have no suggestion and continue to
+use the local fallback until the operator changes it.
+
 ### UI-011 — 2026-11-07T06:23:15Z — MCP project grants and lookup
 
 Objective: let operators manage the complete set of existing projects granted to each paired MCP

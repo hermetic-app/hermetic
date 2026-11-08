@@ -139,6 +139,7 @@ pub enum AgentCommand {
         runbook_id: Option<String>,
         expected_parent_version_id: Option<String>,
         revision_explanation: Option<String>,
+        suggested_initial_cwd: Option<String>,
     },
     GetRunbook {
         version_id: String,
@@ -429,6 +430,7 @@ impl AgentService {
                 runbook_id,
                 expected_parent_version_id,
                 revision_explanation,
+                suggested_initial_cwd,
             } => self.submit_runbook(
                 &client_id,
                 project_id,
@@ -439,6 +441,7 @@ impl AgentService {
                 runbook_id,
                 expected_parent_version_id,
                 revision_explanation,
+                suggested_initial_cwd,
             ),
             AgentCommand::GetRunbook { version_id } => self.get_runbook(&client_id, &version_id),
             AgentCommand::CompareVersions {
@@ -800,6 +803,7 @@ impl AgentService {
         runbook_id: Option<String>,
         expected_parent_version_id: Option<String>,
         revision_explanation: Option<String>,
+        suggested_initial_cwd: Option<String>,
     ) -> Result<Value, AgentError> {
         self.require_project(client_id, &project_id)?;
         let session_project = self.require_session(client_id, &session_id)?;
@@ -847,6 +851,7 @@ impl AgentService {
                     display_name: None,
                 },
                 revision_explanation,
+                suggested_initial_cwd: suggested_initial_cwd.clone(),
             })
             .map_err(map_repository)?;
         let receipt = outcome.receipt();
@@ -857,6 +862,7 @@ impl AgentService {
             "parent_version_id": receipt.parent_version_id, "source_sha256": receipt.source_sha256,
             "valid": receipt.valid, "execution_eligible": receipt.execution_eligible,
             "findings": receipt.findings, "review_status": "pending",
+            "suggested_initial_cwd": suggested_initial_cwd,
             "review_uri": format!("hermetic://review/version/{}", receipt.version_id)
         }))
     }
@@ -882,6 +888,7 @@ impl AgentService {
             "parent_version_id": version.parent_version_id, "source": version.source,
             "source_sha256": version.source_sha256, "parser_version": version.parser_version,
             "author_kind": version.author.kind, "revision_explanation": version.revision_explanation,
+            "suggested_initial_cwd": version.suggested_initial_cwd,
             "created_at": version.created_at, "valid": version.valid,
             "execution_eligible": version.execution_eligible, "steps": version.steps,
             "findings": version.findings
@@ -1142,10 +1149,10 @@ fn configured_connection(path: &Path) -> Result<Connection, AgentError> {
 
 fn require_schema(connection: &Connection) -> Result<(), AgentError> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 6 {
+    if version != 7 {
         return Err(AgentError::new(
             "service_unavailable",
-            format!("agent service requires schema version 6, found {version}"),
+            format!("agent service requires schema version 7, found {version}"),
         ));
     }
     Ok(())

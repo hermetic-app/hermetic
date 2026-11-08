@@ -53,6 +53,7 @@ impl Fixture {
                     display_name: None,
                 },
                 revision_explanation: None,
+                suggested_initial_cwd: None,
             })
             .unwrap()
             .receipt()
@@ -265,11 +266,13 @@ fn idempotent_creation_and_submission_never_start_a_run() {
         runbook_id: None,
         expected_parent_version_id: None,
         revision_explanation: None,
+        suggested_initial_cwd: Some("/tmp/client-suggested".into()),
     };
     let receipt = service.handle(&credential, submit.clone()).unwrap();
     let retry = service.handle(&credential, submit).unwrap();
     assert_eq!(receipt["version_id"], retry["version_id"]);
     assert_eq!(retry["outcome"], "replayed");
+    assert_eq!(retry["suggested_initial_cwd"], "/tmp/client-suggested");
 
     let connection = Connection::open(&fixture.database).unwrap();
     let versions: u64 = connection
@@ -297,6 +300,7 @@ fn idempotent_creation_and_submission_never_start_a_run() {
                 runbook_id: None,
                 expected_parent_version_id: None,
                 revision_explanation: None,
+                suggested_initial_cwd: None,
             },
         )
         .unwrap_err();
@@ -321,6 +325,7 @@ fn stale_parent_diff_review_and_value_free_environment_contracts_hold() {
         runbook_id: Some(runbook_id.clone()),
         expected_parent_version_id: Some(parent.into()),
         revision_explanation: Some("test update".into()),
+        suggested_initial_cwd: None,
     };
     let newer = service
         .handle(

@@ -103,12 +103,27 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
         "session_id": session_id,
         "markdown": "# MCP\n\n```bash hermetic:step id=inspect\nprintf 'submitted\\n'\n```\n",
         "idempotency_key": "submission-key",
-        "title": "Submitted over MCP"
+        "title": "Submitted over MCP",
+        "suggested_initial_cwd": "/tmp/mcp-suggested"
     });
     let submission = call(&client, "submit_runbook", submission_input.clone()).await?;
     assert_eq!(submission["ok"], true);
     assert_eq!(submission["data"]["review_status"], "pending");
+    assert_eq!(
+        submission["data"]["suggested_initial_cwd"],
+        "/tmp/mcp-suggested"
+    );
     let version_id = submission["data"]["version_id"].clone();
+    let snapshot = call(
+        &client,
+        "get_runbook",
+        json!({"version_id": version_id.clone()}),
+    )
+    .await?;
+    assert_eq!(
+        snapshot["data"]["suggested_initial_cwd"],
+        "/tmp/mcp-suggested"
+    );
     client.cancel().await?;
 
     let reconnected = connect(executable, &socket, &paired.path).await?;
@@ -162,6 +177,7 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })?
         .receipt()
         .clone();

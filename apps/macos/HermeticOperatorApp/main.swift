@@ -307,7 +307,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
 
 @MainActor
 final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSource,
-  NSTableViewDelegate, TerminalViewDelegate
+  NSTableViewDelegate, NSTextFieldDelegate, TerminalViewDelegate
 {
   private let bridge = BridgeClient()
   private let window = NSWindow(
@@ -334,6 +334,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     checkboxWithTitle: "Allow manual terminal input — off script", target: nil, action: nil)
   private let resume = NSButton(title: "Resume automation", target: nil, action: nil)
   private let cwdField = NSTextField(string: FileManager.default.currentDirectoryPath)
+  private let cwdSourceLabel = NSTextField(labelWithString: "Operator value")
   private let annotationField = NSTextField(string: "")
   private let historyLabel = NSTextField(wrappingLabelWithString: "No run selected")
   private let settingsProjectLabel = NSTextField(wrappingLabelWithString: "No project selected")
@@ -353,6 +354,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var activeRunIsLive = false
   private var currentCWD = "unknown"
   private var shellVersion = "detect at prepare"
+  private var clientSuggestedCWD: String?
   private var timer: Timer?
   private var appClipboard: Data?
   private var closingAfterEndingRuns = false
@@ -563,12 +565,17 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       button("New…", #selector(createEnvironment)), button("Edit…", #selector(editEnvironment)),
       button("Duplicate…", #selector(duplicateEnvironment)),
       button("Delete…", #selector(deleteEnvironment)),
-      label("Initial cwd"), cwdField,
+      label("Initial cwd"), cwdField, cwdSourceLabel,
     ])
     environmentRow.spacing = 6
     environmentPopup.target = self
     environmentPopup.action = #selector(environmentChanged)
     cwdField.setAccessibilityLabel("Initial working directory")
+    cwdField.delegate = self
+    cwdField.target = self
+    cwdField.action = #selector(initialCWDChanged)
+    cwdSourceLabel.textColor = .secondaryLabelColor
+    cwdSourceLabel.setAccessibilityLabel("Initial working directory source")
 
     let approveRow = NSStackView(views: [
       button("Approve one", #selector(approveOne)),
@@ -924,6 +931,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func clearVersionSelection() {
     selectedVersion = [:]
+    clientSuggestedCWD = nil
+    cwdField.stringValue = FileManager.default.currentDirectoryPath
+    updateCWDSourceLabel()
     comparison = [:]
     steps = []
     stepsTable.reloadData()
@@ -939,6 +949,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     request(["type": "version", "version_id": id]) { [weak self] value in
       guard let self else { return }
       selectedVersion = dictionary(value)
+      clientSuggestedCWD = selectedVersion["suggested_initial_cwd"] as? String
+      cwdField.stringValue =
+        clientSuggestedCWD ?? FileManager.default.currentDirectoryPath
+      updateCWDSourceLabel()
       steps = dictionaries(selectedVersion["steps"] as Any)
       stepsTable.reloadData()
       readerModeChanged()
@@ -1573,6 +1587,21 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
   }
 
+  @objc private func initialCWDChanged() {
+    updateCWDSourceLabel()
+    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
+  }
+
+  func controlTextDidChange(_ notification: Notification) {
+    guard notification.object as AnyObject? === cwdField else { return }
+    initialCWDChanged()
+  }
+
+  private func updateCWDSourceLabel() {
+    cwdSourceLabel.stringValue = InitialCWDSource.label(
+      value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD)
+  }
+
   private func environmentRevisionID() -> String? {
     guard environmentPopup.indexOfSelectedItem >= 0,
       environmentPopup.indexOfSelectedItem < environments.count
@@ -1597,7 +1626,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       variables = "none"
     }
     settings.stringValue =
-      "version=\(state.selectedVersionID ?? "none") · environment-revision=\(environmentRevisionID() ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
+      "version=\(state.selectedVersionID ?? "none") · environment-revision=\(environmentRevisionID() ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
   }
 
   private func prepareAndApprove(_ scope: ApprovalScope) {

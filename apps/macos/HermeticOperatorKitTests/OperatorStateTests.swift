@@ -3,6 +3,18 @@ import XCTest
 @testable import HermeticOperatorKit
 
 final class OperatorStateTests: XCTestCase {
+  func testClientCWDIsSuggestedButRemainsOverridable() {
+    XCTAssertEqual(
+      InitialCWDSource.label(value: "/srv/project", clientSuggestion: "/srv/project"),
+      "Client suggestion")
+    XCTAssertEqual(
+      InitialCWDSource.label(value: "/tmp/operator-choice", clientSuggestion: "/srv/project"),
+      "Operator override")
+    XCTAssertEqual(
+      InitialCWDSource.label(value: "/tmp/operator-choice", clientSuggestion: nil),
+      "Operator value")
+  }
+
   func testApprovalScopeIsExactAndVersionChangeInvalidatesIt() {
     var state = OperatorViewState()
     state.selectVersion("v1")

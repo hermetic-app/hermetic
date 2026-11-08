@@ -65,6 +65,8 @@ struct SubmitRunbookInput {
     /// Required only when updating a runbook.
     expected_parent_version_id: Option<String>,
     revision_explanation: Option<String>,
+    /// Operator-visible initial cwd suggestion. The operator may override it before approval.
+    suggested_initial_cwd: Option<String>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -261,6 +263,7 @@ impl HermeticMcp {
             runbook_id: input.runbook_id,
             expected_parent_version_id: input.expected_parent_version_id,
             revision_explanation: input.revision_explanation,
+            suggested_initial_cwd: input.suggested_initial_cwd,
         })
         .await
     }

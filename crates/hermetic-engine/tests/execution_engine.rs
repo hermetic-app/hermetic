@@ -48,6 +48,7 @@ impl Fixture {
                     display_name: None,
                 },
                 revision_explanation: None,
+                suggested_initial_cwd: None,
             })
             .expect("submit version")
             .receipt()
@@ -235,7 +236,7 @@ fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge()
     let version: u32 = connection
         .pragma_query_value(None, "user_version", |row| row.get(0))
         .unwrap();
-    assert_eq!(version, 6);
+    assert_eq!(version, 7);
     let migration: String = connection
         .query_row(
             "SELECT name FROM schema_migrations WHERE version = 6",
@@ -730,6 +731,7 @@ fn active_run_keeps_version_snapshot_and_independent_runs_do_not_cross_route() {
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })
         .unwrap()
         .receipt()

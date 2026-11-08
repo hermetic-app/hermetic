@@ -303,6 +303,7 @@ impl Bridge {
                         display_name: Some(operator_id),
                     },
                     revision_explanation: (!explanation.trim().is_empty()).then_some(explanation),
+                    suggested_initial_cwd: None,
                 }))
             }
             Command::Environments { project_id } => {
@@ -657,6 +658,7 @@ impl Bridge {
                 idempotency_key: "demo-v1".into(),
                 author: AuthorMetadata { kind: AuthorKind::Import, client_id: None, display_name: Some("Bundled fixture".into()) },
                 revision_explanation: Some("Safe local fixture with three explicit Bash steps.".into()),
+                suggested_initial_cwd: None,
             })
             .map_err(display)?
             .receipt()
@@ -671,6 +673,7 @@ impl Bridge {
                 idempotency_key: "demo-v2".into(),
                 author: AuthorMetadata { kind: AuthorKind::Import, client_id: None, display_name: Some("Bundled fixture".into()) },
                 revision_explanation: Some("Changes one executable line for command-diff review.".into()),
+                suggested_initial_cwd: None,
             })
             .map_err(display)?
             .receipt()

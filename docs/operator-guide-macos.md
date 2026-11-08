@@ -89,6 +89,11 @@ The MCP server exposes these bounded tools:
 
 Mutation tools use caller-supplied idempotency keys. A client should reuse the same key when retrying the same logical create or submission request. Updating a runbook requires its current parent version; a stale parent returns an explicit conflict rather than overwriting another submission.
 
+`submit_runbook` may include `suggested_initial_cwd`. Hermetic stores that suggestion with the
+immutable version and prefills **Initial cwd** when the operator selects it. This is a convenience,
+not execution authority: the operator can replace it, and only the visible value at approval time is
+bound to and used by the run.
+
 MCP cannot approve or execute commands, send terminal input, create or edit environments, retrieve environment values or secure-store identifiers, add operator notes, grant disclosures, export files, delete evidence, or access raw/live terminal output. Public run status also omits cwd, host, shell settings, exit status, notes, and transcript bytes.
 
 ### Manage or revoke clients
@@ -97,7 +102,6 @@ Open **Hermetic Operator → Settings… → Manage Paired Clients…** to see a
 abbreviated IDs, and project-grant counts. Choose **Manage Project Access…** to review all existing
 projects and save the client's exact checked grant set, or revoke the selected client separately.
 
-- **Grant Only Current Project** replaces the selected client's existing grants with the project currently selected in the main window.
 - **Revoke Selected** rejects future requests and removes that client's local credential file. It does not cancel an operator-approved run or retract information the client already received.
 - Pair each installation separately. Do not duplicate a credential file to another computer or application.
 
@@ -128,7 +132,10 @@ Select an environment and confirm the settings line before approval. It shows th
 
 Check **Store as Keychain-backed secret** for sensitive values. Hermetic immediately stores the value through the secure-store adapter and retains an opaque reference in configuration. A missing, locked, or denied Keychain item blocks run startup without returning its value. Editing or rotating an environment does not alter the revision already selected by a live run.
 
-Set **Initial cwd** to an existing directory appropriate for the commands. Hermetic starts `/bin/bash --noprofile --norc -i` with a fixed reviewed baseline plus the selected environment; it does not inherit arbitrary application credentials.
+Set **Initial cwd** to an existing directory appropriate for the commands. A selected version may
+prefill a **Client suggestion**; editing it changes the label to **Operator override**. Confirm the
+visible path before approval. Hermetic starts `/bin/bash --noprofile --norc -i` with a fixed reviewed
+baseline plus the selected environment; it does not inherit arbitrary application credentials.
 
 ## Approve and operate a run
 

@@ -101,6 +101,7 @@ fn representative_agent_to_cleanup_release_flow() {
                 runbook_id: None,
                 expected_parent_version_id: None,
                 revision_explanation: Some("Initial representative flow".into()),
+                suggested_initial_cwd: None,
             },
         )
         .unwrap();
@@ -122,6 +123,7 @@ fn representative_agent_to_cleanup_release_flow() {
                 runbook_id: Some(runbook_id.into()),
                 expected_parent_version_id: Some(first_version.into()),
                 revision_explanation: Some("Prose-only review revision".into()),
+                suggested_initial_cwd: None,
             },
         )
         .unwrap();
@@ -368,6 +370,7 @@ fn four_independent_runs_keep_output_and_resources_isolated() {
                 display_name: None,
             },
             revision_explanation: None,
+            suggested_initial_cwd: None,
         })
         .unwrap()
         .receipt()

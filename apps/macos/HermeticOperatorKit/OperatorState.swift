@@ -43,6 +43,13 @@ public struct ApprovalSnapshot: Equatable, Sendable {
   }
 }
 
+public enum InitialCWDSource: Equatable, Sendable {
+  public static func label(value: String, clientSuggestion: String?) -> String {
+    guard let clientSuggestion else { return "Operator value" }
+    return value == clientSuggestion ? "Client suggestion" : "Operator override"
+  }
+}
+
 public enum ManualInputState: Equatable, Sendable {
   case disabled
   case enabledOffScript

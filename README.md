@@ -110,6 +110,10 @@ The first variable must name an available authorized Developer ID Application id
 
 Pair an MCP client from **Hermetic Operator → Settings… → Pair New Client…** after selecting its initial project. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use **Manage Paired Clients… → Manage Project Access…** to review and save each client's exact multi-project grant set, or revoke it separately. Authorized clients can resolve explicit project IDs with `get_project`.
 
+Runbook submissions may suggest an initial working directory. The macOS app visibly prefills that
+path, but the operator can override it before approval; MCP clients still cannot prepare, approve,
+or execute a run.
+
 The complete task-oriented procedure is in the [macOS operator guide](docs/operator-guide-macos.md). It also records a current release-candidate workflow gap: the tested `get_run_results` path requires the full disclosure ID, but the UI currently displays only its abbreviated form. Use the fully previewed Markdown export when an operator-controlled complete artifact is required until that UI handoff is implemented.
 
 The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without the exact client-bound disclosure ID it returns `results_withheld`; revocation and confirmed content deletion are explicit. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant tool.

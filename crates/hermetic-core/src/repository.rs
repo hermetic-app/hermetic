@@ -22,7 +22,8 @@ const MIGRATION_3: &str = include_str!("../migrations/0003_secure_environments_c
 const MIGRATION_4: &str = include_str!("../migrations/0004_operator_ui.sql");
 const MIGRATION_5: &str = include_str!("../migrations/0005_mcp_authorization.sql");
 const MIGRATION_6: &str = include_str!("../migrations/0006_disclosure_retention.sql");
-const SCHEMA_VERSION: i64 = 6;
+const MIGRATION_7: &str = include_str!("../migrations/0007_version_cwd_suggestion.sql");
+const SCHEMA_VERSION: i64 = 7;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -152,6 +153,9 @@ impl Repository {
             }
             if version < 6 {
                 transaction.execute_batch(MIGRATION_6)?;
+            }
+            if version < 7 {
+                transaction.execute_batch(MIGRATION_7)?;
             }
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;
@@ -288,8 +292,8 @@ impl Repository {
             "INSERT INTO runbook_versions(
                 id, runbook_id, parent_version_id, source, source_sha256, parser_version,
                 author_kind, author_client_id, author_display_name, revision_explanation,
-                created_at, valid, execution_eligible
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13)",
+                suggested_initial_cwd, created_at, valid, execution_eligible
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, ?10, ?11, ?12, ?13, ?14)",
             params![
                 version_id,
                 runbook_id,
@@ -301,6 +305,7 @@ impl Repository {
                 request.author.client_id,
                 request.author.display_name,
                 request.revision_explanation,
+                request.suggested_initial_cwd,
                 created_at,
                 parsed.is_valid(),
                 parsed.execution_eligible(),
@@ -668,6 +673,13 @@ fn validate_submission(request: &SubmitVersionRequest) -> Result<(), RepositoryE
         require_nonempty("runbook ID", runbook_id)?;
         require_nonempty("expected parent version ID", expected_parent_version_id)?;
     }
+    if let Some(cwd) = &request.suggested_initial_cwd {
+        if cwd.is_empty() || cwd.len() > 4_096 || cwd.contains('\0') {
+            return Err(RepositoryError::InvalidRequest(
+                "suggested initial cwd must be 1–4096 bytes and contain no NUL".into(),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -708,6 +720,7 @@ fn canonical_request_hash(request: &SubmitVersionRequest) -> String {
     hash_optional(&mut hasher, request.author.client_id.as_deref());
     hash_optional(&mut hasher, request.author.display_name.as_deref());
     hash_optional(&mut hasher, request.revision_explanation.as_deref());
+    hash_optional(&mut hasher, request.suggested_initial_cwd.as_deref());
     hex_digest(hasher.finalize().as_slice())
 }
 
@@ -784,7 +797,7 @@ fn load_version(connection: &Connection, id: &str) -> Result<VersionSnapshot, Re
         .query_row(
             "SELECT id, runbook_id, parent_version_id, source, source_sha256, parser_version,
                     author_kind, author_client_id, author_display_name, revision_explanation,
-                    created_at, valid, execution_eligible
+                    suggested_initial_cwd, created_at, valid, execution_eligible
              FROM runbook_versions WHERE id = ?1",
             [id],
             |row| {
@@ -799,9 +812,10 @@ fn load_version(connection: &Connection, id: &str) -> Result<VersionSnapshot, Re
                     row.get::<_, Option<String>>(7)?,
                     row.get::<_, Option<String>>(8)?,
                     row.get::<_, Option<String>>(9)?,
-                    row.get::<_, String>(10)?,
-                    row.get::<_, bool>(11)?,
+                    row.get::<_, Option<String>>(10)?,
+                    row.get::<_, String>(11)?,
                     row.get::<_, bool>(12)?,
+                    row.get::<_, bool>(13)?,
                 ))
             },
         )
@@ -892,9 +906,10 @@ fn load_version(connection: &Connection, id: &str) -> Result<VersionSnapshot, Re
             display_name: stored.8,
         },
         revision_explanation: stored.9,
-        created_at: stored.10,
-        valid: stored.11,
-        execution_eligible: stored.12,
+        suggested_initial_cwd: stored.10,
+        created_at: stored.11,
+        valid: stored.12,
+        execution_eligible: stored.13,
         steps,
         findings,
     })

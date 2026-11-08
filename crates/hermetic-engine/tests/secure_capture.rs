@@ -49,6 +49,7 @@ impl Fixture {
                     display_name: None,
                 },
                 revision_explanation: None,
+                suggested_initial_cwd: None,
             })
             .unwrap()
             .receipt()
