@@ -312,7 +312,7 @@ fn exact_step_and_bundle_snapshots_are_fixed_isolated_revocable_and_export_safe(
 
     let export = results.preview_markdown_export(&run_id).unwrap();
     assert!(export.starts_with("---\nhermetic_export_version: 1\n"));
-    assert!(export.contains("kind: hermetic_runbook"));
+    assert!(export.contains("kind: hermetic_run"));
     assert!(export.contains("environment:\n  name: Export\n  variables:"));
     assert!(export.contains("name: MODE\n    secret_backed: false"));
     assert!(export.contains("name: TOKEN\n    secret_backed: true"));
@@ -329,6 +329,38 @@ fn exact_step_and_bundle_snapshots_are_fixed_isolated_revocable_and_export_safe(
         .write_markdown_export(&run_id, &export_path, &export_hash)
         .unwrap();
     assert_eq!(std::fs::read_to_string(export_path).unwrap(), export);
+
+    let runbook_export = results.preview_runbook_export(&fixture.version_id).unwrap();
+    assert!(runbook_export.starts_with("---\nhermetic_export_version: 1\n"));
+    assert!(runbook_export.contains("kind: hermetic_runbook"));
+    assert!(!runbook_export.contains("capture_state:"));
+    assert!(!runbook_export.contains("Sanitized terminal transcript"));
+    assert!(!runbook_export.contains("environment:"));
+    let runbook_artifact = parse_runbook_export(&runbook_export).unwrap();
+    assert_eq!(runbook_artifact.title, "Results");
+    assert_eq!(runbook_artifact.suggested_initial_cwd, None);
+    assert_eq!(runbook_artifact.origin_version_id, fixture.version_id);
+    let runbook_export_path = fixture.temporary.path().join("runbook.md");
+    results
+        .write_runbook_export(
+            &fixture.version_id,
+            &runbook_export_path,
+            &hex_sha256(runbook_export.as_bytes()),
+        )
+        .unwrap();
+    assert_eq!(
+        std::fs::read_to_string(&runbook_export_path).unwrap(),
+        runbook_export
+    );
+    assert!(
+        results
+            .write_runbook_export(
+                &fixture.version_id,
+                &runbook_export_path,
+                &hex_sha256(runbook_export.as_bytes()),
+            )
+            .is_err()
+    );
 
     let artifact = parse_runbook_export(&export).unwrap();
     assert_eq!(artifact.title, "Results");

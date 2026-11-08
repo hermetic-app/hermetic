@@ -37,7 +37,7 @@ This includes the SQLite database, encrypted transcript files, the app-lifetime 
 | Manual-input checkbox / terminal | Open the off-script human-input gate. Keyboard and paste are blocked while it is off. |
 | History run / Annotation | Select retained evidence and add an operator note. Notes do not change the runbook version. |
 | Settings → MCP Clients | Pair installations and manage their exact project grants. |
-| Disclose / Retention and File → Export Run / Import Runbook | Manage the post-run information lifecycle and move reviewable runbooks through revision control. |
+| Disclose / Retention and File → Export Run / Export Runbook / Import Runbook | Manage the post-run information lifecycle and move reviewable runbooks through revision control. |
 
 ## Connect an MCP client
 
@@ -210,6 +210,19 @@ separates it from the sanitized terminal transcript, so transcript text cannot b
 import. Terminal controls and Markdown fences are neutralized, while configured literals and
 resolved secrets are masked on a best-effort basis. Review the preview as if transformed or encoded
 secrets may still remain.
+
+### Export only the runbook
+
+Choose **File › Export Runbook…** to export the currently selected immutable version without any
+run evidence. The `hermetic_runbook` YAML front matter contains project/session/title provenance,
+version and parser identity, the exact runnable-source length and hash, the ordered step manifest,
+and the optional cwd suggestion. It omits run IDs and settings, environment metadata, capture state,
+attempts, terminal output, and the transcript section.
+
+This artifact contains the exact reviewed Markdown rather than the run export's environment-aware
+masked view. It may therefore contain sensitive literals authored directly into the runbook. Inspect
+the complete preview before storing it in revision control. Hermetic writes a new owner-only file and
+refuses to overwrite an existing destination.
 
 ### Import and execute without MCP
 

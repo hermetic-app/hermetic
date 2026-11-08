@@ -176,6 +176,14 @@ enum Command {
         path: String,
         preview_sha256: String,
     },
+    PreviewRunbookExport {
+        version_id: String,
+    },
+    WriteRunbookExport {
+        version_id: String,
+        path: String,
+        preview_sha256: String,
+    },
     RetentionSettings,
     UpdateRetentionSettings {
         settings: RetentionSettings,
@@ -575,6 +583,26 @@ impl Bridge {
                 preview_sha256,
             } => value(self.results()?.write_markdown_export(
                 &run_id,
+                PathBuf::from(path),
+                &preview_sha256,
+            )),
+            Command::PreviewRunbookExport { version_id } => {
+                let content = self
+                    .results()?
+                    .preview_runbook_export(&version_id)
+                    .map_err(display)?;
+                Ok(json!({
+                    "content": content,
+                    "sha256": sha256(content.as_bytes()),
+                    "limitation": "runbook source may contain sensitive literals; inspect before committing to revision control",
+                }))
+            }
+            Command::WriteRunbookExport {
+                version_id,
+                path,
+                preview_sha256,
+            } => value(self.results()?.write_runbook_export(
+                &version_id,
                 PathBuf::from(path),
                 &preview_sha256,
             )),

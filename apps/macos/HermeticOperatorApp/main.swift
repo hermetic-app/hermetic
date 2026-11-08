@@ -241,6 +241,8 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     let export = fileMenu.addItem(
       withTitle: "Export Run…", action: #selector(exportRun), keyEquivalent: "e")
     export.keyEquivalentModifierMask = [.command, .shift]
+    fileMenu.addItem(
+      withTitle: "Export Runbook…", action: #selector(exportRunbook), keyEquivalent: "")
     fileMenu.addItem(.separator())
     fileMenu.addItem(
       withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
@@ -298,6 +300,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   @objc private func newProject() { controller?.createNewProject(nil) }
   @objc private func importRunbook() { controller?.importRunbook() }
   @objc private func exportRun() { controller?.exportResults() }
+  @objc private func exportRunbook() { controller?.exportRunbook() }
   @objc private func refreshCatalog() { controller?.refreshCatalogNow() }
   @objc private func showSettings() { controller?.showSettings() }
   @objc private func showHelp() {
@@ -1472,6 +1475,45 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       ]) { written in
         self.status.stringValue =
           "Wrote sanitized export (" + String(describing: written) + " bytes) to "
+          + url.lastPathComponent
+      }
+    }
+  }
+
+  func exportRunbook() {
+    guard let versionID = state.selectedVersionID else {
+      status.stringValue = "Select an immutable runbook version before exporting"
+      return
+    }
+    request(["type": "preview_runbook_export", "version_id": versionID]) { [weak self] value in
+      guard let self else { return }
+      let preview = dictionary(value)
+      let alert = NSAlert()
+      alert.messageText = "Preview portable runbook export"
+      alert.informativeText =
+        "This artifact contains the exact runbook Markdown and integrity metadata, but no run results or transcript. Source may contain sensitive literals; inspect it before committing to revision control."
+      alert.addButton(withTitle: "Choose Destination…")
+      alert.addButton(withTitle: "Cancel")
+      let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 650, height: 300))
+      editor.isEditable = false
+      editor.isRichText = false
+      editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      editor.string = string(preview, "content")
+      editor.setAccessibilityLabel("Exact portable runbook export preview")
+      alert.accessoryView = editor
+      guard alert.runModal() == .alertFirstButtonReturn else { return }
+      let panel = NSSavePanel()
+      let runbookTitle = runbookPopup.titleOfSelectedItem ?? "runbook"
+      let safeTitle = runbookTitle.replacingOccurrences(of: "/", with: "-")
+      panel.nameFieldStringValue = safeTitle + ".md"
+      panel.canCreateDirectories = true
+      guard panel.runModal() == .OK, let url = panel.url else { return }
+      request([
+        "type": "write_runbook_export", "version_id": versionID, "path": url.path,
+        "preview_sha256": string(preview, "sha256"),
+      ]) { written in
+        self.status.stringValue =
+          "Wrote runbook export (" + String(describing: written) + " bytes) to "
           + url.lastPathComponent
       }
     }

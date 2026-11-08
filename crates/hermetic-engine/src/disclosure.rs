@@ -78,6 +78,24 @@ struct RunExportFrontMatter {
     limitation: String,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+struct RunbookExportFrontMatter {
+    hermetic_export_version: u32,
+    kind: String,
+    title: String,
+    project: String,
+    session: String,
+    exported_at: String,
+    version_id: String,
+    origin_source_sha256: String,
+    runnable_source_sha256: String,
+    runnable_source_bytes: usize,
+    parser_version: String,
+    suggested_initial_cwd: Option<String>,
+    steps: Vec<ExportStep>,
+    limitation: String,
+}
+
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub struct ImportedRunbookArtifact {
     pub title: String,
@@ -605,7 +623,7 @@ impl ResultService {
             .collect::<Result<Vec<_>, _>>()?;
         let front_matter = RunExportFrontMatter {
             hermetic_export_version: EXPORT_FORMAT_VERSION,
-            kind: "hermetic_runbook".into(),
+            kind: "hermetic_run".into(),
             title,
             project,
             session,
@@ -650,6 +668,105 @@ impl ResultService {
         if hex_sha256(preview.as_bytes()) != expected_sha256 {
             return Err(ResultError::Invalid(
                 "export preview changed; preview again".into(),
+            ));
+        }
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(path)
+            .map_err(|error| {
+                if error.kind() == std::io::ErrorKind::AlreadyExists {
+                    ResultError::Invalid("refusing to overwrite an existing export".into())
+                } else {
+                    error.into()
+                }
+            })?;
+        file.write_all(preview.as_bytes())?;
+        file.sync_all()?;
+        Ok(preview.len() as u64)
+    }
+
+    pub fn preview_runbook_export(&self, version_id: &str) -> Result<String, ResultError> {
+        let connection = self.connection()?;
+        let (
+            source,
+            title,
+            project,
+            session,
+            origin_source_sha256,
+            parser_version,
+            suggested_initial_cwd,
+            created_at,
+        ): (
+            Vec<u8>,
+            String,
+            String,
+            String,
+            String,
+            String,
+            Option<String>,
+            String,
+        ) = connection
+            .query_row(
+                "SELECT v.source, rb.title, p.name, s.title, v.source_sha256,
+                        v.parser_version, v.suggested_initial_cwd, v.created_at
+                 FROM runbook_versions v
+                 JOIN runbooks rb ON rb.id = v.runbook_id
+                 JOIN sessions s ON s.id = rb.session_id
+                 JOIN projects p ON p.id = s.project_id
+                 WHERE v.id = ?1",
+                [version_id],
+                |row| {
+                    Ok((
+                        row.get(0)?,
+                        row.get(1)?,
+                        row.get(2)?,
+                        row.get(3)?,
+                        row.get(4)?,
+                        row.get(5)?,
+                        row.get(6)?,
+                        row.get(7)?,
+                    ))
+                },
+            )
+            .optional()?
+            .ok_or(ResultError::NotFoundOrForbidden)?;
+        let source = String::from_utf8(source)
+            .map_err(|_| ResultError::Invalid("runbook source is not valid UTF-8".into()))?;
+        let parsed = parse_runbook(source.as_bytes(), ParseLimits::default())
+            .map_err(|error| ResultError::Invalid(format!("export source is invalid: {error}")))?;
+        let steps = export_steps(&parsed);
+        let metadata = RunbookExportFrontMatter {
+            hermetic_export_version: EXPORT_FORMAT_VERSION,
+            kind: "hermetic_runbook".into(),
+            title,
+            project,
+            session,
+            exported_at: created_at,
+            version_id: version_id.into(),
+            origin_source_sha256,
+            runnable_source_sha256: hex_sha256(source.as_bytes()),
+            runnable_source_bytes: source.len(),
+            parser_version,
+            suggested_initial_cwd,
+            steps,
+            limitation: "runbook source may contain sensitive literals; inspect before committing to revision control".into(),
+        };
+        let yaml = serde_yaml::to_string(&metadata)?;
+        Ok(format!("---\n{yaml}---\n{source}"))
+    }
+
+    pub fn write_runbook_export(
+        &self,
+        version_id: &str,
+        path: impl AsRef<Path>,
+        expected_sha256: &str,
+    ) -> Result<u64, ResultError> {
+        let preview = self.preview_runbook_export(version_id)?;
+        if hex_sha256(preview.as_bytes()) != expected_sha256 {
+            return Err(ResultError::Invalid(
+                "runbook export preview changed; preview again".into(),
             ));
         }
         let mut file = OpenOptions::new()
@@ -1024,33 +1141,80 @@ pub fn parse_runbook_export(content: &str) -> Result<ImportedRunbookArtifact, Re
     let (yaml, body) = remainder.split_once("\n---\n").ok_or_else(|| {
         ResultError::Invalid("runbook import has unterminated YAML front matter".into())
     })?;
-    let metadata: RunExportFrontMatter = serde_yaml::from_str(yaml)?;
-    if metadata.hermetic_export_version != EXPORT_FORMAT_VERSION
-        || metadata.kind != "hermetic_runbook"
-    {
+    let value: serde_yaml::Value = serde_yaml::from_str(yaml)?;
+    let kind = value
+        .get("kind")
+        .and_then(serde_yaml::Value::as_str)
+        .ok_or_else(|| ResultError::Invalid("runbook import has no artifact kind".into()))?;
+    let (
+        version,
+        title,
+        source_hash,
+        source_bytes,
+        steps,
+        suggested_cwd,
+        origin_run,
+        origin_version,
+        has_evidence,
+    ) = match kind {
+        "hermetic_run" => {
+            let metadata: RunExportFrontMatter = serde_yaml::from_value(value)?;
+            (
+                metadata.hermetic_export_version,
+                metadata.title,
+                metadata.runnable_source_sha256,
+                metadata.runnable_source_bytes,
+                metadata.steps,
+                Some(metadata.initial_cwd),
+                metadata.run_id,
+                metadata.version_id,
+                true,
+            )
+        }
+        "hermetic_runbook" => {
+            let metadata: RunbookExportFrontMatter = serde_yaml::from_value(value)?;
+            (
+                metadata.hermetic_export_version,
+                metadata.title,
+                metadata.runnable_source_sha256,
+                metadata.runnable_source_bytes,
+                metadata.steps,
+                metadata.suggested_initial_cwd,
+                "runbook-only-export".into(),
+                metadata.version_id,
+                false,
+            )
+        }
+        _ => {
+            return Err(ResultError::Invalid(
+                "unsupported Hermetic runbook export format".into(),
+            ));
+        }
+    };
+    if version != EXPORT_FORMAT_VERSION {
         return Err(ResultError::Invalid(
             "unsupported Hermetic runbook export format".into(),
         ));
     }
-    if metadata.title.trim().is_empty() || metadata.title.len() > 512 {
+    if title.trim().is_empty() || title.len() > 512 {
         return Err(ResultError::Invalid(
             "imported runbook title must be 1–512 bytes".into(),
         ));
     }
-    if body.len() < metadata.runnable_source_bytes
-        || !body.is_char_boundary(metadata.runnable_source_bytes)
-    {
+    if body.len() < source_bytes || !body.is_char_boundary(source_bytes) {
         return Err(ResultError::Invalid(
             "imported runnable source length is invalid".into(),
         ));
     }
-    let (source, evidence) = body.split_at(metadata.runnable_source_bytes);
-    if !evidence.starts_with(TRANSCRIPT_MARKER) {
+    let (source, evidence) = body.split_at(source_bytes);
+    if (has_evidence && !evidence.starts_with(TRANSCRIPT_MARKER))
+        || (!has_evidence && !evidence.is_empty())
+    {
         return Err(ResultError::Invalid(
             "runbook import is missing its transcript boundary".into(),
         ));
     }
-    if hex_sha256(source.as_bytes()) != metadata.runnable_source_sha256 {
+    if hex_sha256(source.as_bytes()) != source_hash {
         return Err(ResultError::Invalid(
             "imported runnable source does not match its front matter hash".into(),
         ));
@@ -1066,7 +1230,7 @@ pub fn parse_runbook_export(content: &str) -> Result<ImportedRunbookArtifact, Re
             execution_sha256: step.execution_sha256.clone(),
         })
         .collect::<Vec<_>>();
-    if parsed_steps != metadata.steps {
+    if parsed_steps != steps {
         return Err(ResultError::Invalid(
             "imported executable steps do not match the front matter manifest".into(),
         ));
@@ -1077,12 +1241,24 @@ pub fn parse_runbook_export(content: &str) -> Result<ImportedRunbookArtifact, Re
         ));
     }
     Ok(ImportedRunbookArtifact {
-        title: metadata.title,
+        title,
         markdown: source.into(),
-        suggested_initial_cwd: Some(metadata.initial_cwd),
-        origin_run_id: metadata.run_id,
-        origin_version_id: metadata.version_id,
+        suggested_initial_cwd: suggested_cwd,
+        origin_run_id: origin_run,
+        origin_version_id: origin_version,
     })
+}
+
+fn export_steps(parsed: &hermetic_core::model::ParsedDocument) -> Vec<ExportStep> {
+    parsed
+        .steps
+        .iter()
+        .map(|step| ExportStep {
+            id: step.step_id.clone(),
+            shell: step.shell_dialect.as_str().into(),
+            execution_sha256: step.execution_sha256.clone(),
+        })
+        .collect()
 }
 
 struct AttemptRow {

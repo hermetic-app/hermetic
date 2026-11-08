@@ -48,6 +48,55 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-014 — 2026-11-08T02:56:31Z — runbook-only export
+
+Objective: add **File › Export Runbook…** for a portable immutable Markdown version with YAML
+metadata but no transcript, attempts, capture state, or other run results.
+
+Status: complete at 2026-11-08T02:58:59Z.
+
+Planned scope:
+
+- Export the currently selected immutable version using the same source length/hash and ordered step
+  manifest integrity contract as imported run artifacts.
+- Keep **Export Run…** as the evidence-bearing artifact and make the two YAML kinds explicit.
+- Extend import to accept both kinds without weakening source/step verification, then cover absence
+  of result content, round-trip import, native File-menu wiring, and overwrite protection.
+
+Initial evidence: the v1 run artifact can already round-trip its runnable source, but it always
+attaches a sanitized transcript. There is no operator action for exporting only the reviewed
+runbook version suitable for source control.
+
+Initial next action: add a deterministic version-only serializer/writer and bridge commands, then
+connect the menu item to the selected version.
+
+Material decisions and actual changes:
+
+- Added **File › Export Runbook…** for the selected immutable version. The operator sees the complete
+  artifact before choosing a new owner-only destination; existing files are never overwritten.
+- Split the v1 artifact kinds explicitly: `hermetic_run` contains the environment-aware masked
+  source plus sanitized transcript evidence, while `hermetic_runbook` contains the exact reviewed
+  Markdown and no run/result section.
+- Runbook-only YAML retains project/session/title provenance, version/original-source identity,
+  parser version, exact runnable-source byte length/SHA-256, ordered step IDs/shells/execution
+  hashes, and the optional client cwd suggestion. It omits run ID/settings, environment metadata,
+  capture state, attempts, output, and transcript.
+- The shared importer accepts both v1 kinds and applies the same source length/hash and extracted
+  step-manifest verification. A runbook-only import remains pending normal review and approval.
+- The preview and documentation explicitly warn that exact authored Markdown can itself contain
+  sensitive literals; runbook-only export does not claim environment-aware masking.
+
+Verification:
+
+- `cargo check --workspace --all-targets` passed.
+- The focused disclosure/export integration test passed and verifies that the runbook artifact has
+  `kind: hermetic_runbook`, round-trips through the strict importer, contains no capture/environment/
+  transcript sections, writes byte-for-byte, and refuses an existing destination. Existing
+  `hermetic_run` export/import and real local execution coverage continues to pass in the same test.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed with the new File menu action and bridge
+  commands; all nine native state tests passed.
+- Rust/Swift formatting and `git diff --check` passed.
+
 ### UI-013 — 2026-11-08T02:44:42Z — round-trippable YAML run exports
 
 Objective: make **Export Run…** produce a revision-control-friendly Markdown artifact with YAML

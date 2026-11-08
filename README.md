@@ -126,6 +126,12 @@ shell/cwd settings, and environment variable names/classifications—never value
 references. Configured literals and resolved secrets are masked, terminal controls and embedded
 fences are made inert, and Hermetic refuses to overwrite an existing file.
 
+Use **File › Export Runbook…** when only the selected immutable Markdown version is wanted. Its
+`hermetic_runbook` YAML metadata retains provenance and source/step integrity, but the artifact has
+no transcript, attempts, capture state, environment schema, or other run results. Unlike a run
+export, this is the exact reviewed source and may itself contain sensitive literals; inspect it
+before committing it to revision control.
+
 Use **File › Import Runbook…** with a project and session selected to verify the artifact's runnable
 source and step manifest and create a new pending immutable runbook locally. Import requires normal
 review, environment selection, and approval, but no MCP connection. Environment values are
