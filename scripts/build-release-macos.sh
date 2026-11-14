@@ -57,6 +57,7 @@ mkdir -p "$app/Contents/MacOS" "$app/Contents/Helpers" "$app/Contents/Resources"
 rm -rf "$app/Contents/_CodeSignature"
 rm -f "$app/Contents/CodeResources"
 cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Contents/Info.plist"
+"$repository_root/scripts/generate-app-icon.sh" "$app/Contents/Resources/HermeticOperator.icns"
 cp "$swift_state/scratch/release/hermetic-operator" "$app/Contents/MacOS/hermetic-operator"
 cp "$repository_root/target/release/operator-bridge" "$app/Contents/Helpers/operator-bridge"
 cp "$repository_root/target/release/hermetic-mcp" "$app/Contents/Helpers/hermetic-mcp"
@@ -65,7 +66,8 @@ cp "$repository_root/THIRD-PARTY-NOTICES.md" "$app/Contents/Resources/THIRD-PART
 chmod 755 "$app/Contents/MacOS/hermetic-operator" "$app/Contents/Helpers/operator-bridge" \
   "$app/Contents/Helpers/hermetic-mcp"
 chmod 644 "$app/Contents/Info.plist" "$app/Contents/Resources/LICENSE" \
-  "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
+  "$app/Contents/Resources/THIRD-PARTY-NOTICES.md" \
+  "$app/Contents/Resources/HermeticOperator.icns"
 
 /usr/libexec/PlistBuddy -c "Set :CFBundleIdentifier $bundle_id" "$app/Contents/Info.plist"
 /usr/libexec/PlistBuddy -c "Set :CFBundleShortVersionString $version" "$app/Contents/Info.plist"

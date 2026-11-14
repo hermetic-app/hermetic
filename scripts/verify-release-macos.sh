@@ -7,6 +7,7 @@ expected_arch=${HERMETIC_RELEASE_ARCH:-$(uname -m)}
 
 test -d "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$app/Contents/Info.plist")" = APPL
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = HermeticOperator.icns
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = 13.0
 
 for executable in \
@@ -27,6 +28,7 @@ do
 done
 
 test -f "$app/Contents/Resources/LICENSE"
+test -s "$app/Contents/Resources/HermeticOperator.icns"
 test -f "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
 test -f "$app/Contents/Resources/ThirdPartyComponents.txt"
 test -f "$app/Contents/Resources/BuildMetadata.json"

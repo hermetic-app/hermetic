@@ -10,6 +10,8 @@
   <string>hermetic-operator</string>
   <key>CFBundleIdentifier</key>
   <string>app.hermetic.operator</string>
+  <key>CFBundleIconFile</key>
+  <string>HermeticOperator.icns</string>
   <key>CFBundleInfoDictionaryVersion</key>
   <string>6.0</string>
   <key>CFBundleName</key>

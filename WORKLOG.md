@@ -48,6 +48,81 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-021 — 2026-11-14T06:45:00Z — brighter paper-background application icon
+
+Objective: improve Dock and application-switcher legibility by replacing the dark charcoal icon
+master with the supplied warm white paper-background variant.
+
+Status: complete at 2026-11-14T06:48:00Z.
+
+Planned scope: retain all supplied alternatives, give the selected paper variant a stable asset
+name, point the deterministic ICNS generator at it, rebuild the development app, and verify the
+bundle's extracted icon representations.
+
+Material decisions and actual changes:
+
+- Selected the supplied warm white paper variant because it gives the red seal the highest contrast
+  against both light and dark macOS surfaces. Renamed it to the stable
+  `apps/macos/Assets/HermeticIcon-paper-master.png`; retained the charcoal master and the other tan,
+  brown, and dark alternatives unchanged.
+- Pointed the existing deterministic ICNS generator at the paper master. Bundle metadata, resource
+  naming, debug/release integration, and verification contracts remain unchanged.
+
+Verification:
+
+- Confirmed the selected master is a square 1254×1254 PNG, rebuilt `.build/Hermetic Operator.app`,
+  and touched the bundle so Launch Services can observe the changed resource.
+- The rebuilt `HermeticOperator.icns` is a valid 2,163,388-byte ICNS. `iconutil -c iconset`
+  successfully extracted it, and visual inspection of the 128×128 representation confirmed the
+  warm white paper background and legible red seal at Dock scale.
+- `scripts/smoke-macos.sh` passed the foundation harness, all nine native state tests, and the
+  operator bridge smoke. Shell syntax and `git diff --check` passed.
+
+Limitation: an already-running process must be quit and the `.app` bundle reopened for Dock and
+application-switcher caches to pick up the new artwork.
+
+### UI-020 — 2026-11-14T06:30:00Z — bundle the wax-seal application icon
+
+Objective: promote the accepted wax-seal master under `apps/macos/Assets` to the actual Hermetic
+Operator application icon in both development and release bundles.
+
+Status: complete at 2026-11-14T06:39:00Z; full release assembly remains blocked by the pre-existing
+missing root `LICENSE` input.
+
+Planned scope: generate a complete macOS ICNS from the retained master with native tooling, declare
+it in the bundle metadata, copy it into debug and release resources, extend release verification,
+and rebuild and inspect the resulting application bundle.
+
+Material decisions and actual changes:
+
+- Retained `apps/macos/Assets/HermeticIcon-master.png` as the single artwork source and added
+  `scripts/generate-app-icon.sh`, which creates the complete 16–1024 pixel macOS icon family and
+  packs deterministic PNG-backed ICNS chunks. This avoids committing redundant resized bitmaps.
+- Declared `HermeticOperator.icns` through `CFBundleIconFile`. Both development and release builders
+  now generate it into `Contents/Resources`; release verification requires the declaration and a
+  non-empty bundled resource.
+- The host's `iconutil` successfully extracts and validates the generated ICNS, but rejects iconset
+  compilation on this macOS host (including iconsets it extracts itself). The generator therefore
+  writes the documented ICNS container/chunk structure directly and uses native `sips` for every
+  raster size.
+
+Verification:
+
+- `scripts/generate-app-icon.sh .build/HermeticOperator.icns` produced a 1,864,647-byte ICNS;
+  `iconutil -c iconset` extracted its 16, 32, 64-class, 128, 256, 512, and 1024 pixel representations,
+  and the largest extracted PNG measured 1024×1024.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed. The rebuilt development app declares
+  `HermeticOperator.icns`, contains the non-empty ICNS resource, passes the foundation harness and
+  all nine native state tests, and passes the operator bridge smoke.
+- `scripts/build-release-macos.sh` compiled all release executables and generated the release app's
+  ICNS, then stopped at its existing `cp LICENSE` step because the repository has no root `LICENSE`.
+  Consequently the complete release verifier was not run; this task does not fabricate or choose a
+  project license to bypass that separate packaging decision.
+- `plutil -lint`, `sh -n` for all changed shell scripts, and `git diff --check` passed.
+
+Limitation: Finder/Dock visual presentation was not automated pixel-for-pixel. The bundle metadata,
+resource presence, ICNS structure, extracted representations, and native app build were verified.
+
 ### UI-019 — 2026-11-14T06:25:00Z — environment edit value placeholders
 
 Objective: show each environment variable's current literal value as the initial value-field
