@@ -281,6 +281,44 @@ impl EnvironmentService {
         Ok(revision)
     }
 
+    pub fn edit_preserving(
+        &mut self,
+        environment_id: &str,
+        entries: &[EnvironmentEntry],
+        preserved_names: &HashSet<String>,
+    ) -> Result<EnvironmentRevisionSummary, EnvironmentError> {
+        let current_revision_id: String = self
+            .connection
+            .query_row(
+                "SELECT current_revision_id FROM environments WHERE id = ?1",
+                [environment_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| EnvironmentError::NotFound(environment_id.into()))?;
+        let mut current_entries = self
+            .decrypt_entries(&current_revision_id)?
+            .into_iter()
+            .map(|entry| (entry.name.clone(), entry))
+            .collect::<std::collections::HashMap<_, _>>();
+        let merged = entries
+            .iter()
+            .map(|entry| {
+                if preserved_names.contains(&entry.name) {
+                    current_entries.remove(&entry.name).ok_or_else(|| {
+                        EnvironmentError::Invalid(format!(
+                            "cannot preserve missing environment variable '{}'",
+                            entry.name
+                        ))
+                    })
+                } else {
+                    Ok(entry.clone())
+                }
+            })
+            .collect::<Result<Vec<_>, _>>()?;
+        self.edit(environment_id, &merged)
+    }
+
     pub fn duplicate(
         &mut self,
         environment_id: &str,

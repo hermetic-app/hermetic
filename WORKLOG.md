@@ -48,6 +48,80 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-023 — 2026-11-14T06:58:00Z — preserve untouched environment values
+
+Objective: correct environment editing so display-only placeholders do not cause untouched values
+to be replaced with empty strings when a new revision is saved.
+
+Status: complete at 2026-11-14T06:58:00Z.
+
+Planned scope: distinguish untouched existing rows from explicit replacements in the native editor,
+carry that intent through the operator-only bridge, merge preserved values from the current encrypted
+revision without resolving secure references, and add regression coverage for literal and Keychain
+entries.
+
+Root cause: placeholders were correctly returned and rendered, but the edit payload represented every
+untouched field as an explicit empty replacement. Saving once therefore created a current revision
+whose literal values were empty and whose secure values referenced newly stored empty secrets; the
+next edit correctly fell back to the generic `Value` placeholder for those empty literals.
+
+Material decisions and actual changes:
+
+- Existing editor rows now begin with `preserve_existing` intent. Typing in the value field or
+  changing its Keychain classification turns that row into an explicit replacement; newly added
+  rows are always replacements.
+- The operator bridge accepts the new intent only for environment edits. It avoids creating a new
+  Keychain item for preserved rows and passes their names to the environment service.
+- The environment service decrypts the current revision payload, carries forward the exact literal
+  or secure-reference value for each preserved name, then creates the normal complete immutable
+  revision. Secure references are copied without reading their Keychain values. Create-environment
+  behavior and agent-facing discovery remain unchanged.
+
+Verification:
+
+- Extended the focused secure-capture regression to save an edit with both a preserved literal and
+  preserved Keychain entry, then assert that the new revision still exposes `two` and `********`
+  respectively. The test passed.
+- `cargo check --workspace --all-targets` passed.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the native app rebuilt, the foundation
+  harness and all nine native state tests passed, and the operator bridge smoke passed.
+- Rust formatting, strict Swift format lint, and `git diff --check` passed.
+
+Limitation: revisions already saved by the prior buggy build remain immutable and are not silently
+rewritten. If such a revision replaced values with empty strings, the earlier values remain only in
+its preceding revision or original secure reference and require an explicit operator-entered repair.
+
+### UI-022 — 2026-11-14T06:52:00Z — preserve environment selection after editing
+
+Objective: keep the currently edited environment selected after saving its new immutable revision.
+
+Status: complete at 2026-11-14T06:54:00Z.
+
+Planned scope: carry the edited environment's stable identity through the asynchronous environment
+list refresh, restore its popup row before updating settings, and rebuild and smoke-test the native
+application. Cancelling the editor remains a no-op.
+
+Material decisions and actual changes:
+
+- `loadEnvironments` now accepts an optional stable environment ID. After repopulating the popup,
+  it selects the matching environment before invoking the normal selection/settings update path.
+- The edit action captures both the environment and project IDs before presenting the modal editor,
+  then requests that same environment after a successful save. This avoids both the former
+  first-row reset and any dependency on popup state changing while the asynchronous request runs.
+- Cancelling returns before the edit request and list reload, preserving the existing selection and
+  making no revision.
+
+Verification:
+
+- Strict Swift format lint passed for `apps/macos/HermeticOperatorApp/main.swift`.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the app rebuilt, the foundation harness
+  passed, all nine native state tests passed, and the operator bridge smoke passed.
+- `git diff --check` passed.
+
+Limitation: the existing native tests do not drive the modal AppKit environment editor, so exact
+popup restoration is verified by the stable-ID selection implementation and successful native
+compilation rather than an automated click-through test.
+
 ### UI-021 — 2026-11-14T06:45:00Z — brighter paper-background application icon
 
 Objective: improve Dock and application-switcher legibility by replacing the dark charcoal icon

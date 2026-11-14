@@ -14,6 +14,7 @@ private struct EnvironmentVariableDraft {
   var name: String
   var value: String
   var valuePlaceholder: String
+  var preserveExisting: Bool
   var secret: Bool
 }
 
@@ -46,11 +47,12 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
     entries = descriptors.map {
       EnvironmentVariableDraft(
         name: string($0, "name"), value: "", valuePlaceholder: string($0, "value_placeholder"),
-        secret: $0["secret_backed"] as? Bool == true)
+        preserveExisting: true, secret: $0["secret_backed"] as? Bool == true)
     }
     if entries.isEmpty {
       entries = [
-        EnvironmentVariableDraft(name: "", value: "", valuePlaceholder: "", secret: false)
+        EnvironmentVariableDraft(
+          name: "", value: "", valuePlaceholder: "", preserveExisting: false, secret: false)
       ]
     }
     super.init()
@@ -61,7 +63,7 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
     entries.map {
       [
         "name": $0.name.trimmingCharacters(in: .whitespacesAndNewlines), "value": $0.value,
-        "secret": $0.secret,
+        "preserve_existing": $0.preserveExisting, "secret": $0.secret,
       ]
     }
   }
@@ -180,12 +182,14 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
       entries[field.tag].name = field.stringValue
     } else {
       entries[field.tag].value = field.stringValue
+      entries[field.tag].preserveExisting = false
     }
   }
 
   @objc private func addVariable() {
     entries.append(
-      EnvironmentVariableDraft(name: "", value: "", valuePlaceholder: "", secret: false))
+      EnvironmentVariableDraft(
+        name: "", value: "", valuePlaceholder: "", preserveExisting: false, secret: false))
     table.reloadData()
     table.selectRowIndexes([entries.count - 1], byExtendingSelection: false)
     table.scrollRowToVisible(entries.count - 1)
@@ -200,6 +204,7 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
   @objc private func secretChanged(_ sender: NSButton) {
     guard sender.tag < entries.count else { return }
     entries[sender.tag].secret = sender.state == .on
+    entries[sender.tag].preserveExisting = false
     entries[sender.tag].valuePlaceholder = sender.state == .on ? "********" : "Value"
     table.reloadData(forRowIndexes: [sender.tag], columnIndexes: [1, 2])
   }
@@ -1721,13 +1726,20 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  private func loadEnvironments(_ projectID: String) {
+  private func loadEnvironments(_ projectID: String, selecting environmentID: String? = nil) {
     request(["type": "environments", "project_id": projectID]) { [weak self] value in
       guard let self else { return }
       environments = dictionaries(value)
       environmentPopup.removeAllItems()
       for item in environments {
         environmentPopup.addItem(withTitle: string(dictionary(item["environment"] as Any), "name"))
+      }
+      if let environmentID,
+        let selectedIndex = environments.firstIndex(where: {
+          string(dictionary($0["environment"] as Any), "id") == environmentID
+        })
+      {
+        environmentPopup.selectItem(at: selectedIndex)
       }
       environmentChanged()
     }
@@ -2000,19 +2012,22 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     ]) { [weak self] _ in self?.loadEnvironments(projectID) }
   }
   @objc private func editEnvironment() {
-    guard environmentPopup.indexOfSelectedItem >= 0 else { return }
+    guard environmentPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem >= 0 else {
+      return
+    }
     let item = environments[environmentPopup.indexOfSelectedItem]
     let environment = dictionary(item["environment"] as Any)
+    let environmentID = string(environment, "id")
+    let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
     guard
       let form = environmentForm(
         title: "New environment revision", defaultName: string(environment, "name"),
         descriptors: dictionaries(item["variables"] as Any), editing: true)
     else { return }
     request([
-      "type": "edit_environment", "environment_id": string(environment, "id"), "entries": form.1,
+      "type": "edit_environment", "environment_id": environmentID, "entries": form.1,
     ]) { [weak self] _ in
-      guard let self, projectPopup.indexOfSelectedItem >= 0 else { return }
-      loadEnvironments(string(projects[projectPopup.indexOfSelectedItem], "id"))
+      self?.loadEnvironments(projectID, selecting: environmentID)
     }
   }
   @objc private func duplicateEnvironment() {

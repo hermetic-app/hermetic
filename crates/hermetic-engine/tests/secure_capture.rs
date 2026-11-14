@@ -175,6 +175,30 @@ fn immutable_environments_resolve_rotation_only_for_new_shells_and_capture_is_en
     assert_eq!(edit_descriptors[1].value_placeholder, "********");
     assert!(edit_descriptors[1].secret_backed);
     assert_ne!(edit_descriptors[1].value_placeholder.as_bytes(), old_secret);
+
+    let preserved_revision = environments
+        .edit_preserving(
+            &environment.id,
+            &[
+                EnvironmentEntry {
+                    name: "MODE".into(),
+                    value: EnvironmentValue::Literal { value: Vec::new() },
+                },
+                EnvironmentEntry {
+                    name: "TOKEN".into(),
+                    value: EnvironmentValue::Literal { value: Vec::new() },
+                },
+            ],
+            &["MODE".to_string(), "TOKEN".to_string()]
+                .into_iter()
+                .collect(),
+        )
+        .unwrap();
+    let preserved_descriptors = environments
+        .describe_for_operator_edit(&preserved_revision.id)
+        .unwrap();
+    assert_eq!(preserved_descriptors[0].value_placeholder, "two");
+    assert_eq!(preserved_descriptors[1].value_placeholder, "********");
     drop(environments);
 
     let mut engine = fixture.engine();

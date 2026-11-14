@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-use std::collections::HashMap;
+use std::collections::{HashMap, HashSet};
 use std::io::{self, BufRead, Write};
 use std::path::PathBuf;
 use std::sync::Arc;
@@ -206,6 +206,8 @@ struct EnvironmentInput {
     name: String,
     value: String,
     secret: bool,
+    #[serde(default)]
+    preserve_existing: bool,
 }
 
 #[derive(Deserialize)]
@@ -375,8 +377,12 @@ impl Bridge {
                 environment_id,
                 entries,
             } => {
-                let converted = self.convert_entries(entries)?;
-                value(self.environments()?.edit(&environment_id, &converted))
+                let (converted, preserved_names) = self.convert_edit_entries(entries)?;
+                value(self.environments()?.edit_preserving(
+                    &environment_id,
+                    &converted,
+                    &preserved_names,
+                ))
             }
             Command::DuplicateEnvironment {
                 environment_id,
@@ -698,6 +704,42 @@ impl Bridge {
                 })
             })
             .collect()
+    }
+
+    fn convert_edit_entries(
+        &self,
+        entries: Vec<EnvironmentInput>,
+    ) -> Result<(Vec<EnvironmentEntry>, HashSet<String>), String> {
+        let mut preserved_names = HashSet::new();
+        let converted = entries
+            .into_iter()
+            .map(|entry| {
+                if entry.preserve_existing {
+                    preserved_names.insert(entry.name.clone());
+                    return Ok(EnvironmentEntry {
+                        name: entry.name,
+                        value: EnvironmentValue::Literal { value: Vec::new() },
+                    });
+                }
+                let service = self.environments()?;
+                let value = if entry.secret {
+                    EnvironmentValue::SecureReference {
+                        account: service
+                            .store_secret(entry.value.as_bytes())
+                            .map_err(display)?,
+                    }
+                } else {
+                    EnvironmentValue::Literal {
+                        value: entry.value.into_bytes(),
+                    }
+                };
+                Ok(EnvironmentEntry {
+                    name: entry.name,
+                    value,
+                })
+            })
+            .collect::<Result<Vec<_>, String>>()?;
+        Ok((converted, preserved_names))
     }
 
     fn bootstrap_demo(&mut self) -> Result<Value, String> {
