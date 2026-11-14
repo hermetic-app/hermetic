@@ -48,6 +48,88 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-019 — 2026-11-14T06:25:00Z — environment edit value placeholders
+
+Objective: show each environment variable's current literal value as the initial value-field
+placeholder when editing an environment, while representing Keychain-backed values only with
+asterisks so their contents remain occluded.
+
+Status: complete at 2026-11-14T06:27:00Z.
+
+Planned scope: add an operator-only edit descriptor that reads literal values from the encrypted
+environment revision without resolving secure references; render that descriptor as the edit form's
+placeholder; retain blank replacement fields and the existing explicit-replacement revision flow;
+and cover the disclosure boundary and native build/smoke path.
+
+Material decisions and actual changes:
+
+- Added a distinct operator-edit descriptor to the environment service. It decrypts the immutable
+  environment revision but returns literal values only; secure references become the fixed
+  `********` placeholder without reading the referenced Keychain item. The MCP/agent discovery API
+  remains unchanged and continues to expose names and secret-backed flags only.
+- The operator bridge now supplies those edit descriptors to the native environment manager. Value
+  fields remain empty replacement inputs, with the current literal value displayed as the initial
+  placeholder and Keychain-backed values displayed as asterisks in a secure text field.
+- Updated the edit explanation to distinguish visible literal placeholders from occluded Keychain
+  values. Saving still requires every replacement value and creates a complete immutable revision;
+  placeholder text is never submitted as a replacement.
+
+Verification:
+
+- `cargo test -p hermetic-engine --test secure_capture
+  immutable_environments_resolve_rotation_only_for_new_shells_and_capture_is_encrypted` passed and
+  asserts the literal placeholder, the fixed asterisk placeholder, and absence of the secret value.
+- `cargo check --workspace --all-targets` passed.
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the app rebuilt, the foundation harness
+  passed, all nine native state tests passed, and the operator bridge smoke passed.
+- `cargo fmt --all -- --check`, strict Swift format lint for the changed application source, and
+  `git diff --check` passed.
+
+Limitations: the automated native checks compile the AppKit placeholder wiring but do not perform a
+pixel-level assertion of placeholder rendering. Existing unrelated icon and diff-colorization work
+in the worktree was preserved.
+
+### UI-018 — 2026-11-08T04:38:05Z — wax-seal icon concept
+
+Objective: create a distinctive Hermetic application-icon master based on a traditional wax seal,
+explicitly not the animal.
+
+Status: concept complete; app-bundle icon integration remains a separate follow-up.
+
+Actual changes: generated and retained `apps/macos/Assets/HermeticIcon-master.png`, a 1254×1254 RGB
+master featuring a tactile oxblood wax seal on charcoal with an embossed `H >_` terminal mark,
+generous safe margins, and no text, animal, envelope, hands, or watermark. The bitmap was produced
+with the built-in image generation workflow and copied into the workspace without replacing an
+existing asset.
+
+Verification: inspected the generated composition at full size and verified the saved workspace
+asset is a valid non-interlaced 8-bit RGB PNG. Packaging does not yet reference it; create the macOS
+icon size set/ICNS and update the bundle metadata only after this direction is accepted.
+
+### UI-017 — 2026-11-08T04:34:00Z — diff colorization only
+
+Objective: retain the existing full and command diff content/layout exactly while adding readable
+semantic color to additions and removals.
+
+Status: complete at 2026-11-08T04:34:30Z.
+
+Planned scope: apply adaptive soft green styling to existing `+ ` rows and adaptive soft red styling
+to existing `- ` rows, leaving headers, whitespace, prefixes, ordering, and diff generation unchanged.
+
+Actual changes: both existing diff strings now pass through an attributed colorizer. Added rows use
+adaptive system-green text with a 14% green tint; removed rows use adaptive system-red text with a
+12% red tint. Context, command section headers, all whitespace, and the underlying diff text remain
+byte-for-byte unchanged.
+
+Verification: `scripts/build-macos.sh` rebuilt the app; `scripts/smoke-macos.sh` passed the foundation
+bridge and all nine native state tests; Swift formatting and `git diff --check` passed.
+
+Newline correction at 2026-11-08T04:36:00Z: the shared diff model uses `split_inclusive`, so every
+non-final `DiffLine.text` already carries its authored newline. The native renderer had also joined
+records with `\n`, doubling every displayed line, and command sections added another separator after
+newline-terminated bodies. Rendering now adds a separator only when a non-final payload lacks one,
+and concatenates normalized command sections directly. Genuine empty source lines remain unchanged.
+
 ### UI-016 — 2026-11-08T04:14:53Z — step-name-only pane
 
 Objective: show only stable step names in the right-hand steps pane.

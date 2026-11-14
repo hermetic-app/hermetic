@@ -13,6 +13,7 @@ private func string(_ object: [String: Any], _ key: String) -> String {
 private struct EnvironmentVariableDraft {
   var name: String
   var value: String
+  var valuePlaceholder: String
   var secret: Bool
 }
 
@@ -44,9 +45,14 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
     environmentName.isSelectable = true
     entries = descriptors.map {
       EnvironmentVariableDraft(
-        name: string($0, "name"), value: "", secret: $0["secret_backed"] as? Bool == true)
+        name: string($0, "name"), value: "", valuePlaceholder: string($0, "value_placeholder"),
+        secret: $0["secret_backed"] as? Bool == true)
     }
-    if entries.isEmpty { entries = [EnvironmentVariableDraft(name: "", value: "", secret: false)] }
+    if entries.isEmpty {
+      entries = [
+        EnvironmentVariableDraft(name: "", value: "", valuePlaceholder: "", secret: false)
+      ]
+    }
     super.init()
     buildView(nameEditable: nameEditable)
   }
@@ -158,7 +164,10 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
       identifier.rawValue == "value" && entries[row].secret
       ? NSSecureTextField(string: entries[row].value) : NSTextField(string: "")
     field.stringValue = identifier.rawValue == "name" ? entries[row].name : entries[row].value
-    field.placeholderString = identifier.rawValue == "name" ? "VARIABLE_NAME" : "Value"
+    field.placeholderString =
+      identifier.rawValue == "name"
+      ? "VARIABLE_NAME"
+      : (entries[row].valuePlaceholder.isEmpty ? "Value" : entries[row].valuePlaceholder)
     field.identifier = identifier
     field.tag = row
     field.delegate = self
@@ -175,7 +184,8 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
   }
 
   @objc private func addVariable() {
-    entries.append(EnvironmentVariableDraft(name: "", value: "", secret: false))
+    entries.append(
+      EnvironmentVariableDraft(name: "", value: "", valuePlaceholder: "", secret: false))
     table.reloadData()
     table.selectRowIndexes([entries.count - 1], byExtendingSelection: false)
     table.scrollRowToVisible(entries.count - 1)
@@ -190,6 +200,7 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
   @objc private func secretChanged(_ sender: NSButton) {
     guard sender.tag < entries.count else { return }
     entries[sender.tag].secret = sender.state == .on
+    entries[sender.tag].valuePlaceholder = sender.state == .on ? "********" : "Value"
     table.reloadData(forRowIndexes: [sender.tag], columnIndexes: [1, 2])
   }
 }
@@ -1009,18 +1020,20 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc private func readerModeChanged() {
     switch mode.selectedSegment {
-    case 1: renderPlainReader(renderDiff(dictionaries(comparison["source_diff"] as Any)))
+    case 1: renderColoredDiff(renderDiff(dictionaries(comparison["source_diff"] as Any)))
     case 2:
       let values = dictionaries(comparison["steps"] as Any)
-      renderPlainReader(
+      renderColoredDiff(
         values.map { step in
           let flags = [
             "presence=\(string(step, "presence"))", "changed=\(step["execution_changed"] ?? false)",
             "reordered=\(step["reordered"] ?? false)",
           ]
-          return "## \(string(step, "step_id")) [\(flags.joined(separator: ", "))]\n"
+          let section =
+            "## \(string(step, "step_id")) [\(flags.joined(separator: ", "))]\n"
             + renderDiff(dictionaries(step["execution_diff"] as Any))
-        }.joined(separator: "\n"))
+          return section.hasSuffix("\n") ? section : section + "\n"
+        }.joined())
     case 3: loadHistory()
     default: renderMarkdownSource(string(selectedVersion, "source"))
     }
@@ -1034,6 +1047,36 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
           .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
           .foregroundColor: NSColor.textColor,
         ]))
+  }
+
+  private func renderColoredDiff(_ text: String) {
+    let highlighted = NSMutableAttributedString(
+      string: text,
+      attributes: [
+        .font: NSFont.monospacedSystemFont(ofSize: 12, weight: .regular),
+        .foregroundColor: NSColor.textColor,
+      ])
+    let value = text as NSString
+    var location = 0
+    while location < value.length {
+      let range = value.lineRange(for: NSRange(location: location, length: 0))
+      let line = value.substring(with: range)
+      if line.hasPrefix("+ ") {
+        highlighted.addAttributes(
+          [
+            .foregroundColor: NSColor.systemGreen,
+            .backgroundColor: NSColor.systemGreen.withAlphaComponent(0.14),
+          ], range: range)
+      } else if line.hasPrefix("- ") {
+        highlighted.addAttributes(
+          [
+            .foregroundColor: NSColor.systemRed,
+            .backgroundColor: NSColor.systemRed.withAlphaComponent(0.12),
+          ], range: range)
+      }
+      location = NSMaxRange(range)
+    }
+    reader.textStorage?.setAttributedString(highlighted)
   }
 
   private func renderMarkdownSource(_ source: String) {
@@ -1114,10 +1157,14 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func renderDiff(_ lines: [[String: Any]]) -> String {
-    lines.map { line in
+    var output = ""
+    for (index, line) in lines.enumerated() {
       let prefix = ["added": "+ ", "removed": "- ", "equal": "  "][string(line, "kind")] ?? "? "
-      return prefix + string(line, "text")
-    }.joined(separator: "\n")
+      let text = string(line, "text")
+      output += prefix + text
+      if !text.hasSuffix("\n"), index < lines.count - 1 { output += "\n" }
+    }
+    return output
   }
 
   private func loadHistory() {
@@ -1919,7 +1966,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     alert.messageText = title
     alert.informativeText =
       editing
-      ? "Editing creates one new immutable revision of the complete collection. Enter every replacement value; existing values are never revealed."
+      ? "Editing creates one new immutable revision of the complete collection. Current literal values appear as placeholders; Keychain values remain occluded. Enter every replacement value."
       : "Create a named runtime environment containing all variables needed to construct its shell."
     alert.addButton(withTitle: "Save")
     alert.addButton(withTitle: "Cancel")

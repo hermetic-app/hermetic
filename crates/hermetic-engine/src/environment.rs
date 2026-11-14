@@ -70,6 +70,13 @@ pub struct EnvironmentVariableDescriptor {
     pub secret_backed: bool,
 }
 
+#[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
+pub struct EnvironmentVariableEditDescriptor {
+    pub name: String,
+    pub secret_backed: bool,
+    pub value_placeholder: String,
+}
+
 #[derive(Debug)]
 pub struct ResolvedEnvironment {
     pub revision_id: String,
@@ -334,6 +341,34 @@ impl EnvironmentService {
             }
         }
         Ok(values)
+    }
+
+    pub fn describe_for_operator_edit(
+        &self,
+        revision_id: &str,
+    ) -> Result<Vec<EnvironmentVariableEditDescriptor>, EnvironmentError> {
+        self.decrypt_entries(revision_id)?
+            .into_iter()
+            .map(|entry| {
+                let (secret_backed, value_placeholder) = match entry.value {
+                    EnvironmentValue::Literal { value } => (
+                        false,
+                        String::from_utf8(value).map_err(|_| {
+                            EnvironmentError::Invalid(format!(
+                                "environment variable '{}' is not valid UTF-8",
+                                entry.name
+                            ))
+                        })?,
+                    ),
+                    EnvironmentValue::SecureReference { .. } => (true, "********".to_string()),
+                };
+                Ok(EnvironmentVariableEditDescriptor {
+                    name: entry.name,
+                    secret_backed,
+                    value_placeholder,
+                })
+            })
+            .collect()
     }
 
     pub fn resolve_once(&self, revision_id: &str) -> Result<ResolvedEnvironment, EnvironmentError> {

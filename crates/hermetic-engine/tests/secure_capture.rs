@@ -167,6 +167,14 @@ fn immutable_environments_resolve_rotation_only_for_new_shells_and_capture_is_en
         environments.discover(&revision_one.id).unwrap()[1].name,
         "TOKEN"
     );
+    let edit_descriptors = environments
+        .describe_for_operator_edit(&revision_one.id)
+        .unwrap();
+    assert_eq!(edit_descriptors[0].value_placeholder, "one");
+    assert!(!edit_descriptors[0].secret_backed);
+    assert_eq!(edit_descriptors[1].value_placeholder, "********");
+    assert!(edit_descriptors[1].secret_backed);
+    assert_ne!(edit_descriptors[1].value_placeholder.as_bytes(), old_secret);
     drop(environments);
 
     let mut engine = fixture.engine();

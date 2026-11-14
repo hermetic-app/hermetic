@@ -356,7 +356,7 @@ impl Bridge {
                     .into_iter()
                     .map(|environment| {
                         let variables = service
-                            .discover(&environment.current_revision_id)
+                            .describe_for_operator_edit(&environment.current_revision_id)
                             .map_err(display)?;
                         Ok(json!({"environment": environment, "variables": variables}))
                     })
