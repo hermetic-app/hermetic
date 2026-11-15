@@ -420,7 +420,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let runHistoryPopup = NSPopUpButton()
   private let versionPopup = NSPopUpButton()
   private let stepsTable = NSTableView()
-  private let navigationOutline = NSOutlineView()
+  private let reviewOutline = NSOutlineView()
+  private let projectsOutline = NSOutlineView()
+  private let historyOutline = NSOutlineView()
   private var navigationRoots: [NavigationNode] = []
   private let reader = NSTextView()
   private let mode = NSSegmentedControl(
@@ -476,6 +478,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let workspaceSplitController = NSSplitViewController()
   private let reviewSplitController = NSSplitViewController()
   private let inspectorSplitController = NSSplitViewController()
+  private let navigationSplitController = NSSplitViewController()
   private var sidebarItem: NSSplitViewItem?
   private var inspectorItem: NSSplitViewItem?
   private var terminalItem: NSSplitViewItem?
@@ -656,10 +659,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func labeledPane(
-    title: String, content: NSView, titleAccessory: NSView? = nil
+    title: String, content: NSView, titleAccessory: NSView? = nil, titleFontSize: CGFloat = 12
   ) -> NSView {
     let heading = NSTextField(labelWithString: title)
-    heading.font = .systemFont(ofSize: 12, weight: .semibold)
+    heading.font = .systemFont(ofSize: titleFontSize, weight: .semibold)
     heading.textColor = .secondaryLabelColor
     let titleView: NSView
     if let titleAccessory {
@@ -694,18 +697,39 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func sidebarPane() -> NSView {
+    let splitController = navigationSplitController
+    splitController.splitView.isVertical = false
+    splitController.splitView.dividerStyle = .thin
+    splitController.splitView.autosaveName = OperatorLayoutContract.navigationAutosaveName
+    let sections: [(title: String, outline: NSOutlineView, minimum: CGFloat, fraction: CGFloat)] = [
+      ("Review", reviewOutline, 90, 0.15),
+      ("Projects", projectsOutline, 180, 0.45),
+      ("History", historyOutline, 150, 0.40),
+    ]
+    for section in sections {
+      let item = NSSplitViewItem(
+        viewController: viewController(
+          navigationSection(title: section.title, outline: section.outline)))
+      item.minimumThickness = section.minimum
+      item.preferredThicknessFraction = section.fraction
+      splitController.addSplitViewItem(item)
+    }
+    return splitController.view
+  }
+
+  private func navigationSection(title: String, outline: NSOutlineView) -> NSView {
     let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("navigation"))
-    navigationOutline.addTableColumn(column)
-    navigationOutline.outlineTableColumn = column
-    navigationOutline.headerView = nil
-    navigationOutline.delegate = self
-    navigationOutline.dataSource = self
-    navigationOutline.style = .sourceList
-    navigationOutline.setAccessibilityLabel("Projects, review queue, and recent runs")
+    outline.addTableColumn(column)
+    outline.outlineTableColumn = column
+    outline.headerView = nil
+    outline.delegate = self
+    outline.dataSource = self
+    outline.style = .sourceList
+    outline.setAccessibilityLabel("\(title) navigation")
     let scroll = NSScrollView()
     scroll.hasVerticalScroller = true
-    scroll.documentView = navigationOutline
-    return scroll
+    scroll.documentView = outline
+    return labeledPane(title: title, content: scroll, titleFontSize: 13)
   }
 
   private func readerPane() -> NSView {
@@ -884,7 +908,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func inspectorSection(title: String, views: [NSView]) -> NSView {
     let heading = NSTextField(labelWithString: title)
-    heading.font = .systemFont(ofSize: 12, weight: .semibold)
+    heading.font = .systemFont(ofSize: 13, weight: .semibold)
     heading.textColor = .secondaryLabelColor
     let stack = NSStackView()
     stack.orientation = .vertical
@@ -1110,18 +1134,35 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
           NavigationNode("Recent Runs", kind: .recentRuns, children: runNodes)
         ]),
     ]
-    navigationOutline.reloadData()
-    for root in navigationRoots { navigationOutline.expandItem(root, expandChildren: true) }
+    for outline in navigationOutlines {
+      outline.reloadData()
+      if let root = navigationRoot(for: outline) {
+        for child in root.children { outline.expandItem(child, expandChildren: true) }
+      }
+    }
+  }
+
+  private var navigationOutlines: [NSOutlineView] {
+    [reviewOutline, projectsOutline, historyOutline]
+  }
+
+  private func navigationRoot(for outline: NSOutlineView) -> NavigationNode? {
+    guard let index = navigationOutlines.firstIndex(where: { $0 === outline }),
+      navigationRoots.indices.contains(index)
+    else { return nil }
+    return navigationRoots[index]
   }
 
   func outlineView(
     _ outlineView: NSOutlineView, numberOfChildrenOfItem item: Any?
   ) -> Int {
-    (item as? NavigationNode)?.children.count ?? navigationRoots.count
+    (item as? NavigationNode)?.children.count ?? navigationRoot(for: outlineView)?.children.count
+      ?? 0
   }
 
   func outlineView(_ outlineView: NSOutlineView, child index: Int, ofItem item: Any?) -> Any {
-    (item as? NavigationNode)?.children[index] ?? navigationRoots[index]
+    if let node = item as? NavigationNode { return node.children[index] }
+    return navigationRoot(for: outlineView)!.children[index]
   }
 
   func outlineView(_ outlineView: NSOutlineView, isItemExpandable item: Any) -> Bool {
@@ -1144,9 +1185,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
-    guard navigationOutline.selectedRow >= 0,
-      let node = navigationOutline.item(atRow: navigationOutline.selectedRow) as? NavigationNode
+    guard let outline = notification.object as? NSOutlineView,
+      outline.selectedRow >= 0,
+      let node = outline.item(atRow: outline.selectedRow) as? NavigationNode
     else { return }
+    for otherOutline in navigationOutlines where otherOutline !== outline {
+      otherOutline.deselectAll(nil)
+    }
     switch node.kind {
     case .project:
       select(node.id, in: projectPopup, objects: projects)

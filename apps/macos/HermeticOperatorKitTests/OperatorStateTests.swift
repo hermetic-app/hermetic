@@ -57,6 +57,7 @@ final class OperatorStateTests: XCTestCase {
     XCTAssertFalse(OperatorLayoutContract.workspaceAutosaveName.isEmpty)
     XCTAssertFalse(OperatorLayoutContract.reviewTerminalAutosaveName.isEmpty)
     XCTAssertFalse(OperatorLayoutContract.inspectorAutosaveName.isEmpty)
+    XCTAssertFalse(OperatorLayoutContract.navigationAutosaveName.isEmpty)
     XCTAssertGreaterThanOrEqual(OperatorLayoutContract.minimumWindowWidth, 980)
     XCTAssertGreaterThanOrEqual(OperatorLayoutContract.minimumWindowHeight, 680)
   }

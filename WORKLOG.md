@@ -49,6 +49,62 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-036 — 2026-11-15T03:18:17Z — strengthen sidebar section headings
+
+Objective: slightly increase the section-name font size on both sidebars.
+
+Status: complete at 2026-11-15T03:18:59Z.
+
+Planned scope: increase only Review, Projects, History, Step, Environment, and Manual Run from 12 to
+13 points, leaving terminal and other pane headings unchanged, then rebuild and visually inspect the
+sidebar hierarchy.
+
+Actual change: added a configurable font size to the shared labelled-pane helper and selected 13
+points for the three navigation section headings. The three inspector headings now use the same
+13-point semibold treatment. Other uses of the helper, including Live Terminal, retain the 12-point
+default.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 17 native tests passed.
+- Inspected both sidebar hierarchies in the running native app. A rebuilt-bundle relaunch was not
+  forced because the app reported live runs during the check; the close guard correctly retained
+  the running session rather than interrupting it.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-035 — 2026-11-15T03:13:54Z — independently sizable navigation sections
+
+Objective: divide the left navigation sidebar into Review, Projects, and History sections whose
+heights can be adjusted and restored independently.
+
+Status: complete at 2026-11-15T03:15:32Z.
+
+Planned scope: introduce a retained vertical navigation split controller, give each section its own
+outline and scroll view over the existing navigation model, route selection through the originating
+outline, persist divider positions with a stable autosave key, and verify resizing and relaunch.
+
+Actual changes and decisions:
+
+- Replaced the single combined source-list outline with a retained horizontal-divider split
+  controller containing separately labelled Review, Projects, and History source lists. Each list
+  scrolls independently and retains the existing hierarchy and expansion behavior for its section.
+- Kept one navigation model and delegate while resolving each outline to its corresponding root.
+  Selection events now use their originating outline and clear selection in the other two sections,
+  preserving a single unambiguous navigation target.
+- Added a stable navigation split autosave name to the shared layout contract so both divider
+  positions persist independently of the outer sidebar width and main-window sizing.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 17 native tests passed. The layout contract test now covers the navigation autosave
+  key.
+- Relaunched the rebuilt app and visually confirmed the three labelled, independently scrolling
+  sections. Resized Review to 239 points and Projects to 400 points, then relaunched; both exact
+  divider positions were restored and History retained the remaining space.
+- Strict Swift format lint and `git diff --check` passed.
+
 ### UI-034 — 2026-11-15T03:07:30Z — independently sizable inspector sections
 
 Objective: divide the right inspector into Step, Environment, and Manual Run sections whose heights
