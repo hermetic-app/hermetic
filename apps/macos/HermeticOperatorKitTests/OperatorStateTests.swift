@@ -3,6 +3,59 @@ import XCTest
 @testable import HermeticOperatorKit
 
 final class OperatorStateTests: XCTestCase {
+  func testReviewModesHaveStableMenuParity() {
+    XCTAssertEqual(
+      ReviewPresentationMode.allCases.map(\.title), ["Source", "Full Diff", "Command Diff"])
+    XCTAssertEqual(ReviewPresentationMode.allCases.map(\.keyEquivalent), ["1", "2", "3"])
+    XCTAssertEqual(ReviewPresentationMode.allCases.map(\.rawValue), [0, 1, 2])
+  }
+
+  func testPaneCommandsAndLayoutRestorationKeysAreStable() {
+    XCTAssertEqual(Set(OperatorPane.allCases), Set([.sidebar, .terminal, .inspector]))
+    XCTAssertEqual(OperatorPane.sidebar.keyEquivalent, "s")
+    XCTAssertEqual(OperatorPane.terminal.keyEquivalent, "`")
+    XCTAssertEqual(OperatorPane.inspector.keyEquivalent, "i")
+    XCTAssertFalse(OperatorLayoutContract.workspaceAutosaveName.isEmpty)
+    XCTAssertFalse(OperatorLayoutContract.reviewTerminalAutosaveName.isEmpty)
+    XCTAssertGreaterThanOrEqual(OperatorLayoutContract.minimumWindowWidth, 980)
+    XCTAssertGreaterThanOrEqual(OperatorLayoutContract.minimumWindowHeight, 680)
+  }
+
+  func testRunActionsAreContextualAndKeepEscalationInOverflow() {
+    let running = RunActionAvailability(
+      lifecycle: "active", advancement: "automatic", readiness: "executing",
+      attemptRunning: true, manualEnabled: false)
+    XCTAssertEqual(running.primary, .cancelStep)
+    XCTAssertEqual(running.overflow, [.terminateShell, .forceKill])
+
+    let failed = RunActionAvailability(
+      lifecycle: "active", advancement: "paused_failure", readiness: "ready",
+      attemptRunning: false, manualEnabled: false)
+    XCTAssertEqual(failed.primary, .retryStep)
+    XCTAssertEqual(failed.secondary, [.continueRun, .skipStep])
+    XCTAssertTrue(failed.overflow.contains(.restartRun))
+  }
+
+  func testManualRunActionsRequireExplicitResume() {
+    let enabled = RunActionAvailability(
+      lifecycle: "active", advancement: "paused_manual", readiness: "ready",
+      attemptRunning: false, manualEnabled: true)
+    XCTAssertEqual(enabled.primary, .disableManualInput)
+    let disabled = RunActionAvailability(
+      lifecycle: "active", advancement: "paused_manual", readiness: "ready",
+      attemptRunning: false, manualEnabled: false)
+    XCTAssertEqual(disabled.primary, .resumeAutomation)
+  }
+
+  func testFinishedRunHasNoLiveActions() {
+    let finished = RunActionAvailability(
+      lifecycle: "finished", advancement: "awaiting_approval", readiness: "exited",
+      attemptRunning: false, manualEnabled: false)
+    XCTAssertNil(finished.primary)
+    XCTAssertTrue(finished.secondary.isEmpty)
+    XCTAssertTrue(finished.overflow.isEmpty)
+  }
+
   func testClientCWDIsSuggestedButRemainsOverridable() {
     XCTAssertEqual(
       InitialCWDSource.label(value: "/srv/project", clientSuggestion: "/srv/project"),

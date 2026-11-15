@@ -1,5 +1,121 @@
 import Foundation
 
+public enum ReviewPresentationMode: Int, CaseIterable, Equatable, Sendable {
+  case source
+  case fullDiff
+  case commandDiff
+
+  public var title: String {
+    switch self {
+    case .source: "Source"
+    case .fullDiff: "Full Diff"
+    case .commandDiff: "Command Diff"
+    }
+  }
+
+  public var keyEquivalent: String { String(rawValue + 1) }
+}
+
+public enum OperatorPane: String, CaseIterable, Equatable, Sendable {
+  case sidebar
+  case terminal
+  case inspector
+
+  public var keyEquivalent: String {
+    switch self {
+    case .sidebar: "s"
+    case .terminal: "`"
+    case .inspector: "i"
+    }
+  }
+}
+
+public enum OperatorLayoutContract {
+  public static let minimumWindowWidth = 980
+  public static let minimumWindowHeight = 680
+  public static let workspaceAutosaveName = "HermeticWorkspaceSplitView"
+  public static let reviewTerminalAutosaveName = "HermeticReviewTerminalSplitView"
+}
+
+public enum NavigationDestination: Equatable, Sendable {
+  case reviewQueue
+  case runbook(projectID: String, sessionID: String, runbookID: String)
+  case recentRuns
+  case run(String)
+}
+
+public enum RunAction: String, CaseIterable, Equatable, Sendable {
+  case cancelStep
+  case retryStep
+  case continueRun
+  case skipStep
+  case disableManualInput
+  case resumeAutomation
+  case finishRun
+  case restartRun
+  case terminateShell
+  case forceKill
+}
+
+public struct RunActionAvailability: Equatable, Sendable {
+  public let primary: RunAction?
+  public let secondary: [RunAction]
+  public let overflow: [RunAction]
+  public let status: String
+
+  public init(
+    lifecycle: String, advancement: String, readiness: String, attemptRunning: Bool,
+    manualEnabled: Bool
+  ) {
+    if lifecycle == "finished" || lifecycle == "interrupted" {
+      primary = nil
+      secondary = []
+      overflow = []
+      status = lifecycle == "finished" ? "Run finished" : "Run interrupted"
+    } else if lifecycle == "starting" || readiness == "starting" {
+      primary = nil
+      secondary = []
+      overflow = [.terminateShell, .forceKill]
+      status = "Starting shell…"
+    } else if advancement == "paused_manual" {
+      primary = manualEnabled ? .disableManualInput : .resumeAutomation
+      secondary = attemptRunning ? [.cancelStep] : []
+      overflow = [.restartRun, .terminateShell, .forceKill]
+      status = manualEnabled ? "Manual input enabled — off script" : "Resume required"
+    } else if advancement == "paused_failure" {
+      primary = .retryStep
+      secondary = [.continueRun, .skipStep]
+      overflow = [.restartRun, .terminateShell, .forceKill]
+      status = "Step failed — operator decision required"
+    } else if advancement == "paused_storage" {
+      primary = nil
+      secondary = []
+      overflow = [.terminateShell, .forceKill]
+      status = "Capture storage requires attention"
+    } else if advancement == "paused_unknown" || readiness == "lost" || readiness == "exited" {
+      primary = readiness == "ready" && !manualEnabled ? .resumeAutomation : nil
+      secondary = []
+      overflow = [.restartRun, .terminateShell, .forceKill]
+      status = "Shell outcome or readiness is unknown"
+    } else if advancement == "automatic" && attemptRunning {
+      primary = .cancelStep
+      secondary = []
+      overflow = [.terminateShell, .forceKill]
+      status = "Executing approved step"
+    } else if advancement == "awaiting_approval" {
+      primary = .finishRun
+      secondary = []
+      overflow = [.restartRun, .terminateShell, .forceKill]
+      status = "Approved scope complete"
+    } else {
+      primary = nil
+      secondary = []
+      overflow = [.terminateShell, .forceKill]
+      status = "Run active"
+    }
+  }
+}
+
 public enum ApprovalScope: Equatable, Sendable {
   case one(String)
   case selected([String])

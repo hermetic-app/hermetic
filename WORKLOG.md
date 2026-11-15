@@ -45,8 +45,181 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
 | RELEASE-01 | Produce a self-describing unsigned local candidate and keep signing, notarization, clean-target validation, and publication as separate explicit gates. | Accepted for Stage 08 | [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md) and [Stage 08 release report](docs/validation/stage-08-release-candidate.md). |
 | FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
+| FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Research in progress; not an implementation commitment | Proposed [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md). |
 
 ## Change entries
+
+### FUTURE-VSCODE-001 — 2026-11-15T01:00:00Z — VS Code extension feasibility research
+
+Objective: assess a Visual Studio Code operator frontend using the same shared-service and authority
+principles as the accepted TUI direction, with current official extension API evidence.
+
+Status: complete at 2026-11-15T01:07:00Z; documentation/research only, with no extension or service
+implementation changes.
+
+Planned scope: document feasible VS Code surfaces, extension-host and remote-workspace constraints,
+the required operator-service extraction, terminal-output risks, security invariants, a phased
+prototype sequence, and explicit non-goals. No extension implementation is authorized by this entry.
+
+Outcome and decisions:
+
+- A macOS VS Code Desktop extension is feasible as an operator frontend, but the extension host is
+  unsuitable for ownership of durable runs, PTYs, capture, secure-store access, cleanup jobs, or MCP
+  service lifetime. Extracting a separately supervised, authenticated operator service is the first
+  prerequisite and also benefits the accepted TUI direction.
+- Recommended a local UI extension using native Tree Views plus a constrained review webview/read-only
+  editor. Operator IPC remains separate from MCP authority, and all approval/action checks remain in
+  the service.
+- Initial scope excludes browser VS Code and remote workspaces. Local, remote-service, and split-runner
+  execution are materially different trust models and must not be selected implicitly.
+- Read-only captured output precedes interactive terminal work. Any later terminal must neutralize
+  untrusted control sequences and retain controller-side input generations and origin separation.
+- Defined eight prototype gates covering lifecycle, authority, immutable review, hostile content,
+  concurrency, bounded output, manual input, and packaging.
+
+Verification:
+
+- Cross-checked the recommendation against the implemented AppKit operator boundary, paired MCP
+  boundary, technical specification, and `docs/future/hermetic-tui.md`.
+- Reviewed current official VS Code documentation for extension-host placement, remote extensions,
+  Tree Views, webviews/security, custom editors, Workspace Trust, SecretStorage, terminals, and
+  pseudoterminals; direct reference links are recorded in the new document.
+- `git diff --check` passed. No build or runtime tests were run because this task changes research
+  documentation and the worklog only.
+
+### UI-026 — 2026-11-14T07:48:00Z — compact immutable-version picker
+
+Objective: replace the dedicated versions table pane with a version dropdown immediately before
+the Mark Reviewed button, defaulting each runbook to its newest immutable version.
+
+Status: complete at 2026-11-14T07:47:00Z.
+
+Planned scope: preserve version review, comparison, approval invalidation, and refresh semantics;
+make newest-first ordering explicit rather than relying on service response order; rebuild and
+inspect the compact review header.
+
+Actual changes and decisions:
+
+- Removed the standalone immutable-versions split pane and its table delegate paths. Added an
+  accessibility-labelled version popup as the first control in the review header, immediately
+  followed by Mark Reviewed and then the parser findings summary.
+- Initial runbook selection chooses popup index zero. This is an explicit use of the repository's
+  `list_versions` contract, which orders by creation time descending and SQLite row ID descending;
+  the row-ID tie-breaker correctly handles versions created within the same timestamp precision.
+- Catalog refresh preserves the currently selected stable version ID if it still exists, while a
+  newly selected runbook defaults to its newest version. Version changes continue through the same
+  `state.selectVersion` path, so stale approvals are invalidated exactly as before. Added a stale
+  asynchronous-response guard so rapidly changing the dropdown cannot render a prior selection.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 14 native state tests passed.
+- Strict Swift formatting and `git diff --check` passed.
+- Inspected the rebuilt app accessibility tree. The former version table/split is absent; the review
+  header exposes “Immutable runbook version” before Mark Reviewed, and it initially displays the
+  first/newest version returned by the repository.
+
+### UI-025 — 2026-11-14T07:44:00Z — fill the operator window vertically
+
+Objective: remove the unused area below the main workspace so the split-view content consumes all
+available space above the status bar at every supported window size.
+
+Status: complete at 2026-11-14T07:42:00Z.
+
+Planned scope: replace the root stack's intrinsic-size allocation with explicit edge constraints,
+rebuild the native app, and inspect the resulting window geometry without changing pane behavior.
+
+Root cause and actual change: the root `NSStackView` was allowed to size the split-controller view
+from its intrinsic fitting size, leaving unused space when the window was taller. The window now
+hosts the workspace and status label directly: the workspace is constrained to every top/side edge
+and to the status label's top edge, while the status label is pinned to the bottom edge. This makes
+the workspace absorb all remaining height and preserves the status bar's intrinsic height.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 14 native state tests passed.
+- Strict Swift format lint passed.
+- Inspected the rebuilt app's accessibility geometry at the restored large window size. The review
+  split now extends to the bottom status bar (reported split position 1172 rather than its former
+  280-point preferred height), and the sidebar, version list, review canvas, and inspector all fill
+  the available vertical workspace.
+
+### UI-024 — 2026-11-14T07:10:00Z — Apple-aligned operator UI structural refresh
+
+Objective: restructure the macOS operator around native sidebar, toolbar, inspector, contextual run
+actions, and window-modal secondary workflows while preserving every service-side authority and
+evidence boundary.
+
+Status: complete at 2026-11-14T07:38:00Z — all three UI increments implemented and verified on the
+available macOS 14 arm64 host.
+
+Planned scope:
+
+1. Introduce testable navigation, review-mode, approval-draft, and run-action presentation state;
+   rebuild the window as persistent source-list, version-list, review, inspector, and collapsible
+   terminal panes with menu/toolbar parity.
+2. Move exact steps and run setup into the inspector; replace the dense approval and execution rows
+   with an explicit scope selector and lifecycle-driven contextual actions.
+3. Move complex environment, disclosure, retention, and client workflows from application-modal
+   alerts to sheets/settings panes; finish keyboard, accessibility, appearance, and sizing checks.
+
+Constraints: retain AppKit, the macOS 13 deployment target, the existing bridge payloads, and all
+controller-side approval, input-gating, capture, disclosure, and cleanup enforcement.
+
+Material decisions and actual changes:
+
+- Rebuilt the main window as nested native split views: a source-list sidebar for review, project
+  hierarchy, and recent runs; a persistent immutable-version list; a central review canvas; a
+  collapsible live terminal; and a collapsible inspector. Pane and toolbar configuration use AppKit
+  autosave, while the terminal defaults closed without an active run and opens for live execution.
+- Added a unified customizable toolbar for sidebar, review mode, refresh, terminal, and inspector.
+  Added matching View-menu commands and keyboard equivalents for sidebar, inspector, terminal, and
+  Source/Full Diff/Command Diff modes.
+- Moved exact steps, environment selection/management, cwd, exact settings disclosure, approval
+  scope, live run state, and manual-input controls into the inspector. Exact settings are collapsed
+  by default instead of presenting an unbroken monospaced metadata line.
+- Replaced three approval buttons with one explicit scope selector and Approve action. It defaults
+  to the narrowest selected scope, requires an explicit Whole Runbook choice, resets on version
+  selection, and disables itself without a valid version, environment, and step scope.
+- Added typed `RunActionAvailability` presentation state. Running, failed, manual, storage,
+  unknown, awaiting-finish, and completed states now expose a contextual primary action, limited
+  secondary actions, and escalation/restart commands in More instead of eleven persistent buttons.
+- Made history a sidebar destination and restored annotations, disclosure, and retention actions in
+  its contextual detail header. Settings now uses standard Clients and Storage toolbar panes.
+- Converted environment creation/editing from application-modal alerts to window-modal sheets,
+  retaining in-place validation and the untouched-value preservation contract.
+- Converted project creation/import, environment duplication/deletion, MCP pairing/access/revocation,
+  disclosure preview/release/revocation, export previews/save panels, and retention planning/deletion
+  to asynchronous sheets attached to the operator window. Chained confirmations begin only after
+  their preceding sheet ends, preserving focus and keeping unrelated application windows usable.
+- Kept the Help alert intentionally application-modal because it is a one-action informational
+  message. Kept the live-run close choice synchronous because `windowShouldClose` must return a
+  disposition immediately; controller-side cancellation and delayed close behavior are unchanged.
+- Centralized review-mode menu metadata, pane command keys, minimum window size, and split-view
+  restoration identifiers in the testable operator kit. The app consumes the same contract used by
+  native tests, preventing toolbar/menu and restoration metadata from drifting independently.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed after the completed redesign. The
+  foundation harness, operator bridge smoke, and all 14 native state tests passed. Coverage includes
+  contextual execution actions, manual resume, absence of live controls on finished runs, stable
+  review-mode menu mappings, pane shortcuts, minimum layout, and split-view restoration keys.
+- `cargo check --workspace --all-targets`, Rust formatting, strict Swift format lint, and
+  `git diff --check` passed before final reconciliation.
+- Launched the rebuilt bundle and inspected its rendered window plus accessibility tree. The source
+  list exposes project/session/runbook and recent-run hierarchy; version and step selection remain
+  persistent; toolbar controls, inspector fields, approval scope, manual gate, status, and history
+  destinations are accessibility-visible.
+- `cargo check --workspace --all-targets`, `cargo fmt --all --check`, strict Swift format lint, and
+  `git diff --check` passed in final reconciliation.
+
+Limitations: macOS 13 runtime testing remains unavailable on this host. Full Keyboard Access,
+VoiceOver speech output, increased contrast, and reduced-transparency system settings were not
+toggled because that would alter the user's global accessibility configuration; the available
+accessibility-tree inspection passed and the UI uses semantic AppKit controls and system colors.
 
 ### UI-023 — 2026-11-14T06:58:00Z — preserve untouched environment values
 
