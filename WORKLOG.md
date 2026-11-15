@@ -49,6 +49,92 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-034 — 2026-11-15T03:07:30Z — independently sizable inspector sections
+
+Objective: divide the right inspector into Step, Environment, and Manual Run sections whose heights
+can be adjusted and restored independently.
+
+Status: complete at 2026-11-15T03:09:27Z.
+
+Planned scope: introduce a retained vertical inspector split controller, group the existing controls
+under the three requested sections, make each section independently scrollable, persist divider
+positions with a stable autosave key, and verify resize and relaunch restoration in the native app.
+
+Actual changes and decisions:
+
+- Replaced the single inspector scroll document with a retained horizontal-divider split controller
+  containing Step, Environment, and Manual Run sections. Each section has its own top-aligned scroll
+  view and a minimum useful height.
+- Step contains exact executable steps and approval scope/action. Environment contains environment
+  selection/management, initial cwd, and execution details. Manual Run contains current run state,
+  contextual run actions, and the off-script input/resume controls.
+- Added a stable inspector split autosave name to the shared layout contract. AppKit now persists
+  both section dividers independently and restores them without coupling them to main-window sizing.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 17 native tests passed. The layout contract test now covers the inspector autosave
+  key.
+- Relaunched the rebuilt app and visually confirmed all three labelled, independently scrolling
+  sections. Dragged the Step/Environment divider from 754 to 448 points and the
+  Environment/Manual Run divider from 516 to 348 points, then relaunched; both exact divider
+  positions were restored.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-033 — 2026-11-15T03:00:19Z — repair inspector layout regression
+
+Objective: restore the main window's normal resizable height while retaining top-aligned inspector
+content.
+
+Status: complete at 2026-11-15T03:02:18Z.
+
+Planned scope: remove the scroll-document-to-viewport height constraint that entered the window's
+Auto Layout sizing graph, align short inspector documents through the clip view instead, repair any
+invalid undersized frame already saved by the affected build, and visually verify resizing.
+
+Root cause and actual change: UI-032's required document-height constraint connected the inspector
+stack to its enclosing clip view and fed that relationship into the main window's sizing graph. It
+collapsed the autosaved window height and prevented normal resizing. The constraint is removed.
+A dedicated inspector scroll view now sizes its document frame outside Auto Layout to the larger of
+the viewport or the content's fitting height, so top gravity works and overflow still scrolls. At
+startup, the app also raises any invalid frame saved by the affected build to the established
+minimum window size while preserving its top edge.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 17 native tests passed.
+- Relaunched the exact rebuilt bundle from the previously collapsed saved state. The window restored
+  to normal height, the inspector controls rendered at the top with empty space beneath, and a live
+  bottom-right-corner drag resized the window successfully. Restored the prior larger size afterward.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-032 — 2026-11-15T02:55:58Z — top-align inspector content
+
+Objective: align the right inspector pane's content to the top of the available viewport.
+
+Status: complete at 2026-11-15T02:58:40Z.
+
+Planned scope: give the inspector scroll view a top-oriented document container, retain scrolling
+when the controls exceed the viewport, and verify the rebuilt native layout without changing the
+inspector's controls or actions.
+
+Root cause and actual change: the inspector controls were added to the vertical stack's default
+gravity area, and its document view could remain shorter than the scroll viewport. The inspector
+now assigns its controls to AppKit's explicit top gravity area and constrains the document stack to
+be at least as tall as the viewport. Extra space therefore remains below the controls, while the
+stack can still grow beyond the viewport and scroll normally.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 17 native tests passed.
+- Relaunched the rebuilt bundle and confirmed through the native accessibility hierarchy that the
+  complete inspector control sequence remains present inside its scroll area after the layout
+  change.
+- Strict Swift format lint and `git diff --check` passed.
+
 ### UI-031 — 2026-11-15T02:26:54Z — preserve terminal visibility during live runs
 
 Objective: keep the Live Terminal show/hide control effective after a step starts running.

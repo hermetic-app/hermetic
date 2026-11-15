@@ -54,6 +54,21 @@ private final class CompactSelectionRowView: NSTableRowView {
   }
 }
 
+private final class TopAlignedScrollView: NSScrollView {
+  override func tile() {
+    super.tile()
+    guard let documentView else { return }
+    let viewportSize = contentSize
+    documentView.setFrameSize(
+      NSSize(width: viewportSize.width, height: documentView.frame.height))
+    documentView.layoutSubtreeIfNeeded()
+    documentView.setFrameSize(
+      NSSize(
+        width: viewportSize.width,
+        height: max(viewportSize.height, documentView.fittingSize.height)))
+  }
+}
+
 @MainActor
 private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
   NSTableViewDelegate, NSTextFieldDelegate
@@ -460,6 +475,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var lastCatalogRefresh = Date.distantPast
   private let workspaceSplitController = NSSplitViewController()
   private let reviewSplitController = NSSplitViewController()
+  private let inspectorSplitController = NSSplitViewController()
   private var sidebarItem: NSSplitViewItem?
   private var inspectorItem: NSSplitViewItem?
   private var terminalItem: NSSplitViewItem?
@@ -537,6 +553,14 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     window.minSize = NSSize(
       width: OperatorLayoutContract.minimumWindowWidth,
       height: OperatorLayoutContract.minimumWindowHeight)
+    if window.frame.width < window.minSize.width || window.frame.height < window.minSize.height {
+      var repairedFrame = window.frame
+      let savedTopEdge = repairedFrame.maxY
+      repairedFrame.size.width = max(repairedFrame.width, window.minSize.width)
+      repairedFrame.size.height = max(repairedFrame.height, window.minSize.height)
+      repairedFrame.origin.y = savedTopEdge - repairedFrame.height
+      window.setFrame(repairedFrame, display: false)
+    }
 
     projectPopup.target = self
     projectPopup.action = #selector(projectChanged)
@@ -803,8 +827,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     moreRunActions.action = #selector(performMoreRunAction)
     moreRunActions.isHidden = true
 
-    let stepsPane = labeledPane(
-      title: "Executable Steps", content: tablePane(stepsTable, title: "Exact executable steps"))
+    let stepsPane = tablePane(stepsTable, title: "Exact executable steps")
     stepsPane.heightAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
     let environmentRow = NSStackView(views: [label("Environment"), environmentPopup])
     environmentRow.spacing = 6
@@ -831,19 +854,47 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     executionDetailsToggle.target = self
     executionDetailsToggle.action = #selector(toggleExecutionDetails)
     executionDetailsToggle.setAccessibilityLabel("Show or hide exact execution details")
-    let stack = NSStackView(views: [
-      stepsPane, environmentRow, button("Manage Environments…", #selector(manageEnvironments)),
-      cwdStack, executionDetailsToggle, settings, approvalRow, runStateLabel, runActions,
-      manualStack,
-    ])
+    let stepSection = inspectorSection(title: "Step", views: [stepsPane, approvalRow])
+    let environmentSection = inspectorSection(
+      title: "Environment",
+      views: [
+        environmentRow, button("Manage Environments…", #selector(manageEnvironments)), cwdStack,
+        executionDetailsToggle, settings,
+      ])
+    let manualRunSection = inspectorSection(
+      title: "Manual Run", views: [runStateLabel, runActions, manualStack])
+
+    let splitController = inspectorSplitController
+    splitController.splitView.isVertical = false
+    splitController.splitView.dividerStyle = .thin
+    splitController.splitView.autosaveName = OperatorLayoutContract.inspectorAutosaveName
+    let sections: [(view: NSView, minimum: CGFloat, fraction: CGFloat)] = [
+      (stepSection, 150, 0.36),
+      (environmentSection, 210, 0.40),
+      (manualRunSection, 140, 0.24),
+    ]
+    for section in sections {
+      let item = NSSplitViewItem(viewController: viewController(section.view))
+      item.minimumThickness = section.minimum
+      item.preferredThicknessFraction = section.fraction
+      splitController.addSplitViewItem(item)
+    }
+    return splitController.view
+  }
+
+  private func inspectorSection(title: String, views: [NSView]) -> NSView {
+    let heading = NSTextField(labelWithString: title)
+    heading.font = .systemFont(ofSize: 12, weight: .semibold)
+    heading.textColor = .secondaryLabelColor
+    let stack = NSStackView()
     stack.orientation = .vertical
+    stack.setViews([heading] + views, in: .top)
     stack.alignment = .leading
     stack.spacing = 9
     stack.edgeInsets = NSEdgeInsets(top: 10, left: 10, bottom: 10, right: 10)
-    let scroll = NSScrollView()
+    let scroll = TopAlignedScrollView()
     scroll.hasVerticalScroller = true
     scroll.documentView = stack
-    stack.widthAnchor.constraint(equalTo: scroll.contentView.widthAnchor).isActive = true
     return scroll
   }
 

@@ -35,6 +35,7 @@ public enum OperatorLayoutContract {
   public static let minimumWindowHeight = 680
   public static let workspaceAutosaveName = "HermeticWorkspaceSplitView"
   public static let reviewTerminalAutosaveName = "HermeticReviewTerminalSplitView"
+  public static let inspectorAutosaveName = "HermeticInspectorSectionSplitView"
 }
 
 public enum TerminalPaneMode: String, Equatable, Sendable {
