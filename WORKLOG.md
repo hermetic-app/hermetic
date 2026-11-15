@@ -49,6 +49,38 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-037 — 2026-11-15T03:21:21Z — bind approval dropdown to exact scope
+
+Objective: ensure the approval dropdown reliably submits the displayed one-step, selected-steps, or
+whole-runbook scope.
+
+Status: complete at 2026-11-15T03:23:43Z.
+
+Planned scope: replace mutable popup-title/index behavior with a stable tested scope choice, stop
+table selection updates from silently changing the chosen mode, retain dynamic count labels by
+updating the three existing menu items, and verify exact request mapping for every choice.
+
+Root cause and actual changes:
+
+- AppKit's `NSPopUpButton.title` setter appends a new menu item when the requested title does not
+  match an existing item. Each count-label refresh therefore created a fourth item and selected
+  index 3; the approval switch treated every unknown index as its default one-step case.
+- Added a stable `ApprovalScopeChoice` model that converts the three fixed popup indexes into exact
+  ordered `ApprovalScope` values. The approve action now constructs and submits that value directly.
+- Dynamic counts now update the titles of the three existing menu items rather than the popup title.
+  Table selection changes no longer silently switch between one-step and selected-steps modes, and
+  button availability is derived from whether the chosen scope can produce a valid approval.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 18 native tests passed. The new regression test checks one-step, noncontiguous
+  selected-step, and whole-runbook mapping against exact ordered IDs.
+- Reproduced the original AppKit behavior in isolation: setting `popup.title` changed a three-item
+  popup's selected index from 2 to 3. Verified the replacement item-title updates retain exactly
+  three items, selected index 2, and the displayed `Whole Runbook (5)` title.
+- Strict Swift format lint and `git diff --check` passed.
+
 ### UI-036 — 2026-11-15T03:18:17Z — strengthen sidebar section headings
 
 Objective: slightly increase the section-name font size on both sidebars.

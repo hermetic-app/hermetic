@@ -164,6 +164,35 @@ public enum ApprovalScope: Equatable, Sendable {
   }
 }
 
+public enum ApprovalScopeChoice: Int, CaseIterable, Equatable, Sendable {
+  case one
+  case selected
+  case all
+
+  public static func titles(stepCount: Int, selectedCount: Int) -> [String] {
+    [
+      selectedCount == 1 ? "Selected Step" : "Select a Step",
+      "Selected Steps (\(selectedCount))",
+      "Whole Runbook (\(stepCount))",
+    ]
+  }
+
+  public func scope(stepIDs: [String], selectedIndexes: IndexSet) -> ApprovalScope? {
+    switch self {
+    case .one:
+      guard let index = selectedIndexes.first, stepIDs.indices.contains(index) else { return nil }
+      return .one(stepIDs[index])
+    case .selected:
+      let selectedIDs = selectedIndexes.compactMap {
+        stepIDs.indices.contains($0) ? stepIDs[$0] : nil
+      }
+      return selectedIDs.isEmpty ? nil : .selected(selectedIDs)
+    case .all:
+      return stepIDs.isEmpty ? nil : .all(stepIDs)
+    }
+  }
+}
+
 public struct ApprovalSnapshot: Equatable, Sendable {
   public let versionID: String
   public let environmentRevisionID: String

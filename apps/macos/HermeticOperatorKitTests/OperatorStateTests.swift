@@ -122,6 +122,22 @@ final class OperatorStateTests: XCTestCase {
     XCTAssertNil(state.approval)
   }
 
+  func testApprovalDropdownChoicesMapToExactDisplayedScope() {
+    let stepIDs = ["a", "b", "c"]
+    let selected = IndexSet([0, 2])
+    XCTAssertEqual(
+      ApprovalScopeChoice.titles(stepCount: 3, selectedCount: 2),
+      ["Select a Step", "Selected Steps (2)", "Whole Runbook (3)"])
+    XCTAssertEqual(
+      ApprovalScopeChoice.one.scope(stepIDs: stepIDs, selectedIndexes: selected), .one("a"))
+    XCTAssertEqual(
+      ApprovalScopeChoice.selected.scope(stepIDs: stepIDs, selectedIndexes: selected),
+      .selected(["a", "c"]))
+    XCTAssertEqual(
+      ApprovalScopeChoice.all.scope(stepIDs: stepIDs, selectedIndexes: selected),
+      .all(["a", "b", "c"]))
+  }
+
   func testManualInputDisableRequiresExplicitResumeAndBlocksPasteRace() {
     var state = OperatorViewState()
     XCTAssertFalse(state.acceptsKeyboardOrPaste)

@@ -2468,52 +2468,33 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  @objc private func approveOne() {
-    let row = max(0, stepsTable.selectedRow)
-    guard row < steps.count else { return }
-    prepareAndApprove(.one(string(steps[row], "step_id")))
-  }
-  @objc private func approveSelected() {
-    let ids = stepsTable.selectedRowIndexes.compactMap {
-      $0 < steps.count ? string(steps[$0], "step_id") : nil
-    }
-    guard !ids.isEmpty else {
-      status.stringValue = "Select one or more exact steps"
-      return
-    }
-    prepareAndApprove(.selected(ids))
-  }
-  @objc private func approveAll() { prepareAndApprove(.all(steps.map { string($0, "step_id") })) }
-
   @objc private func approvalScopeChanged() { updateApprovalControls() }
 
   @objc private func approveConfiguredScope() {
-    switch approvalScopePopup.indexOfSelectedItem {
-    case 2: approveAll()
-    case 1: approveSelected()
-    default: approveOne()
-    }
+    guard let choice = ApprovalScopeChoice(rawValue: approvalScopePopup.indexOfSelectedItem),
+      let scope = choice.scope(
+        stepIDs: steps.map { string($0, "step_id") },
+        selectedIndexes: stepsTable.selectedRowIndexes)
+    else { return }
+    prepareAndApprove(scope)
   }
 
   private func updateApprovalControls() {
     let selectedCount = stepsTable.selectedRowIndexes.count
-    if approvalScopePopup.indexOfSelectedItem == 0 && selectedCount > 1 {
-      approvalScopePopup.selectItem(at: 1)
-    } else if approvalScopePopup.indexOfSelectedItem == 1 && selectedCount == 1 {
-      approvalScopePopup.selectItem(at: 0)
+    let titles = ApprovalScopeChoice.titles(stepCount: steps.count, selectedCount: selectedCount)
+    for (index, title) in titles.enumerated() {
+      approvalScopePopup.item(at: index)?.title = title
     }
-    let scopeDescription: String
-    switch approvalScopePopup.indexOfSelectedItem {
-    case 2: scopeDescription = "Whole Runbook (\(steps.count))"
-    case 1: scopeDescription = "Selected Steps (\(selectedCount))"
-    default: scopeDescription = selectedCount == 1 ? "Selected Step" : "Select a Step"
-    }
-    approvalScopePopup.title = scopeDescription
     approveButton.title = "Approve"
+    let scopeAvailable =
+      ApprovalScopeChoice(rawValue: approvalScopePopup.indexOfSelectedItem)?
+      .scope(
+        stepIDs: steps.map { string($0, "step_id") },
+        selectedIndexes: stepsTable.selectedRowIndexes) != nil
     approveButton.isEnabled =
       state.serviceAvailable && state.selectedVersionID != nil
       && environmentRevisionID() != nil
-      && (approvalScopePopup.indexOfSelectedItem == 2 ? !steps.isEmpty : selectedCount > 0)
+      && scopeAvailable
   }
 
   private func sendIntent(_ action: String) {
