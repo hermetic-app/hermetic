@@ -3,6 +3,45 @@ import XCTest
 @testable import HermeticOperatorKit
 
 final class OperatorStateTests: XCTestCase {
+  func testTerminalAutoRevealOccursOnlyOnceForEachLiveRun() {
+    var state = TerminalAutoRevealState()
+    XCTAssertFalse(state.shouldReveal(runID: "run-1", isLive: false))
+    XCTAssertTrue(state.shouldReveal(runID: "run-1", isLive: true))
+    XCTAssertFalse(state.shouldReveal(runID: "run-1", isLive: true))
+    XCTAssertFalse(state.shouldReveal(runID: "run-1", isLive: false))
+    XCTAssertTrue(state.shouldReveal(runID: "run-2", isLive: true))
+  }
+
+  func testTerminalPaneDefaultsToFourRowsAtEachExtreme() {
+    let compact = TerminalPaneSizing.targetHeight(
+      mode: .compact, availableHeight: 800, lineHeight: 16, terminalChromeHeight: 40,
+      reviewChromeHeight: 34, dividerThickness: 1, savedCompactHeight: nil,
+      savedExpandedHeight: nil)
+    XCTAssertEqual(compact, 104)
+    let expanded = TerminalPaneSizing.targetHeight(
+      mode: .expanded, availableHeight: 800, lineHeight: 16, terminalChromeHeight: 40,
+      reviewChromeHeight: 34, dividerThickness: 1, savedCompactHeight: nil,
+      savedExpandedHeight: nil)
+    XCTAssertEqual(expanded, 701)
+  }
+
+  func testTerminalPaneUsesSavedSizesAndClampsToAvailableSpace() {
+    XCTAssertEqual(TerminalPaneMode.compact.toggled, .expanded)
+    XCTAssertEqual(TerminalPaneMode.expanded.toggled, .compact)
+    XCTAssertEqual(
+      TerminalPaneSizing.targetHeight(
+        mode: .compact, availableHeight: 900, lineHeight: 15, terminalChromeHeight: 40,
+        reviewChromeHeight: 35, dividerThickness: 1, savedCompactHeight: 180,
+        savedExpandedHeight: 650),
+      180)
+    XCTAssertEqual(
+      TerminalPaneSizing.targetHeight(
+        mode: .expanded, availableHeight: 500, lineHeight: 15, terminalChromeHeight: 40,
+        reviewChromeHeight: 35, dividerThickness: 1, savedCompactHeight: 180,
+        savedExpandedHeight: 650),
+      404)
+  }
+
   func testReviewModesHaveStableMenuParity() {
     XCTAssertEqual(
       ReviewPresentationMode.allCases.map(\.title), ["Source", "Full Diff", "Command Diff"])

@@ -415,6 +415,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let findings = NSTextField(wrappingLabelWithString: "No version selected")
   private let status = NSTextField(wrappingLabelWithString: "Starting local operator service…")
   private let terminal = TerminalView(frame: .zero)
+  private let terminalSizeButton = NSButton(
+    image: NSImage(), target: nil, action: nil)
   private let manual = NSButton(
     checkboxWithTitle: "Allow manual terminal input — off script", target: nil, action: nil)
   private let resume = NSButton(title: "Resume automation", target: nil, action: nil)
@@ -446,6 +448,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var activeRunID: String?
   private var selectedHistoryRunID: String?
   private var activeRunIsLive = false
+  private var terminalAutoRevealState = TerminalAutoRevealState()
   private var currentCWD = "unknown"
   private var shellVersion = "detect at prepare"
   private var clientSuggestedCWD: String?
@@ -455,9 +458,15 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var mcpSocketPath = ""
   private var mcpExecutablePath = ""
   private var lastCatalogRefresh = Date.distantPast
+  private let workspaceSplitController = NSSplitViewController()
+  private let reviewSplitController = NSSplitViewController()
   private var sidebarItem: NSSplitViewItem?
   private var inspectorItem: NSSplitViewItem?
   private var terminalItem: NSSplitViewItem?
+  private var terminalPaneMode =
+    TerminalPaneMode(
+      rawValue: UserDefaults.standard.string(forKey: "HermeticTerminalPaneMode") ?? "")
+    ?? .compact
   private var currentPrimaryRunAction: RunAction?
   private var secondaryRunActionByTag: [Int: RunAction] = [:]
   private var overflowRunActions: [RunAction] = []
@@ -535,7 +544,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     sessionPopup.action = #selector(sessionChanged)
     runbookPopup.target = self
     runbookPopup.action = #selector(runbookChanged)
-    let outer = NSSplitViewController()
+    let outer = workspaceSplitController
     outer.splitView.isVertical = true
     outer.splitView.dividerStyle = .thin
     outer.splitView.autosaveName = OperatorLayoutContract.workspaceAutosaveName
@@ -546,12 +555,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     sidebarItem = sidebar
     outer.addSplitViewItem(sidebar)
 
-    let detail = NSSplitViewController()
+    let detail = reviewSplitController
     detail.splitView.isVertical = false
     detail.splitView.dividerStyle = .thin
     detail.splitView.autosaveName = OperatorLayoutContract.reviewTerminalAutosaveName
     let reviewItem = NSSplitViewItem(viewController: viewController(readerPane()))
-    reviewItem.minimumThickness = 280
+    reviewItem.minimumThickness = terminalReviewMinimumHeight
     detail.addSplitViewItem(reviewItem)
 
     terminal.terminalDelegate = self
@@ -560,13 +569,21 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     terminal.setAccessibilityLabel("Masked live terminal output")
     terminal.translatesAutoresizingMaskIntoConstraints = false
-    terminal.heightAnchor.constraint(greaterThanOrEqualToConstant: 160).isActive = true
-    let terminalContainer = labeledPane(title: "Live Terminal", content: terminal)
+    terminalSizeButton.target = self
+    terminalSizeButton.action = #selector(toggleTerminalSize)
+    terminalSizeButton.bezelStyle = .texturedRounded
+    terminalSizeButton.controlSize = .small
+    updateTerminalSizeButton()
+    let terminalContainer = labeledPane(
+      title: "Live Terminal", content: terminal, titleAccessory: terminalSizeButton)
     let terminalSplitItem = NSSplitViewItem(viewController: viewController(terminalContainer))
-    terminalSplitItem.minimumThickness = 160
+    terminalSplitItem.minimumThickness = terminalCompactMinimumHeight
     terminalSplitItem.canCollapse = true
     terminalItem = terminalSplitItem
     detail.addSplitViewItem(terminalSplitItem)
+    NotificationCenter.default.addObserver(
+      self, selector: #selector(terminalSplitDidResize(_:)),
+      name: NSSplitView.didResizeSubviewsNotification, object: detail.splitView)
     terminalSplitItem.isCollapsed = true
     let detailItem = NSSplitViewItem(viewController: detail)
     detailItem.minimumThickness = 430
@@ -614,11 +631,38 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     return controller
   }
 
-  private func labeledPane(title: String, content: NSView) -> NSView {
+  private func labeledPane(
+    title: String, content: NSView, titleAccessory: NSView? = nil
+  ) -> NSView {
     let heading = NSTextField(labelWithString: title)
     heading.font = .systemFont(ofSize: 12, weight: .semibold)
     heading.textColor = .secondaryLabelColor
-    let stack = NSStackView(views: [heading, content])
+    let titleView: NSView
+    if let titleAccessory {
+      let titleRow = NSView()
+      heading.translatesAutoresizingMaskIntoConstraints = false
+      titleAccessory.translatesAutoresizingMaskIntoConstraints = false
+      titleRow.addSubview(heading)
+      titleRow.addSubview(titleAccessory)
+      NSLayoutConstraint.activate([
+        titleRow.heightAnchor.constraint(equalToConstant: 22),
+        heading.centerXAnchor.constraint(equalTo: titleRow.centerXAnchor),
+        heading.centerYAnchor.constraint(equalTo: titleRow.centerYAnchor),
+        heading.leadingAnchor.constraint(greaterThanOrEqualTo: titleRow.leadingAnchor),
+        heading.trailingAnchor.constraint(
+          lessThanOrEqualTo: titleAccessory.leadingAnchor, constant: -8),
+        titleAccessory.trailingAnchor.constraint(equalTo: titleRow.trailingAnchor),
+        titleAccessory.centerYAnchor.constraint(equalTo: titleRow.centerYAnchor),
+      ])
+      titleView = titleRow
+    } else {
+      titleView = heading
+    }
+    titleView.setContentHuggingPriority(.required, for: .vertical)
+    titleView.setContentCompressionResistancePriority(.required, for: .vertical)
+    content.setContentHuggingPriority(.defaultLow, for: .vertical)
+    content.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    let stack = NSStackView(views: [titleView, content])
     stack.orientation = .vertical
     stack.spacing = 5
     stack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
@@ -876,7 +920,87 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc func toggleSidebar() { sidebarItem?.isCollapsed.toggle() }
   @objc func toggleInspector() { inspectorItem?.isCollapsed.toggle() }
-  @objc func toggleTerminal() { terminalItem?.isCollapsed.toggle() }
+  @objc func toggleTerminal() {
+    guard let terminalItem else { return }
+    if terminalItem.isCollapsed {
+      showTerminalRestoringSize()
+    } else {
+      terminalItem.isCollapsed = true
+    }
+  }
+
+  @objc private func toggleTerminalSize() {
+    terminalPaneMode = terminalPaneMode.toggled
+    UserDefaults.standard.set(terminalPaneMode.rawValue, forKey: "HermeticTerminalPaneMode")
+    updateTerminalSizeButton()
+    showTerminalRestoringSize()
+  }
+
+  private var terminalLineHeight: CGFloat {
+    ceil(
+      (terminal.font.ascender - terminal.font.descender + terminal.font.leading)
+        * terminal.lineSpacing)
+  }
+
+  private var terminalChromeHeight: CGFloat { 8 + 22 + 5 + 8 }
+  private var reviewChromeHeight: CGFloat { 31 }
+  private var terminalCompactMinimumHeight: CGFloat {
+    terminalChromeHeight + (4 * terminalLineHeight)
+  }
+  private var terminalReviewMinimumHeight: CGFloat {
+    reviewChromeHeight + (4 * terminalLineHeight)
+  }
+
+  private func savedTerminalHeight(for mode: TerminalPaneMode) -> Double? {
+    let key =
+      mode == .compact ? "HermeticTerminalCompactHeight" : "HermeticTerminalExpandedHeight"
+    guard UserDefaults.standard.object(forKey: key) != nil else { return nil }
+    return UserDefaults.standard.double(forKey: key)
+  }
+
+  private func showTerminalRestoringSize() {
+    guard let terminalItem else { return }
+    terminalItem.isCollapsed = false
+    DispatchQueue.main.async { [weak self] in self?.applyTerminalPaneHeight() }
+  }
+
+  private func applyTerminalPaneHeight() {
+    let splitView = reviewSplitController.splitView
+    splitView.layoutSubtreeIfNeeded()
+    let availableHeight = splitView.bounds.height
+    guard availableHeight > 0 else { return }
+    let targetHeight = TerminalPaneSizing.targetHeight(
+      mode: terminalPaneMode, availableHeight: availableHeight, lineHeight: terminalLineHeight,
+      terminalChromeHeight: terminalChromeHeight, reviewChromeHeight: reviewChromeHeight,
+      dividerThickness: splitView.dividerThickness,
+      savedCompactHeight: savedTerminalHeight(for: .compact),
+      savedExpandedHeight: savedTerminalHeight(for: .expanded))
+    splitView.setPosition(
+      availableHeight - splitView.dividerThickness - targetHeight, ofDividerAt: 0)
+  }
+
+  private func updateTerminalSizeButton() {
+    let actionName = terminalPaneMode == .compact ? "Expand" : "Compact"
+    let symbolName =
+      terminalPaneMode == .compact
+      ? "arrow.up.left.and.arrow.down.right" : "arrow.down.right.and.arrow.up.left"
+    terminalSizeButton.image = NSImage(
+      systemSymbolName: symbolName, accessibilityDescription: "\(actionName) Live Terminal")
+    terminalSizeButton.toolTip = "\(actionName) Live Terminal"
+    terminalSizeButton.setAccessibilityLabel("\(actionName) Live Terminal")
+  }
+
+  @objc private func terminalSplitDidResize(_ notification: Notification) {
+    guard terminalItem?.isCollapsed == false,
+      NSApp.currentEvent?.type == .leftMouseDragged,
+      let height = terminalItem?.viewController.view.frame.height,
+      height > 0
+    else { return }
+    let key =
+      terminalPaneMode == .compact
+      ? "HermeticTerminalCompactHeight" : "HermeticTerminalExpandedHeight"
+    UserDefaults.standard.set(Double(height), forKey: key)
+  }
   func selectReviewMode(_ index: Int) {
     mode.selectedSegment = index
     readerModeChanged()
@@ -2487,7 +2611,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       RunActionAvailability(
         lifecycle: lifecycle, advancement: advancement, readiness: readiness,
         attemptRunning: attemptRunning, manualEnabled: run["manual_enabled"] as? Bool == true))
-    if activeRunIsLive { terminalItem?.isCollapsed = false }
+    if terminalAutoRevealState.shouldReveal(
+      runID: string(run, "id"), isLive: activeRunIsLive)
+    {
+      showTerminalRestoringSize()
+    }
     updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
   }
 

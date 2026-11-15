@@ -45,9 +45,146 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
 | RELEASE-01 | Produce a self-describing unsigned local candidate and keep signing, notarization, clean-target validation, and publication as separate explicit gates. | Accepted for Stage 08 | [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md) and [Stage 08 release report](docs/validation/stage-08-release-candidate.md). |
 | FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
-| FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Research in progress; not an implementation commitment | Proposed [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md). |
+| FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; no implementation authorized | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md). |
 
 ## Change entries
+
+### UI-031 — 2026-11-15T02:26:54Z — preserve terminal visibility during live runs
+
+Objective: keep the Live Terminal show/hide control effective after a step starts running.
+
+Status: complete at 2026-11-15T02:27:42Z.
+
+Planned scope: reveal the terminal automatically only on the first live update for each run, allow
+later polling to update run state without overriding operator-controlled visibility, and add a
+native state regression test for repeated live updates and subsequent runs.
+
+Root cause and actual change: each polled live `run_detail` called the terminal reveal-and-size
+restoration path, so the next response reversed an operator hide action. A dedicated auto-reveal
+state now permits that transition only once per live run ID. Polling continues to update run status
+and output without changing visibility; a different run still reveals the terminal automatically.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 17 native tests passed.
+- The new state test verifies that a non-live update does not reveal, the first live update does,
+  repeated updates for the same run do not, and a new run reveals normally.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-030 — 2026-11-15T02:20:00Z — restore terminal content after centered header
+
+Objective: correct the centered terminal header layout so SwiftTerm continues to occupy the pane
+below the title row.
+
+Status: complete at 2026-11-15T02:24:00Z.
+
+Planned scope: give the title row a fixed single-line height and explicit vertical layout priorities,
+then verify both compact and expanded terminal content visually.
+
+Root cause and actual change: the centered title container had only a minimum height and no intrinsic
+height, so the vertical stack expanded it to fill the pane and compressed SwiftTerm to zero. The
+title row now has an exact 22-point height with required vertical hugging/compression resistance;
+the terminal content has low hugging/compression priorities and receives all remaining height.
+Horizontal title centering and the trailing resize button constraints are unchanged.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 16 native tests passed.
+- Relaunched the rebuilt bundle and visually verified the black SwiftTerm surface and cursor beneath
+  the centered title in expanded mode. Switched to compact and verified the terminal surface and
+  four-row viewport remained visible there as well.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-029 — 2026-11-15T02:15:00Z — center the Live Terminal title
+
+Objective: return the Live Terminal heading to the horizontal center of its pane without moving the
+trailing compact/expanded control.
+
+Status: complete at 2026-11-15T02:14:00Z.
+
+Planned scope: make the terminal title independent of the accessory button's width, rebuild, and
+visually verify centered text with the resize button still pinned to the trailing edge.
+
+Actual change: replaced the terminal title's sequential horizontal stack with an overlaid title-row
+layout. The heading is constrained to the pane's horizontal center, while the existing size button
+is independently constrained to the trailing edge. A collision constraint protects narrow layouts;
+other labelled panes retain their existing leading headings.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 16 native tests passed.
+- Relaunched the rebuilt bundle, revealed the saved expanded terminal, and visually confirmed that
+  Live Terminal is centered across the terminal pane while Compact Live Terminal remains at the
+  far trailing edge.
+- Strict Swift format lint and `git diff --check` passed.
+
+### UI-028 — 2026-11-15T01:48:00Z — persistent compact/expanded terminal sizes
+
+Objective: add a Live Terminal title control that alternates between persistent compact and
+expanded heights, while keeping terminal visibility independent from its size state.
+
+Status: complete at 2026-11-15T02:11:00Z.
+
+Planned scope: default compact to four terminal rows and expanded to all available space except the
+review header plus four source rows; save manual divider changes into the active size slot; restore
+the prior compact/expanded state after hiding and showing; add sizing-state tests and native visual
+verification.
+
+Actual changes and decisions:
+
+- Added an icon button at the trailing edge of the Live Terminal title. Its action and accessibility
+  label alternate between Expand Live Terminal and Compact Live Terminal.
+- Added a testable compact/expanded sizing model. With no saved values, compact height is the title
+  chrome plus four SwiftTerm rows; expanded height consumes the remaining split except the review
+  header plus four source rows. Targets clamp safely when the window is too small.
+- Persisted compact height, expanded height, and active mode separately in user defaults. Divider
+  drags update only the currently active slot. The terminal font metrics determine row height.
+- Kept visibility independent from size: the existing toolbar/View-menu command only collapses or
+  reveals the terminal, and reveal reapplies the prior mode and its saved height. Opening for a live
+  run uses the same restoration path.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 16 native tests passed. Two new tests cover four-row defaults, mode alternation,
+  saved heights, and window-size clamping.
+- Relaunched the app and inspected it visually and through accessibility. Compact produced a
+  108-point terminal pane; expanded left approximately four source rows above the terminal.
+- Dragged the expanded divider to a custom 296-point split position, hid and restored the terminal,
+  and observed the exact 296-point position return. Switched to compact and back and again observed
+  the saved expanded position, proving that the two stored values remain independent.
+- `cargo check --workspace --all-targets`, `cargo fmt --all --check`, strict Swift format lint, and
+  `git diff --check` passed.
+
+### UI-027 — 2026-11-15T01:14:00Z — restore sidebar toggle ownership
+
+Objective: make the toolbar and View-menu sidebar/inspector controls reliably collapse and restore
+their panes.
+
+Status: complete at 2026-11-15T01:37:00Z.
+
+Planned scope: retain the split-view controllers that own the collapsible items, verify both panes
+through repeated toolbar and keyboard/menu toggles, and preserve autosaved pane configuration.
+
+Root cause and actual change: `buildWindow` retained each `NSSplitViewItem` but created both owning
+`NSSplitViewController` instances as local variables. After construction, AppKit kept their views
+visible but the controllers could be deallocated, so changing an item's `isCollapsed` state had no
+controller available to perform the layout transition. `OperatorController` now retains the
+workspace and review/terminal split controllers for the complete window lifetime. Toolbar and View
+menu actions continue to share the same toggle methods and autosave identifiers.
+
+Verification:
+
+- `scripts/build-macos.sh && scripts/smoke-macos.sh` passed; the foundation harness, operator bridge
+  smoke, and all 14 native state tests passed.
+- Relaunched the rebuilt bundle and exercised the toolbar controls through the accessibility API.
+  The navigation sidebar disappeared and restored on consecutive Sidebar presses; the inspector
+  disappeared and restored on consecutive Inspector presses. The center review pane expanded into
+  the released space in both cases.
+- Strict Swift format lint and `git diff --check` passed.
 
 ### FUTURE-VSCODE-001 — 2026-11-15T01:00:00Z — VS Code extension feasibility research
 

@@ -37,6 +37,31 @@ public enum OperatorLayoutContract {
   public static let reviewTerminalAutosaveName = "HermeticReviewTerminalSplitView"
 }
 
+public enum TerminalPaneMode: String, Equatable, Sendable {
+  case compact
+  case expanded
+
+  public var toggled: Self { self == .compact ? .expanded : .compact }
+}
+
+public enum TerminalPaneSizing {
+  public static func targetHeight(
+    mode: TerminalPaneMode, availableHeight: Double, lineHeight: Double,
+    terminalChromeHeight: Double, reviewChromeHeight: Double, dividerThickness: Double,
+    savedCompactHeight: Double?, savedExpandedHeight: Double?
+  ) -> Double {
+    let compactDefault = terminalChromeHeight + (4 * lineHeight)
+    let reviewMinimum = reviewChromeHeight + (4 * lineHeight)
+    let maximumTerminalHeight =
+      max(compactDefault, availableHeight - dividerThickness - reviewMinimum)
+    let requested =
+      mode == .compact
+      ? savedCompactHeight ?? compactDefault
+      : savedExpandedHeight ?? maximumTerminalHeight
+    return min(max(requested, compactDefault), maximumTerminalHeight)
+  }
+}
+
 public enum NavigationDestination: Equatable, Sendable {
   case reviewQueue
   case runbook(projectID: String, sessionID: String, runbookID: String)
@@ -170,6 +195,18 @@ public enum ManualInputState: Equatable, Sendable {
   case disabled
   case enabledOffScript
   case disabledResumeRequired
+}
+
+public struct TerminalAutoRevealState: Equatable, Sendable {
+  public private(set) var revealedRunID: String?
+
+  public init() {}
+
+  public mutating func shouldReveal(runID: String, isLive: Bool) -> Bool {
+    guard isLive, revealedRunID != runID else { return false }
+    revealedRunID = runID
+    return true
+  }
 }
 
 public enum CloseDisposition: Equatable, Sendable {
