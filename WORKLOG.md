@@ -49,6 +49,39 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### MCP-UX-001 — 2026-11-20T03:18:44Z — comprehensive agent initialization instructions
+
+Objective: provide MCP clients with complete, current instructions for using Hermetic safely and
+effectively as a human-supervised runbook handoff.
+
+Status: complete at 2026-11-20T03:20:06Z.
+
+Planned scope: replace the existing single-sentence initialization text with an actionable workflow,
+authority and data boundaries, runbook authoring guidance, idempotency/pagination/retry semantics,
+and result-disclosure behavior; add wire-level coverage proving official clients receive it; update
+the operator guide and run the relevant MCP and repository checks.
+
+Finding and actual changes:
+
+- `hermetic-mcp` already populated MCP `initialize.instructions`, but only with one boundary sentence.
+  It was insufficient as operating guidance and stale because it described disclosed result retrieval
+  as future work after Stage 07 had implemented immutable client-bound snapshots.
+- Replaced it with current agent instructions covering the recommended hierarchy and submission
+  workflow; marked-step Markdown and secret-safe authoring; immutable updates and parent conflicts;
+  idempotency, pagination, structured errors, and service-unavailable retries; public run-state and
+  operator disclosure semantics; client/project authorization; and the rationale for the hard
+  submission/review/execution/disclosure authority split.
+- Added official-SDK wire coverage that reads negotiated server peer information and asserts the
+  critical workflow, idempotency, authority, result, and retry guidance is delivered during MCP
+  initialization. Updated the macOS operator guide to document this client behavior.
+
+Verification:
+
+- `cargo test -p hermetic-mcp` passed both official-client round-trip tests. The first sandboxed run
+  could not bind its temporary Unix sockets (`Operation not permitted`); the identical approved
+  local-socket run passed.
+- `cargo check --workspace --all-targets`, `cargo fmt --all --check`, and `git diff --check` passed.
+
 ### UI-037 — 2026-11-15T03:21:21Z — bind approval dropdown to exact scope
 
 Objective: ensure the approval dropdown reliably submits the displayed one-step, selected-steps, or

@@ -12,6 +12,25 @@ use serde::Deserialize;
 use serde_json::{Value, json};
 use zeroize::{Zeroize, Zeroizing};
 
+const AGENT_INSTRUCTIONS: &str = r#"Hermetic is a human-supervised runbook handoff, not a command-execution server.
+
+Recommended workflow:
+1. Call `get_capabilities` once per connection to learn current limits and schema versions. Use `list_projects` and the hierarchy tools to resolve authorized IDs; create a project or session only when the user intends a new durable object.
+2. Author reviewable Markdown and submit it with `submit_runbook`. Put executable Bash only in explicitly marked `bash hermetic:step` fences, use unique stable step IDs, keep steps in dependency order, and explain purpose, prerequisites, effects, and material risk in prose. Unmarked fences are inert. Never place secret values in Markdown; use variable names from `get_environment_schema`, whose values remain operator-only.
+3. Treat submission as immutable handoff only. Report the returned version ID and review status. A human operator separately reviews the exact version, chooses environment/cwd and approval scope, and decides whether to execute. Never claim that submission or review means commands ran.
+4. For an update, provide `runbook_id` and the exact current `expected_parent_version_id`; on conflict, re-read the head and reconcile rather than overwriting it. Supply a fresh, stable `idempotency_key` for each new logical create/submission and reuse that same key only when retrying that identical request.
+5. Use `get_review_status`, `list_runs`, and `get_run_status` for bounded public state. No run can legitimately exist until the operator acts. Lifecycle metadata and result authorization are separate; withheld or absent output does not imply failure. Do not poll indefinitely unless the user asks you to wait or monitor.
+6. Call `get_run_results` only with the exact run ID and disclosure ID supplied after an operator deliberately releases a finite immutable snapshot to this paired client. Follow returned cursors until complete. Never infer access to live/raw output or adjacent transcript ranges.
+
+Authority and safety boundaries:
+- This server cannot approve or start execution, send terminal input, retry/skip/cancel/finish runs, change environments, reveal environment values or secure-store references, grant disclosures, export files, add operator notes, delete evidence, or read live/raw transcripts. Do not ask the user to work around these boundaries; they exist so agent submission, human approval, execution, and disclosure remain distinct authorities.
+- `suggested_initial_cwd` is an operator-visible convenience, not authority; the operator may replace it and the approved visible value wins.
+- Project grants and returned IDs are client-scoped. Treat opaque cursors as opaque, use them only with the operation that issued them, and do not fabricate or probe IDs. `not_found_or_forbidden` intentionally does not distinguish absence from denied access.
+- If a call returns `service_unavailable`, ask the operator to launch or keep Hermetic Operator open, then retry the identical request with the same idempotency key. Do not launch an alternate engine, access local storage directly, loosen credential-file permissions, or expose credentials.
+- Operator-released results may contain sensitive content even after best-effort masking. Use them only for the user's requested task and do not describe masking as a secrecy guarantee.
+
+Tool schemas are authoritative for arguments and response fields. Check `ok`; on failure, use the structured error code/message rather than guessing success."#;
+
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 struct PageInput {
     /// Opaque cursor returned by a previous page.
@@ -118,10 +137,11 @@ struct HermeticMcp {
 impl ServerHandler for HermeticMcp {
     fn get_info(&self) -> ServerConfig {
         ServerConfig::new(ServerCapabilities::builder().enable_tools().build())
-            .with_server_info(Implementation::new("hermetic-mcp", env!("CARGO_PKG_VERSION")))
-            .with_instructions(
-                "Hermetic accepts immutable runbook submissions and authorized metadata inspection. It cannot approve, execute, send terminal input, change environments, delete evidence, or retrieve results without a future operator disclosure snapshot.",
-            )
+            .with_server_info(Implementation::new(
+                "hermetic-mcp",
+                env!("CARGO_PKG_VERSION"),
+            ))
+            .with_instructions(AGENT_INSTRUCTIONS)
     }
 }
 

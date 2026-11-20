@@ -66,6 +66,14 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
 
     let executable = env!("CARGO_BIN_EXE_hermetic-mcp");
     let client = connect(executable, &socket, &paired.path).await?;
+    let server = client.peer_info().expect("server initialization metadata");
+    let instructions = server.instructions.as_deref().expect("agent instructions");
+    assert!(instructions.contains("human-supervised runbook handoff"));
+    assert!(instructions.contains("reuse that same key only when retrying that identical request"));
+    assert!(instructions.contains("human approval, execution, and disclosure remain distinct"));
+    assert!(instructions.contains("get_run_results"));
+    assert!(instructions.contains("service_unavailable"));
+    assert!(!instructions.contains("future operator disclosure snapshot"));
     let tools = client.list_all_tools().await?;
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(names.contains(&"submit_runbook"));

@@ -77,6 +77,12 @@ The MCP host's configuration file and reload procedure are host-specific. After 
 
 Ask the client to call `get_capabilities`, then `list_projects`. The selected project should appear. A newly created project is automatically granted to the creating paired installation.
 
+During MCP initialization, Hermetic also sends agent instructions that describe the recommended
+submission/inspection workflow, marked-step authoring rules, idempotency and conflict handling,
+pagination and retry behavior, result-disclosure semantics, sensitive-data cautions, and the hard
+operator/agent authority boundary. Compatible clients can use these instructions automatically;
+the tool schemas remain authoritative for individual arguments and response fields.
+
 The MCP server exposes these bounded tools:
 
 - `get_capabilities`
