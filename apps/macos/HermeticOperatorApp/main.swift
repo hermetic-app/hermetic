@@ -1399,6 +1399,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   func refreshCatalogNow() {
     lastCatalogRefresh = Date()
     refreshProjectsPreservingSelection()
+    loadRuns()
   }
 
   private func refreshProjectsPreservingSelection() {
@@ -1856,13 +1857,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     request(["type": "runs", "project_id": projectID], reportErrors: false) { [weak self] value in
       guard let self else { return }
       guard selectedID(projectPopup, in: projects) == projectID else { return }
+      let previousSelection = selectedHistoryRunID
+      let previousLifecycles = Dictionary(
+        uniqueKeysWithValues: runs.map { (string($0, "id"), string($0, "lifecycle")) })
       runs = dictionaries(value)
       runHistoryPopup.removeAllItems()
       for run in runs {
-        runHistoryPopup.addItem(
-          withTitle:
-            "\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) · \(string(run, "lifecycle")) · version \(OperatorDisplayFormat.versionID(string(run, "version_id")).prefix(8))"
-        )
+        runHistoryPopup.addItem(withTitle: runHistoryTitle(run))
       }
       let preferred = selectedHistoryRunID ?? activeRunID
       if let index = runs.firstIndex(where: { string($0, "id") == preferred }) {
@@ -1872,10 +1873,38 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         selectedHistoryRunID = nil
         if mode.selectedSegment == 3 { loadHistory() }
       } else {
-        historyRunChanged()
+        let selectedIndex = max(0, runHistoryPopup.indexOfSelectedItem)
+        selectedHistoryRunID = string(runs[selectedIndex], "id")
+        let selectedLifecycleChanged =
+          selectedHistoryRunID.flatMap { id in
+            runs.first(where: { string($0, "id") == id }).map {
+              previousLifecycles[id] != string($0, "lifecycle")
+            }
+          } ?? false
+        if mode.selectedSegment == 3
+          && (previousSelection != selectedHistoryRunID || selectedLifecycleChanged)
+        {
+          loadHistory()
+        }
       }
       rebuildNavigation()
     }
+  }
+
+  private func runHistoryTitle(_ run: [String: Any]) -> String {
+    "\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) · \(string(run, "lifecycle")) · version \(OperatorDisplayFormat.versionID(string(run, "version_id")).prefix(8))"
+  }
+
+  private func updateCachedRunLifecycle(runID: String, lifecycle: String) {
+    guard let index = runs.firstIndex(where: { string($0, "id") == runID }),
+      string(runs[index], "lifecycle") != lifecycle
+    else { return }
+    runs[index]["lifecycle"] = lifecycle
+    if runHistoryPopup.itemArray.indices.contains(index) {
+      runHistoryPopup.item(at: index)?.title = runHistoryTitle(runs[index])
+    }
+    rebuildNavigation()
+    if mode.selectedSegment == 3, selectedHistoryRunID == runID { loadHistory() }
   }
 
   @objc private func historyRunChanged() {
@@ -2738,6 +2767,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let attempts = dictionaries(detail["attempts"] as Any)
     let intervals = dictionaries(detail["manual_intervals"] as Any)
     let lifecycle = string(run, "lifecycle")
+    updateCachedRunLifecycle(runID: string(run, "id"), lifecycle: lifecycle)
     let advancement = string(run, "advancement")
     let capture = string(run, "capture_state")
     let incomplete = capture == "failed" || capture == "incomplete"

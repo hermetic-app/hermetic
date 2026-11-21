@@ -49,6 +49,36 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-047 — 2026-11-21T05:24:00Z — keep Run History lifecycle state current
+
+Objective: update Run History rows and the selected history document as a run moves through its
+lifecycle, without requiring a manual refresh or changing projects.
+
+Status: complete at 2026-11-21T05:25:56Z.
+
+Planned scope: refresh the project-scoped run catalog on the existing bounded catalog interval,
+preserve run selection across refreshes, reload history only when its selected run or lifecycle
+actually changes, and immediately reflect lifecycle changes observed by active-run polling; then
+rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Added the project-scoped run catalog to the existing two-second bounded catalog refresh, so runs
+  not currently attached to the active terminal also receive lifecycle updates.
+- Refactored run-list replacement to preserve the selected run and reload the History document only
+  when selection changes or that selected run's lifecycle changes; unchanged polling does not cause
+  repeated transcript rendering.
+- Active-run detail polling now patches its cached lifecycle immediately, updating both the direct
+  Run History row and legacy run selector before the next bounded catalog refresh.
+- Project guards remain in place so late refresh responses cannot populate History for a project the
+  operator has already left.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-046 — 2026-11-21T05:16:00Z — provide an empty default environment
 
 Objective: let operators approve variable-free runbooks without first performing environment setup
