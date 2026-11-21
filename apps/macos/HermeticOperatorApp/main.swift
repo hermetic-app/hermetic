@@ -19,7 +19,7 @@ private struct EnvironmentVariableDraft {
 }
 
 private final class NavigationNode: NSObject {
-  enum Kind { case section, reviewQueue, project, session, runbook, run }
+  enum Kind { case section, project, session, runbook, run }
   let title: String
   let kind: Kind
   let id: String?
@@ -424,7 +424,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let runHistoryPopup = NSPopUpButton()
   private let versionPopup = NSPopUpButton()
   private let stepsTable = NSTableView()
-  private let reviewOutline = NSOutlineView()
   private let projectsOutline = NSOutlineView()
   private let historyOutline = NSOutlineView()
   private var navigationRoots: [NavigationNode] = []
@@ -705,9 +704,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     splitController.splitView.dividerStyle = .thin
     splitController.splitView.autosaveName = OperatorLayoutContract.navigationAutosaveName
     let sections: [(title: String, outline: NSOutlineView, minimum: CGFloat, fraction: CGFloat)] = [
-      ("Review", reviewOutline, 90, 0.15),
-      ("Projects", projectsOutline, 180, 0.45),
-      ("Run History", historyOutline, 150, 0.40),
+      ("Projects", projectsOutline, 180, 0.55),
+      ("Run History", historyOutline, 150, 0.45),
     ]
     for section in sections {
       let item = NSSplitViewItem(
@@ -1153,11 +1151,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         id: string($0, "id"))
     }
     navigationRoots = [
-      NavigationNode(
-        "Review", kind: .section,
-        children: [
-          NavigationNode("Review Queue", kind: .reviewQueue)
-        ]),
       NavigationNode("Projects", kind: .section, children: projectNodes),
       NavigationNode("Run History", kind: .section, children: runNodes),
     ]
@@ -1170,7 +1163,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private var navigationOutlines: [NSOutlineView] {
-    [reviewOutline, projectsOutline, historyOutline]
+    [projectsOutline, historyOutline]
   }
 
   private func navigationRoot(for outline: NSOutlineView) -> NavigationNode? {

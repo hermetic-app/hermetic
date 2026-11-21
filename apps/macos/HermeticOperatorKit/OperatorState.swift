@@ -95,7 +95,6 @@ public enum TerminalPaneSizing {
 }
 
 public enum NavigationDestination: Equatable, Sendable {
-  case reviewQueue
   case runbook(projectID: String, sessionID: String, runbookID: String)
   case recentRuns
   case run(String)

@@ -49,6 +49,32 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-048 — 2026-11-21T05:30:00Z — remove the empty Review Queue section
+
+Objective: remove the nonfunctional Review Queue from the left sidebar while preserving the actual
+immutable-version review controls in the main reader.
+
+Status: complete at 2026-11-21T05:34:54Z.
+
+Planned scope: remove the Review navigation pane, outline, placeholder node kind, and stale public
+destination case; rebalance the remaining Projects and Run History split sections; then rebuild and
+run native checks.
+
+Actual changes and decisions:
+
+- Removed the Review split section, its outline view, static Review Queue node, node kind, and stale
+  public navigation destination.
+- Rebalanced the independently resizable left sidebar to Projects at 55 percent and Run History at
+  45 percent by default. Existing divider autosave behavior remains in place.
+- Preserved all real review functionality: version selection, source/diff modes, parser findings,
+  and Mark reviewed remain in the main review pane.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-047 — 2026-11-21T05:24:00Z — keep Run History lifecycle state current
 
 Objective: update Run History rows and the selected history document as a run moves through its
