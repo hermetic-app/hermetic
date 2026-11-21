@@ -127,7 +127,9 @@ enum Command {
     Poll {
         milliseconds: u64,
     },
-    Runs,
+    Runs {
+        project_id: String,
+    },
     RunDetail {
         run_id: String,
     },
@@ -482,7 +484,7 @@ impl Bridge {
                 self.engine
                     .poll(Duration::from_millis(milliseconds.min(100))),
             ),
-            Command::Runs => value(self.engine.list_runs()),
+            Command::Runs { project_id } => value(self.engine.list_runs_for_project(&project_id)),
             Command::RunDetail { run_id } => Ok(json!({
                 "run": self.engine.get_run(&run_id).map_err(display)?,
                 "attempts": self.engine.list_attempts(&run_id).map_err(display)?,

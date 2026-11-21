@@ -49,6 +49,37 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-040 — 2026-11-21T03:24:00Z — scope History to the selected project
+
+Objective: keep the left-sidebar History section synchronized with the selected project and prevent
+a run from another project remaining selected or displayed after project navigation.
+
+Status: complete at 2026-11-21T04:43:05Z.
+
+Planned scope: add project filtering to the operator run-list service boundary and database query,
+request runs for the current project, clear stale history selection on project changes, reload the
+history outline, add cross-project isolation coverage, and run native and engine verification.
+
+Actual changes and decisions:
+
+- Changed the operator bridge `runs` request to require a project ID and added an engine/store query
+  that joins each run through its immutable version, runbook, and session before filtering by
+  `sessions.project_id`. Project isolation is therefore enforced before data reaches the view.
+- Project navigation now immediately clears the prior history selection and visible run collection,
+  then requests only the newly selected project's runs. Late responses are ignored if the operator
+  has already selected another project.
+- Empty projects now display no retained run rather than falling back to an active run from another
+  project. A matching active run is restored only when it is present in the returned project list.
+- Added a two-project engine test proving each project query returns only its own prepared run.
+
+Verification:
+
+- `cargo test -p hermetic-engine --test execution_engine
+  project_run_history_excludes_runs_from_other_projects` passed.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-039 — 2026-11-21T03:18:00Z — keep findings clear of source gutter
 
 Objective: inset the bottom-right findings overlay far enough to avoid covering the source view's

@@ -84,6 +84,66 @@ fn prepare(engine: &mut ExecutionEngine, fixture: &Fixture) -> RunRecord {
 }
 
 #[test]
+fn project_run_history_excludes_runs_from_other_projects() {
+    let fixture = Fixture::new(b"```bash hermetic:step id=one\nprintf 'one\\n'\n```\n");
+    let repository = Repository::open(&fixture.path).expect("reopen repository");
+    let other_project = repository
+        .create_project("Other Project")
+        .expect("other project");
+    let other_session = repository
+        .create_session(&other_project.id, "Other Session")
+        .expect("other session");
+    let other_version = repository
+        .submit_version(&SubmitVersionRequest {
+            project_id: other_project.id.clone(),
+            session_id: other_session.id,
+            target: SubmissionTarget::New {
+                title: "Other Runbook".into(),
+            },
+            markdown: b"```bash hermetic:step id=two\nprintf 'two\\n'\n```\n".to_vec(),
+            client_id: "test-agent".into(),
+            idempotency_key: "other-project-version".into(),
+            author: AuthorMetadata {
+                kind: AuthorKind::Agent,
+                client_id: Some("test-agent".into()),
+                display_name: None,
+            },
+            revision_explanation: None,
+            suggested_initial_cwd: None,
+        })
+        .expect("submit other version")
+        .receipt()
+        .version_id
+        .clone();
+    drop(repository);
+
+    let mut engine = fixture.engine();
+    let first_run = prepare(&mut engine, &fixture);
+    let other_run = engine
+        .prepare_run(&other_version, fixture.settings())
+        .expect("prepare other run");
+
+    assert_eq!(
+        engine
+            .list_runs_for_project(&fixture.project_id)
+            .expect("first project runs")
+            .into_iter()
+            .map(|run| run.id)
+            .collect::<Vec<_>>(),
+        vec![first_run.id]
+    );
+    assert_eq!(
+        engine
+            .list_runs_for_project(&other_project.id)
+            .expect("other project runs")
+            .into_iter()
+            .map(|run| run.id)
+            .collect::<Vec<_>>(),
+        vec![other_run.id]
+    );
+}
+
+#[test]
 fn operator_review_navigation_and_annotations_retain_immutable_evidence() {
     let fixture =
         Fixture::new(b"# Review\n\n```bash hermetic:step id=inspect\nprintf 'reviewed\\n'\n```\n");

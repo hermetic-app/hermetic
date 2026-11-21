@@ -757,6 +757,26 @@ impl ExecutionStore {
             .collect::<Result<_, _>>()?)
     }
 
+    pub fn list_runs_for_project(&self, project_id: &str) -> Result<Vec<RunRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT runs.id, runs.version_id, runs.environment_revision_id, runs.host_id,
+                    runs.shell_path, runs.shell_version, runs.shell_flags_json, runs.initial_cwd,
+                    runs.timeout_ms, CASE WHEN runs.production_secure = 0 THEN 1 ELSE 0 END,
+                    runs.lifecycle, runs.controller_readiness, runs.advancement, runs.capture_state,
+                    runs.manual_enabled, runs.revision, runs.started_at, runs.finished_at,
+                    runs.shell_exit_status, runs.shell_exit_signal, runs.created_at
+             FROM runs
+             JOIN runbook_versions ON runbook_versions.id = runs.version_id
+             JOIN runbooks ON runbooks.id = runbook_versions.runbook_id
+             JOIN sessions ON sessions.id = runbooks.session_id
+             WHERE sessions.project_id = ?1
+             ORDER BY runs.created_at DESC, runs.rowid DESC",
+        )?;
+        Ok(statement
+            .query_map([project_id], run_from_row)?
+            .collect::<Result<_, _>>()?)
+    }
+
     pub fn mark_reviewed(
         &mut self,
         version_id: &str,

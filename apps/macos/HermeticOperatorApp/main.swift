@@ -537,7 +537,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         fakeSecrets: environment["HERMETIC_FAKE_SECRETS"] == "1")
       request(["type": "bootstrap_demo"]) { [weak self] _ in
         self?.loadProjects()
-        self?.loadRuns()
       }
       timer = Timer.scheduledTimer(withTimeInterval: 0.15, repeats: true) { [weak self] _ in
         Task { @MainActor in self?.poll() }
@@ -1156,7 +1155,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         ]),
       NavigationNode("Projects", kind: .section, children: projectNodes),
       NavigationNode(
-        "History", kind: .section,
+        "Fistory", kind: .section,
         children: [
           NavigationNode("Recent Runs", kind: .recentRuns, children: runNodes)
         ]),
@@ -1518,6 +1517,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       return
     }
     let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
+    selectedHistoryRunID = nil
+    runs = []
+    runHistoryPopup.removeAllItems()
+    rebuildNavigation()
     updateSettingsProjectLabel()
     request(["type": "sessions", "project_id": projectID]) { [weak self] value in
       guard let self else { return }
@@ -1527,6 +1530,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       rebuildNavigation()
     }
     loadEnvironments(projectID)
+    loadRuns()
   }
 
   @objc private func sessionChanged() {
@@ -1804,7 +1808,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func loadHistory() {
-    guard let runID = selectedHistoryRunID ?? activeRunID else {
+    guard let runID = selectedHistoryRunID else {
       renderPlainReader("No retained run is available.")
       return
     }
@@ -1828,8 +1832,16 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func loadRuns() {
-    request(["type": "runs"], reportErrors: false) { [weak self] value in
+    guard let projectID = selectedID(projectPopup, in: projects) else {
+      selectedHistoryRunID = nil
+      runs = []
+      runHistoryPopup.removeAllItems()
+      rebuildNavigation()
+      return
+    }
+    request(["type": "runs", "project_id": projectID], reportErrors: false) { [weak self] value in
       guard let self else { return }
+      guard selectedID(projectPopup, in: projects) == projectID else { return }
       runs = dictionaries(value)
       runHistoryPopup.removeAllItems()
       for run in runs {
@@ -1842,7 +1854,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       if let index = runs.firstIndex(where: { string($0, "id") == preferred }) {
         runHistoryPopup.selectItem(at: index)
       }
-      historyRunChanged()
+      if runs.isEmpty {
+        selectedHistoryRunID = nil
+        if mode.selectedSegment == 3 { loadHistory() }
+      } else {
+        historyRunChanged()
+      }
       rebuildNavigation()
     }
   }
