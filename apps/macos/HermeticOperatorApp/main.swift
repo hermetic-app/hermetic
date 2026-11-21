@@ -19,7 +19,7 @@ private struct EnvironmentVariableDraft {
 }
 
 private final class NavigationNode: NSObject {
-  enum Kind { case section, reviewQueue, project, session, runbook, recentRuns, run }
+  enum Kind { case section, reviewQueue, project, session, runbook, run }
   let title: String
   let kind: Kind
   let id: String?
@@ -49,7 +49,7 @@ private final class CompactSelectionRowView: NSTableRowView {
       isEmphasized ? .selectedContentBackgroundColor : .unemphasizedSelectedContentBackgroundColor
     color.setFill()
     NSBezierPath(
-      roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 3, yRadius: 3
+      roundedRect: bounds.insetBy(dx: 2, dy: 1), xRadius: 1, yRadius: 1
     ).fill()
   }
 }
@@ -213,6 +213,10 @@ private final class EnvironmentVariablesEditor: NSObject, NSTableViewDataSource,
     field.tag = row
     field.delegate = self
     return field
+  }
+
+  func tableView(_ tableView: NSTableView, rowViewForRow row: Int) -> NSTableRowView? {
+    CompactSelectionRowView()
   }
 
   func controlTextDidChange(_ notification: Notification) {
@@ -703,7 +707,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let sections: [(title: String, outline: NSOutlineView, minimum: CGFloat, fraction: CGFloat)] = [
       ("Review", reviewOutline, 90, 0.15),
       ("Projects", projectsOutline, 180, 0.45),
-      ("History", historyOutline, 150, 0.40),
+      ("Run History", historyOutline, 150, 0.40),
     ]
     for section in sections {
       let item = NSSplitViewItem(
@@ -1154,11 +1158,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
           NavigationNode("Review Queue", kind: .reviewQueue)
         ]),
       NavigationNode("Projects", kind: .section, children: projectNodes),
-      NavigationNode(
-        "Fistory", kind: .section,
-        children: [
-          NavigationNode("Recent Runs", kind: .recentRuns, children: runNodes)
-        ]),
+      NavigationNode("Run History", kind: .section, children: runNodes),
     ]
     for outline in navigationOutlines {
       outline.reloadData()
@@ -1205,9 +1205,23 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   ) -> NSView? {
     guard let node = item as? NavigationNode else { return nil }
     let cell = NSTextField(labelWithString: node.title)
+    cell.translatesAutoresizingMaskIntoConstraints = false
     cell.lineBreakMode = .byTruncatingTail
     cell.setAccessibilityLabel(node.title)
-    return cell
+    let container = NSView()
+    container.addSubview(cell)
+    NSLayoutConstraint.activate([
+      cell.leadingAnchor.constraint(equalTo: container.leadingAnchor, constant: 4),
+      cell.trailingAnchor.constraint(equalTo: container.trailingAnchor, constant: -4),
+      cell.centerYAnchor.constraint(equalTo: container.centerYAnchor),
+      cell.topAnchor.constraint(greaterThanOrEqualTo: container.topAnchor, constant: 2),
+      cell.bottomAnchor.constraint(lessThanOrEqualTo: container.bottomAnchor, constant: -2),
+    ])
+    return container
+  }
+
+  func outlineView(_ outlineView: NSOutlineView, rowViewForItem item: Any) -> NSTableRowView? {
+    CompactSelectionRowView()
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
@@ -1228,9 +1242,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     case .runbook:
       select(node.id, in: runbookPopup, objects: runbooks)
       runbookChanged()
-    case .recentRuns:
-      mode.selectedSegment = 3
-      loadHistory()
     case .run:
       selectedHistoryRunID = node.id
       mode.selectedSegment = 3

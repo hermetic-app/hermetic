@@ -49,6 +49,82 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-043 — 2026-11-21T05:06:55Z — vertically center table text
+
+Objective: correct the table alignment treatment so row text remains horizontally left-aligned and
+is centered only on the vertical axis.
+
+Status: complete at 2026-11-21T05:07:10Z.
+
+Planned scope: revert horizontal centering in table cells and headers, give navigation labels an
+explicit vertically centered row container, preserve existing step-row vertical constraints and the
+reduced selection rounding, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Restored native left alignment for navigation labels, step labels, editable environment values,
+  and environment-table headings.
+- Wrapped navigation labels in constrained row containers so they are explicitly centered on the
+  vertical axis while retaining left/right padding and truncation. Step labels keep their existing
+  `centerY` constraint; native editable fields retain their standard vertical text placement.
+- Preserved the one-point selection-highlight corner radius from UI-042.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-042 — 2026-11-21T05:04:00Z — center table content and reduce selection rounding
+
+Objective: center text within native table and outline rows and make highlighted rows use a
+subtler, less-rounded selection shape.
+
+Status: complete at 2026-11-21T05:05:37Z.
+
+Planned scope: apply centered alignment to navigation, step, and environment table text; reuse the
+custom selection row across tables and outlines; reduce its corner radius; then rebuild and run the
+native checks.
+
+Actual changes and decisions:
+
+- Centered navigation-outline labels and exact-step table labels, and centered editable text plus
+  column headings in the environment-variable table. Checkbox controls retain their native layout.
+- Reused the custom selection row for navigation outlines and the environment editor as well as the
+  step table, giving table-like collections a consistent highlight.
+- Reduced the selection highlight corner radius from three points to one while retaining a small
+  inset so adjacent highlighted rows remain visually distinct.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-041 — 2026-11-21T04:48:00Z — flatten and rename Run History navigation
+
+Objective: remove the redundant Recent Runs grouping and show project-scoped runs directly under a
+left-sidebar section named Run History.
+
+Status: complete at 2026-11-21T05:03:42Z.
+
+Planned scope: rename the sidebar section and navigation root, make run nodes direct root children,
+remove the obsolete grouping node kind and action, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Renamed the left-sidebar section and its navigation root from History to Run History.
+- Made the project-scoped run nodes direct children of that root, removing the Recent Runs row,
+  its expandable hierarchy, its navigation kind, and its selection handler.
+- Kept the reader mode label as History because it describes the selected run's document view rather
+  than the sidebar section.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-040 — 2026-11-21T03:24:00Z — scope History to the selected project
 
 Objective: keep the left-sidebar History section synchronized with the selected project and prevent
