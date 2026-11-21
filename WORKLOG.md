@@ -49,6 +49,38 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-046 — 2026-11-21T05:16:00Z — provide an empty default environment
+
+Objective: let operators approve variable-free runbooks without first performing environment setup
+by ensuring every project has an empty `default` environment with a valid secure revision.
+
+Status: complete at 2026-11-21T05:18:13Z.
+
+Planned scope: add an idempotent environment-service operation that returns an existing environment
+or creates an empty `default` environment when none exists; invoke it before operator environment
+listing so new, MCP-created, and legacy projects are covered; add secure-service regression tests;
+then run targeted engine and native verification.
+
+Actual changes and decisions:
+
+- Added an idempotent environment-service operation that creates a revisioned environment named
+  `default` with no entries only when a project has no environments. Existing environments are
+  never modified and repeated calls do not create duplicates.
+- The operator bridge invokes this operation before returning a project's environments. This lazily
+  covers projects created by the operator, projects submitted through MCP, and legacy projects
+  already stored without an environment.
+- The empty environment still has a normal encrypted immutable revision and passes the same project
+  scope validation as a variable-bearing environment; approval requirements are not bypassed.
+
+Verification:
+
+- `cargo test -p hermetic-engine --test secure_capture
+  default_environment_is_empty_revisioned_and_idempotent` passed, proving one empty revision is
+  created across repeated calls and can be used to prepare a variable-free run.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-045 — 2026-11-21T05:12:00Z — uppercase every displayed system ID
 
 Objective: consistently uppercase alphabetic characters whenever the native application presents a

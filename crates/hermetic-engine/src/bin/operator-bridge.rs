@@ -354,7 +354,8 @@ impl Bridge {
                 }))
             }
             Command::Environments { project_id } => {
-                let service = self.environments()?;
+                let mut service = self.environments()?;
+                service.ensure_default(&project_id).map_err(display)?;
                 let environments = service.list(&project_id).map_err(display)?;
                 let data = environments
                     .into_iter()

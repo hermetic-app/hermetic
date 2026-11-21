@@ -15,6 +15,7 @@ use crate::crypto::{CryptoError, KEY_BYTES, NONCE_BYTES, open, random_bytes, sea
 use crate::secure_store::{SecretStore, SecretStoreError};
 
 pub const MASTER_KEY_ID: &str = "hermetic.master.v1";
+pub const DEFAULT_ENVIRONMENT_NAME: &str = "default";
 
 const RESERVED: &[&str] = &[
     "BASH_ENV",
@@ -247,6 +248,13 @@ impl EnvironmentService {
             },
             revision,
         ))
+    }
+
+    pub fn ensure_default(&mut self, project_id: &str) -> Result<(), EnvironmentError> {
+        if self.list(project_id)?.is_empty() {
+            self.create(project_id, DEFAULT_ENVIRONMENT_NAME, &[])?;
+        }
+        Ok(())
     }
 
     pub fn edit(

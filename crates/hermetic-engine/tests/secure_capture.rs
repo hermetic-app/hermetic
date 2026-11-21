@@ -8,9 +8,10 @@ use std::time::{Duration, Instant};
 use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
 use hermetic_core::repository::Repository;
 use hermetic_engine::{
-    AdvancementState, CaptureLimits, EncryptedCaptureStore, EnvironmentEntry, EnvironmentService,
-    EnvironmentValue, ExecutionEngine, FakeSecretStore, IntentResult, MASTER_KEY_ID,
-    OperatorIntent, RunRecord, RunSettings, SecretStore, SecretStoreError, StepSelection,
+    AdvancementState, CaptureLimits, DEFAULT_ENVIRONMENT_NAME, EncryptedCaptureStore,
+    EnvironmentEntry, EnvironmentService, EnvironmentValue, ExecutionEngine, FakeSecretStore,
+    IntentResult, MASTER_KEY_ID, OperatorIntent, RunRecord, RunSettings, SecretStore,
+    SecretStoreError, StepSelection,
 };
 use rusqlite::Connection;
 
@@ -106,6 +107,40 @@ fn approve_all(engine: &mut ExecutionEngine, run_id: &str) {
             .unwrap(),
         IntentResult::Approval(_)
     ));
+}
+
+#[test]
+fn default_environment_is_empty_revisioned_and_idempotent() {
+    let fixture =
+        Fixture::new(b"```bash hermetic:step id=plain\nprintf 'no variables required\\n'\n```\n");
+    let mut environments =
+        EnvironmentService::open(&fixture.database, fixture.secrets.clone()).unwrap();
+
+    environments.ensure_default(&fixture.project_id).unwrap();
+    environments.ensure_default(&fixture.project_id).unwrap();
+
+    let listed = environments.list(&fixture.project_id).unwrap();
+    assert_eq!(listed.len(), 1);
+    assert_eq!(listed[0].name, DEFAULT_ENVIRONMENT_NAME);
+    assert!(
+        environments
+            .describe_for_operator_edit(&listed[0].current_revision_id)
+            .unwrap()
+            .is_empty()
+    );
+    drop(environments);
+
+    let mut engine = fixture.engine();
+    let run = engine
+        .prepare_run(
+            &fixture.version_id,
+            fixture.settings(&listed[0].current_revision_id),
+        )
+        .unwrap();
+    assert_eq!(
+        run.settings.environment_revision_id,
+        listed[0].current_revision_id
+    );
 }
 
 #[test]
