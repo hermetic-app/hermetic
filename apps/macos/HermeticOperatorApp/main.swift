@@ -758,6 +758,33 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       width: scroll.contentSize.width, height: CGFloat.greatestFiniteMagnitude)
     reader.textContainer?.widthTracksTextView = true
     scroll.documentView = reader
+
+    findings.drawsBackground = false
+    findings.isBezeled = false
+    findings.isEditable = false
+    findings.isSelectable = true
+    findings.alignment = .right
+    findings.setAccessibilityLabel("Runbook parser findings")
+    findings.translatesAutoresizingMaskIntoConstraints = false
+    scroll.translatesAutoresizingMaskIntoConstraints = false
+    let sourceView = NSView()
+    sourceView.addSubview(scroll)
+    sourceView.addSubview(findings, positioned: .above, relativeTo: scroll)
+    NSLayoutConstraint.activate([
+      scroll.leadingAnchor.constraint(equalTo: sourceView.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: sourceView.trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: sourceView.topAnchor),
+      scroll.bottomAnchor.constraint(equalTo: sourceView.bottomAnchor),
+      findings.widthAnchor.constraint(
+        equalTo: sourceView.widthAnchor,
+        multiplier: OperatorLayoutContract.findingsOverlayWidthFraction),
+      findings.trailingAnchor.constraint(
+        equalTo: sourceView.trailingAnchor,
+        constant: -CGFloat(OperatorLayoutContract.findingsOverlayTrailingInset)),
+      findings.bottomAnchor.constraint(equalTo: sourceView.bottomAnchor, constant: -8),
+      findings.topAnchor.constraint(greaterThanOrEqualTo: sourceView.topAnchor, constant: 8),
+    ])
+
     let mark = button("Mark reviewed", #selector(markReviewed))
     mark.keyEquivalent = "r"
     mark.keyEquivalentModifierMask = [.command, .shift]
@@ -765,9 +792,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     versionPopup.action = #selector(versionChanged)
     versionPopup.setAccessibilityLabel("Immutable runbook version")
     versionPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
-    let reviewState = NSStackView(views: [versionPopup, mark, findings])
+    let reviewState = NSStackView(views: [versionPopup, mark])
     reviewState.alignment = .centerY
-    findings.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
     annotationField.placeholderString = "Add an operator note"
     annotationField.setAccessibilityLabel("Run history annotation")
     historyActions.addArrangedSubview(historyLabel)
@@ -778,10 +804,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     historyActions.spacing = 6
     historyActions.isHidden = true
     historyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
-    let stack = NSStackView(views: [reviewState, historyActions, scroll])
+    let stack = NSStackView(views: [reviewState, historyActions, sourceView])
     stack.orientation = .vertical
     stack.spacing = 5
     stack.translatesAutoresizingMaskIntoConstraints = false
+    sourceView.widthAnchor.constraint(equalTo: stack.widthAnchor).isActive = true
     let view = NSView()
     view.addSubview(stack)
     NSLayoutConstraint.activate([
@@ -1617,11 +1644,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let items = dictionaries(selectedVersion["findings"] as Any)
     if items.isEmpty {
       findings.stringValue = "Valid · no parser findings"
+      findings.textColor = .systemGray
       return
     }
     findings.stringValue = items.map {
       "\(string($0, "severity").uppercased()): \(string($0, "message"))"
     }.joined(separator: "\n")
+    findings.textColor = .systemRed
   }
 
   @objc private func readerModeChanged() {

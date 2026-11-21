@@ -37,6 +37,8 @@ public enum OperatorLayoutContract {
   public static let reviewTerminalAutosaveName = "HermeticReviewTerminalSplitView"
   public static let inspectorAutosaveName = "HermeticInspectorSectionSplitView"
   public static let navigationAutosaveName = "HermeticNavigationSectionSplitView"
+  public static let findingsOverlayWidthFraction = 0.8
+  public static let findingsOverlayTrailingInset = 24
 }
 
 public enum TerminalPaneMode: String, Equatable, Sendable {

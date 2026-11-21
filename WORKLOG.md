@@ -49,6 +49,66 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-039 — 2026-11-21T03:18:00Z — keep findings clear of source gutter
+
+Objective: inset the bottom-right findings overlay far enough to avoid covering the source view's
+vertical gutter while preserving its transparent overlay layout.
+
+Status: partial at 2026-11-21T03:09:52Z; gutter clearance is complete and the colour preference
+needs clarification.
+
+Planned scope: encode and test a shared trailing inset, apply it to the findings constraint, and
+verify the rebuilt native application. The requested text-colour change is awaiting the remainder
+of the user's preference, which arrived truncated after `a`.
+
+Actual changes and decisions:
+
+- Added a tested 24-point trailing inset to the findings overlay, moving its right-aligned text
+  inward from the source view's vertical scroller/gutter without changing the source layout.
+- Left the text colour unchanged because the requested colour was not included in the complete
+  message; guessing would create an arbitrary visual treatment.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Relaunched the rebuilt bundle and confirmed the accessible findings overlay and source view are
+  present in the expected review-pane hierarchy.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+Remaining action: apply and visually verify the text colour once the intended colour is supplied.
+
+### UI-038 — 2026-11-21T03:02:24Z — overlay findings on source view
+
+Objective: move parser findings from the review header into a transparent overlay above the source
+view, sized to 80 percent of its width and aligned to the bottom-right.
+
+Status: complete at 2026-11-21T03:04:41Z.
+
+Planned scope: preserve findings content and accessibility, remove its effect on header/document
+layout, add a clear non-editable overlay child above the source scroll view, encode the requested
+width fraction in the tested layout contract, and visually verify source scrolling and placement.
+
+Actual changes and decisions:
+
+- Removed findings from the review header and placed the existing accessible wrapping label above
+  the source/diff scroll view in a shared overlay container. The label has no background or bezel,
+  is non-editable, remains selectable, and is right-aligned.
+- Constrained the overlay to exactly 80 percent of the full source container width and pinned it
+  eight points from the bottom-right. The source scroll view remains edge-to-edge beneath it, so
+  overlay size and content never consume document layout space.
+- Added the width fraction to the shared tested layout contract. An initial visual pass caught the
+  container adopting the overlay's intrinsic width; an explicit full-stack width constraint fixed
+  that before handoff.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 18 native tests passed.
+- Relaunched the rebuilt bundle and visually confirmed the full-width source view, transparent
+  bottom-right findings text, and fixed overlay position above the independently scrolling source.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### MCP-UX-001 — 2026-11-20T03:18:44Z — comprehensive agent initialization instructions
 
 Objective: provide MCP clients with complete, current instructions for using Hermetic safely and
