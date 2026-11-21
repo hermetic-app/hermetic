@@ -64,6 +64,28 @@ final class OperatorStateTests: XCTestCase {
     XCTAssertGreaterThanOrEqual(OperatorLayoutContract.minimumWindowHeight, 680)
   }
 
+  func testVersionIDsAreUppercasedOnlyForDisplay() {
+    let canonical = "a1b2c3d4-e5f6"
+    XCTAssertEqual(OperatorDisplayFormat.versionID(canonical), "A1B2C3D4-E5F6")
+    XCTAssertEqual(canonical, "a1b2c3d4-e5f6")
+  }
+
+  func testSystemIDsAreUppercasedInDisplayedHistoryWithoutChangingStepIDs() {
+    let canonical: [String: Any] = [
+      "run": ["id": "ab12-cd34", "version_id": "ef56-ab78"],
+      "attempts": [["id": "cd34-ef56", "step_id": "preserveCase"]],
+    ]
+    let displayed =
+      OperatorDisplayFormat.uppercasingSystemIdentifiers(in: canonical)
+      as! [String: Any]
+    let run = displayed["run"] as! [String: Any]
+    let attempt = (displayed["attempts"] as! [[String: Any]])[0]
+    XCTAssertEqual(run["id"] as? String, "AB12-CD34")
+    XCTAssertEqual(run["version_id"] as? String, "EF56-AB78")
+    XCTAssertEqual(attempt["id"] as? String, "CD34-EF56")
+    XCTAssertEqual(attempt["step_id"] as? String, "preserveCase")
+  }
+
   func testRunActionsAreContextualAndKeepEscalationInOverflow() {
     let running = RunActionAvailability(
       lifecycle: "active", advancement: "automatic", readiness: "executing",

@@ -1148,7 +1148,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     let runNodes = runs.prefix(12).map {
       NavigationNode(
-        "\(string($0, "id").prefix(8)) · \(string($0, "lifecycle"))", kind: .run,
+        "\(OperatorDisplayFormat.identifier(string($0, "id")).prefix(8)) · \(string($0, "lifecycle"))",
+        kind: .run,
         id: string($0, "id"))
     }
     navigationRoots = [
@@ -1513,7 +1514,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       let reviewState = version["reviewed"] as? Bool == true ? "Reviewed" : "Awaiting review"
       versionPopup.addItem(
         withTitle:
-          "\(reviewState) · \(string(version, "created_at")) · \(string(version, "id").prefix(8))")
+          "\(reviewState) · \(string(version, "created_at")) · \(OperatorDisplayFormat.versionID(string(version, "id")).prefix(8))"
+      )
     }
     let index =
       versionID.flatMap { id in versions.firstIndex(where: { string($0, "id") == id }) }
@@ -1826,8 +1828,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     request(["type": "run_detail", "run_id": runID]) { [weak self] value in
       guard let self else { return }
       let detail = dictionary(value)
+      let displayedDetail = OperatorDisplayFormat.uppercasingSystemIdentifiers(in: detail)
       let data = try? JSONSerialization.data(
-        withJSONObject: detail, options: [.prettyPrinted, .sortedKeys])
+        withJSONObject: displayedDetail, options: [.prettyPrinted, .sortedKeys])
       let history = data.flatMap { String(data: $0, encoding: .utf8) } ?? "History unavailable"
       self.renderPlainReader(self.boundedHistory(history))
       self.request(["type": "masked_transcript", "run_id": runID], reportErrors: false) { value in
@@ -1858,7 +1861,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       for run in runs {
         runHistoryPopup.addItem(
           withTitle:
-            "\(string(run, "id").prefix(8)) · \(string(run, "lifecycle")) · version \(string(run, "version_id").prefix(8))"
+            "\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) · \(string(run, "lifecycle")) · version \(OperatorDisplayFormat.versionID(string(run, "version_id")).prefix(8))"
         )
       }
       let preferred = selectedHistoryRunID ?? activeRunID
@@ -1976,7 +1979,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         let grants = (client["project_ids"] as? [String] ?? []).count
         popup.addItem(
           withTitle:
-            "\(string(client, "display_name")) · \(string(client, "id").prefix(8)) · \(grants) project grant(s)"
+            "\(string(client, "display_name")) · \(OperatorDisplayFormat.identifier(string(client, "id")).prefix(8)) · \(grants) project grant(s)"
         )
       }
       popup.setAccessibilityLabel("Active paired MCP clients")
@@ -2140,7 +2143,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
                 let released = dictionary(releasedValue)
                 self.status.stringValue =
                   "Released fixed " + string(released, "kind") + " snapshot "
-                  + String(string(released, "id").prefix(8))
+                  + String(OperatorDisplayFormat.identifier(string(released, "id")).prefix(8))
               }
             }
           }
@@ -2170,7 +2173,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       for disclosure in available {
         popup.addItem(
           withTitle:
-            string(disclosure, "kind") + " · " + String(string(disclosure, "id").prefix(8)) + " · "
+            string(disclosure, "kind") + " · "
+            + String(OperatorDisplayFormat.identifier(string(disclosure, "id")).prefix(8)) + " · "
             + String(describing: disclosure["payload_bytes"] ?? 0) + " bytes")
       }
       popup.setAccessibilityLabel("Released result snapshots")
@@ -2209,7 +2213,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       alert.beginSheetModal(for: self.window) { [weak self] response in
         guard let self, response == .alertFirstButtonReturn else { return }
         let panel = NSSavePanel()
-        panel.nameFieldStringValue = "hermetic-run-" + String(runID.prefix(8)) + ".md"
+        panel.nameFieldStringValue =
+          "hermetic-run-" + String(OperatorDisplayFormat.identifier(runID).prefix(8)) + ".md"
         panel.canCreateDirectories = true
         panel.beginSheetModal(for: self.window) { [weak self] response in
           guard let self, response == .OK, let url = panel.url else { return }
@@ -2405,7 +2410,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
                 ]) { jobValue in
                   let job = dictionary(jobValue)
                   self.status.stringValue =
-                    "Cleanup job " + String(string(job, "id").prefix(8)) + ": "
+                    "Cleanup job "
+                    + String(OperatorDisplayFormat.identifier(string(job, "id")).prefix(8)) + ": "
                     + string(job, "state")
                   self.loadRuns()
                 }
@@ -2480,7 +2486,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       variables = "none"
     }
     settings.stringValue =
-      "version=\(state.selectedVersionID ?? "none") · environment-revision=\(environmentRevisionID() ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
+      "version=\(state.selectedVersionID.map(OperatorDisplayFormat.identifier) ?? "none") · environment-revision=\(environmentRevisionID().map(OperatorDisplayFormat.identifier) ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
   }
 
   private func prepareAndApprove(_ scope: ApprovalScope) {
@@ -2509,7 +2515,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       activeRunIsLive = true
       currentCWD = cwdField.stringValue
       terminal.feed(
-        text: "\r\n--- run \(activeRunID ?? "") prepared; waiting for exact approval ---\r\n")
+        text:
+          "\r\n--- run \(activeRunID.map(OperatorDisplayFormat.identifier) ?? "") prepared; waiting for exact approval ---\r\n"
+      )
       var request: [String: Any] = [
         "type": "approve", "run_id": activeRunID!, "operator_id": NSUserName(),
       ]
@@ -2735,7 +2743,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let incomplete = capture == "failed" || capture == "incomplete"
     state.setCaptureState(capture, incomplete: incomplete)
     historyLabel.stringValue =
-      "run=\(string(run, "id").prefix(8)) state=\(lifecycle)/\(advancement) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(state.captureLabel)"
+      "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(lifecycle)/\(advancement) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(state.captureLabel)"
     currentCWD = attempts.last.flatMap { $0["cwd_at_start"] as? String } ?? cwdField.stringValue
     shellVersion = string(dictionary(run["settings"] as Any), "shell_version")
     activeRunIsLive = lifecycle != "finished" && lifecycle != "interrupted"

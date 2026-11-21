@@ -41,6 +41,34 @@ public enum OperatorLayoutContract {
   public static let findingsOverlayTrailingInset = 24
 }
 
+public enum OperatorDisplayFormat {
+  private static let systemIdentifierKeys: Set<String> = [
+    "id", "approval_id", "attempt_id", "affected_attempt_id", "client_id", "disclosure_id",
+    "environment_revision_id", "parent_version_id", "project_id", "run_id", "runbook_id",
+    "session_id", "version_id",
+  ]
+
+  public static func identifier(_ id: String) -> String { id.uppercased() }
+  public static func versionID(_ id: String) -> String { identifier(id) }
+
+  public static func uppercasingSystemIdentifiers(in value: Any) -> Any {
+    if let dictionary = value as? [String: Any] {
+      return dictionary.reduce(into: [String: Any]()) { result, entry in
+        let nested = uppercasingSystemIdentifiers(in: entry.value)
+        if systemIdentifierKeys.contains(entry.key), let id = nested as? String {
+          result[entry.key] = identifier(id)
+        } else {
+          result[entry.key] = nested
+        }
+      }
+    }
+    if let array = value as? [Any] {
+      return array.map { uppercasingSystemIdentifiers(in: $0) }
+    }
+    return value
+  }
+}
+
 public enum TerminalPaneMode: String, Equatable, Sendable {
   case compact
   case expanded

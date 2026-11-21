@@ -49,6 +49,61 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-045 — 2026-11-21T05:12:00Z — uppercase every displayed system ID
+
+Objective: consistently uppercase alphabetic characters whenever the native application presents a
+system identifier, including run IDs in the Run History list and retained history document.
+
+Status: complete at 2026-11-21T05:14:00Z.
+
+Planned scope: generalize the display-only ID formatter, cover all explicit UI labels and generated
+display filenames containing IDs, transform known system-ID fields in retained history JSON without
+touching user-authored step IDs or canonical data, add tests, and run native verification.
+
+Actual changes and decisions:
+
+- Generalized the display formatter from version IDs to all system identifiers and applied it to
+  run navigation/history, client management, disclosure/release status, cleanup jobs, environment
+  revisions, terminal/status summaries, and the default run-export filename.
+- The retained Run History JSON is recursively transformed for presentation so known system-ID
+  fields are uppercase. User-authored `step_id` values and other content remain byte-for-byte in
+  their original case.
+- Canonical identifiers remain unchanged in application state, persistence, request payloads, and
+  equality checks.
+
+Verification:
+
+- Audited every remaining eight-character ID presentation in the native app; each now passes
+  through the display formatter.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed, including retained-history transformation coverage.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-044 — 2026-11-21T05:10:00Z — uppercase displayed version IDs
+
+Objective: render alphabetic characters in version identifiers as uppercase throughout native UI
+labels without changing canonical IDs used by storage or service requests.
+
+Status: complete at 2026-11-21T05:11:16Z.
+
+Planned scope: add a tested display formatter and apply it to the version selector, run-history
+labels, and exact execution-settings summary, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Added one tested display-only formatter that uppercases version identifiers while leaving the
+  canonical input string untouched.
+- Applied it to the immutable-version selector, version references in run-history choices, and the
+  full selected version ID in the exact execution-settings summary.
+- Kept canonical lowercase IDs unchanged for selection, equality checks, persistence, and operator
+  bridge requests.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 19 native tests passed, including display/canonical-ID coverage.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-043 — 2026-11-21T05:06:55Z — vertically center table text
 
 Objective: correct the table alignment treatment so row text remains horizontally left-aligned and
