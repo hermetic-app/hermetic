@@ -39,6 +39,9 @@ public enum OperatorLayoutContract {
   public static let navigationAutosaveName = "HermeticNavigationSectionSplitView"
   public static let findingsOverlayWidthFraction = 0.8
   public static let findingsOverlayTrailingInset = 24
+  public static let statusFontSize = 15
+  public static let statusHorizontalPadding = 12
+  public static let statusVerticalPadding = 9
 }
 
 public enum OperatorDisplayFormat {

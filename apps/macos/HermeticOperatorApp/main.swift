@@ -625,26 +625,43 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     inspectorItem = inspector
     outer.addSplitViewItem(inspector)
 
-    status.drawsBackground = true
-    status.backgroundColor = .windowBackgroundColor
+    status.drawsBackground = false
+    status.font = .systemFont(
+      ofSize: CGFloat(OperatorLayoutContract.statusFontSize), weight: .medium)
     status.textColor = .secondaryLabelColor
     status.setAccessibilityLabel("Operator status")
     outer.view.translatesAutoresizingMaskIntoConstraints = false
     status.translatesAutoresizingMaskIntoConstraints = false
     status.setContentHuggingPriority(.required, for: .vertical)
     status.setContentCompressionResistancePriority(.required, for: .vertical)
+    let statusBar = NSView()
+    statusBar.translatesAutoresizingMaskIntoConstraints = false
+    statusBar.addSubview(status)
     let contentView = NSView()
     window.contentView = contentView
     contentView.addSubview(outer.view)
-    contentView.addSubview(status)
+    contentView.addSubview(statusBar)
     NSLayoutConstraint.activate([
       outer.view.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
       outer.view.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
       outer.view.topAnchor.constraint(equalTo: contentView.topAnchor),
-      outer.view.bottomAnchor.constraint(equalTo: status.topAnchor),
-      status.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
-      status.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
-      status.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      outer.view.bottomAnchor.constraint(equalTo: statusBar.topAnchor),
+      statusBar.leadingAnchor.constraint(equalTo: contentView.leadingAnchor),
+      statusBar.trailingAnchor.constraint(equalTo: contentView.trailingAnchor),
+      statusBar.bottomAnchor.constraint(equalTo: contentView.bottomAnchor),
+      status.leadingAnchor.constraint(
+        equalTo: statusBar.leadingAnchor,
+        constant: CGFloat(OperatorLayoutContract.statusHorizontalPadding)),
+      status.trailingAnchor.constraint(
+        equalTo: statusBar.trailingAnchor,
+        constant: -CGFloat(OperatorLayoutContract.statusHorizontalPadding)),
+      status.topAnchor.constraint(
+        equalTo: statusBar.topAnchor,
+        constant: CGFloat(OperatorLayoutContract.statusVerticalPadding)),
+      status.bottomAnchor.constraint(
+        equalTo: statusBar.bottomAnchor,
+        constant: -CGFloat(OperatorLayoutContract.statusVerticalPadding)),
+      status.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor),
     ])
     configureToolbar()
     window.center()

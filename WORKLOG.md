@@ -49,6 +49,56 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-050 — 2026-11-21T05:55:00Z — enlarge and vertically center status bar
+
+Objective: increase the bottom status bar by another six points, raise its font size to 15 points,
+and keep status text explicitly centered on the vertical axis.
+
+Status: complete at 2026-11-21T05:56:57Z.
+
+Planned scope: update the tested status typography and vertical inset contract, add an explicit
+center-Y constraint without losing multiline wrapping, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Increased the status font from 13 to 15 points.
+- Increased vertical padding from six to nine points on each side, making the status bar six points
+  taller from padding alone while preserving room for the larger font and multiline status text.
+- Added an explicit center-Y constraint in addition to balanced insets so the text remains vertically
+  centered within the bar.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-049 — 2026-11-21T05:38:00Z — improve bottom status-line legibility
+
+Objective: make the bottom operator status easier to read and keep its text away from the window's
+left edge.
+
+Status: complete at 2026-11-21T05:53:24Z.
+
+Planned scope: introduce tested status typography and inset constants, place the status label inside
+a padded bottom bar, retain wrapping and accessibility behavior, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Increased the status label to a 13-point medium system font while retaining the secondary-label
+  color and wrapping behavior.
+- Placed the label inside a dedicated bottom status bar with 12 points of horizontal padding and six
+  points of vertical padding, moving text away from the window edge without embedding whitespace in
+  status messages.
+- Added the font and inset values to the tested layout contract so later layout work cannot silently
+  regress them.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-048 — 2026-11-21T05:30:00Z — remove the empty Review Queue section
 
 Objective: remove the nonfunctional Review Queue from the left sidebar while preserving the actual
