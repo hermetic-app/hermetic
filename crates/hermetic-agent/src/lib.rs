@@ -10,7 +10,10 @@ use std::time::Duration;
 
 use base64::Engine as _;
 use hermetic_core::diff::ComparisonScope;
-use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
+use hermetic_core::model::{
+    AuthorKind, AuthorMetadata, ParseLimits, SubmissionTarget, SubmitVersionRequest,
+};
+use hermetic_core::parser::{ParseError, parse_runbook};
 use hermetic_core::repository::{Repository, RepositoryError};
 use rusqlite::{Connection, OptionalExtension, Transaction, TransactionBehavior, params};
 use serde::{Deserialize, Serialize};
@@ -104,6 +107,9 @@ pub struct AgentRequest {
 #[serde(tag = "type", rename_all = "snake_case")]
 pub enum AgentCommand {
     GetCapabilities,
+    ValidateRunbook {
+        markdown: String,
+    },
     ListProjects {
         cursor: Option<String>,
         page_size: Option<u32>,
@@ -365,19 +371,29 @@ impl AgentService {
     pub fn handle(&self, credential: &str, command: AgentCommand) -> Result<Value, AgentError> {
         let client_id = self.authenticate(credential)?;
         match command {
-            AgentCommand::GetCapabilities => Ok(json!({
-                "schema_version": "hermetic-agent-tools-1",
-                "mcp_protocol": "2026-07-28 with SDK-compatible earlier negotiation",
-                "supported_shell_dialects": ["bash"],
-                "limits": {
-                    "markdown_bytes": 2 * 1_024 * 1_024,
-                    "steps": 500,
-                    "execution_bytes_per_step": 256 * 1_024,
-                    "page_size_default": DEFAULT_PAGE_SIZE,
-                    "page_size_maximum": MAXIMUM_PAGE_SIZE
-                },
-                "results": "withheld_until_operator_disclosure"
-            })),
+            AgentCommand::GetCapabilities => {
+                let limits = ParseLimits::default();
+                Ok(json!({
+                    "schema_version": "hermetic-agent-tools-1",
+                    "mcp_protocol": "2026-07-28 with SDK-compatible earlier negotiation",
+                    "supported_shell_dialects": ["bash"],
+                    "limits": {
+                        "markdown_bytes": limits.max_source_bytes,
+                        "steps": limits.max_steps,
+                        "execution_bytes_per_step": limits.max_execution_bytes_per_step,
+                        "page_size_default": DEFAULT_PAGE_SIZE,
+                        "page_size_maximum": MAXIMUM_PAGE_SIZE
+                    },
+                    "runbook_authoring": {
+                        "executable_fence_info": "bash hermetic:step id=<identifier>",
+                        "step_id_pattern": "[A-Za-z0-9][A-Za-z0-9_.-]{0,63}",
+                        "unmarked_fences_executable": false,
+                        "example": "```bash hermetic:step id=list-files\nls -la\n```"
+                    },
+                    "results": "withheld_until_operator_disclosure"
+                }))
+            }
+            AgentCommand::ValidateRunbook { markdown } => self.validate_runbook(&markdown),
             AgentCommand::ListProjects { cursor, page_size } => {
                 self.list_projects(&client_id, cursor.as_deref(), page_size)
             }
@@ -867,6 +883,21 @@ impl AgentService {
         }))
     }
 
+    fn validate_runbook(&self, markdown: &str) -> Result<Value, AgentError> {
+        let parsed =
+            parse_runbook(markdown.as_bytes(), ParseLimits::default()).map_err(map_parse)?;
+        let valid = parsed.is_valid();
+        let execution_eligible = parsed.execution_eligible();
+        Ok(json!({
+            "parser_version": parsed.parser_version,
+            "source_sha256": parsed.source_sha256,
+            "valid": valid,
+            "execution_eligible": execution_eligible,
+            "steps": parsed.steps,
+            "findings": parsed.findings
+        }))
+    }
+
     fn require_runbook(&self, session_id: &str, runbook_id: &str) -> Result<(), AgentError> {
         let connection = configured_connection(&self.database)?;
         let found: bool = connection.query_row(
@@ -1237,6 +1268,13 @@ fn map_repository(error: RepositoryError) -> AgentError {
         }
         RepositoryError::InvalidRequest(message) => AgentError::new("invalid_request", message),
         _ => AgentError::new("service_unavailable", "Hermetic metadata service failed"),
+    }
+}
+
+fn map_parse(error: ParseError) -> AgentError {
+    match error {
+        ParseError::LimitExceeded { .. } => AgentError::new("limit_exceeded", error.to_string()),
+        ParseError::InvalidUtf8 => AgentError::new("invalid_markdown", error.to_string()),
     }
 }
 

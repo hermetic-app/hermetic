@@ -49,6 +49,74 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### MCP-UX-002 — 2026-11-22T04:38:08Z — implement runbook authoring preflight guidance
+
+Objective: make the executable-fence grammar discoverable at tool use and let paired agents
+validate Markdown before creating an immutable runbook version.
+
+Status: complete at 2026-11-22T04:40:44Z.
+
+Planned scope: add exact grammar and an executable example to submission guidance, publish
+machine-readable authoring metadata through capabilities, add a non-mutating validation tool backed
+by the shared bounded parser, prove validation/submission parser parity and absence of durable
+validation effects, then run focused and repository regression checks.
+
+Actual changes and decisions:
+
+- Expanded initialization and `submit_runbook` tool guidance with the exact executable fence info
+  string, identifier pattern, inert ordinary-Bash behavior, and a complete executable example.
+- Added `runbook_authoring` to `get_capabilities`, sourcing advertised numeric limits from
+  `ParseLimits::default()` so discovery and enforcement cannot silently diverge.
+- Added authenticated `validate_runbook`, which accepts Markdown only and calls the core
+  `parse_runbook` implementation with production limits. It returns the parser version, source
+  digest, validity, execution eligibility, extracted steps, and findings without accepting scope
+  IDs, writing receipts, or creating immutable versions.
+- Retained all authority boundaries: validation and submission cannot review, approve, execute,
+  disclose results, or access environment values.
+
+Verification:
+
+- Added agent-service coverage proving valid and invalid validation results exactly match later
+  immutable submission snapshots, oversized input returns `limit_exceeded`, and validation leaves
+  projects, sessions, runbooks, versions, receipts, and runs unchanged.
+- Added official MCP-client coverage for initialization guidance, tool-local guidance, capability
+  metadata, valid/invalid preflight calls, and validation/submission parser parity.
+- `cargo test -p hermetic-agent --test agent_service` passed all 5 tests (run outside the managed
+  sandbox because the owner-only socket test requires Unix-socket bind permission).
+- `cargo test -p hermetic-mcp --test round_trip
+  official_client_submits_disconnects_reconnects_and_replays` passed.
+- `cargo check --workspace --all-targets`, `cargo fmt --all -- --check`, and `git diff --check`
+  passed. Focused Clippy was attempted but remains blocked by a pre-existing
+  `clippy::collapsible_if` finding in `crates/hermetic-core/src/repository.rs:676`, outside this
+  change.
+
+### DOC-001 — 2026-11-22T04:33:08Z — record MCP agent-guidance improvements
+
+Objective: document improvements that help MCP clients author valid executable runbooks without
+learning the exact fence grammar through failed immutable submissions.
+
+Status: complete at 2026-11-22T04:33:08Z.
+
+Planned scope: capture the observed client failure, recommend tool-local grammar and example
+discovery, evaluate non-mutating preflight validation, and preserve the existing agent/operator
+authority boundaries.
+
+Actual changes and decisions:
+
+- Added `docs/mcp-agent-guidance-improvements.md` with suggested `submit_runbook` wording, a
+  machine-readable `get_capabilities` extension, and a bounded `validate_runbook` proposal.
+- Noted that initialization-level guidance already mentions marked fences and stable identifiers;
+  the discoverability gap is specifically at individual tool use and before immutable submission.
+- Kept immutable history, inert unmarked fences, structured findings, and human execution/disclosure
+  authority explicitly unchanged.
+- No implementation changes.
+
+Verification:
+
+- Reviewed the document against the current MCP server instructions, tool descriptions, parser
+  grammar, and operator guide.
+- Documentation-only change; no build or automated test was required.
+
 ### UI-058 — 2026-11-22T04:08:54Z — disable Mark reviewed for reviewed versions
 
 Objective: prevent redundant review actions by disabling Mark reviewed whenever the selected

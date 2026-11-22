@@ -73,11 +73,22 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     assert!(instructions.contains("human approval, execution, and disclosure remain distinct"));
     assert!(instructions.contains("get_run_results"));
     assert!(instructions.contains("service_unavailable"));
+    assert!(instructions.contains("bash hermetic:step id=<identifier>"));
+    assert!(instructions.contains("validate_runbook"));
     assert!(!instructions.contains("future operator disclosure snapshot"));
     let tools = client.list_all_tools().await?;
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(names.contains(&"submit_runbook"));
+    assert!(names.contains(&"validate_runbook"));
     assert!(names.contains(&"get_project"));
+    let submit_description = tools
+        .iter()
+        .find(|tool| tool.name.as_ref() == "submit_runbook")
+        .and_then(|tool| tool.description.as_deref())
+        .expect("submit_runbook description");
+    assert!(submit_description.contains("bash hermetic:step id=<identifier>"));
+    assert!(submit_description.contains("ordinary `bash` fences are inert"));
+    assert!(submit_description.contains("id=list-files"));
     for forbidden in [
         "approve",
         "execute",
@@ -87,6 +98,43 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     ] {
         assert!(!names.contains(&forbidden));
     }
+
+    let capabilities = call(&client, "get_capabilities", json!({})).await?;
+    assert_eq!(
+        capabilities["data"]["runbook_authoring"]["executable_fence_info"],
+        "bash hermetic:step id=<identifier>"
+    );
+    assert_eq!(
+        capabilities["data"]["runbook_authoring"]["step_id_pattern"],
+        "[A-Za-z0-9][A-Za-z0-9_.-]{0,63}"
+    );
+    assert_eq!(
+        capabilities["data"]["runbook_authoring"]["unmarked_fences_executable"],
+        false
+    );
+    assert!(
+        capabilities["data"]["runbook_authoring"]["example"]
+            .as_str()
+            .unwrap()
+            .contains("id=list-files")
+    );
+    let markdown = "# MCP\n\n```bash hermetic:step id=inspect\nprintf 'submitted\\n'\n```\n";
+    let validation = call(&client, "validate_runbook", json!({"markdown": markdown})).await?;
+    assert_eq!(validation["ok"], true);
+    assert_eq!(validation["data"]["valid"], true);
+    assert_eq!(validation["data"]["execution_eligible"], true);
+    assert_eq!(validation["data"]["steps"][0]["step_id"], "inspect");
+    let invalid_validation = call(
+        &client,
+        "validate_runbook",
+        json!({"markdown": "```bash hermetic:step\ntrue\n```\n"}),
+    )
+    .await?;
+    assert_eq!(invalid_validation["data"]["valid"], false);
+    assert_eq!(
+        invalid_validation["data"]["findings"][0]["code"],
+        "malformed_step_marker"
+    );
 
     let project = call(
         &client,
@@ -109,7 +157,7 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     let submission_input = json!({
         "project_id": project_id,
         "session_id": session_id,
-        "markdown": "# MCP\n\n```bash hermetic:step id=inspect\nprintf 'submitted\\n'\n```\n",
+        "markdown": markdown,
         "idempotency_key": "submission-key",
         "title": "Submitted over MCP",
         "suggested_initial_cwd": "/tmp/mcp-suggested"
@@ -132,6 +180,16 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
         snapshot["data"]["suggested_initial_cwd"],
         "/tmp/mcp-suggested"
     );
+    assert_eq!(
+        validation["data"]["parser_version"],
+        snapshot["data"]["parser_version"]
+    );
+    assert_eq!(
+        validation["data"]["source_sha256"],
+        snapshot["data"]["source_sha256"]
+    );
+    assert_eq!(validation["data"]["steps"], snapshot["data"]["steps"]);
+    assert_eq!(validation["data"]["findings"], snapshot["data"]["findings"]);
     client.cancel().await?;
 
     let reconnected = connect(executable, &socket, &paired.path).await?;

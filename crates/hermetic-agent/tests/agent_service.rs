@@ -81,6 +81,117 @@ fn items(value: &Value) -> &[Value] {
     value["items"].as_array().unwrap()
 }
 
+fn durable_counts(database: &std::path::Path) -> Vec<u64> {
+    let connection = Connection::open(database).unwrap();
+    [
+        "projects",
+        "sessions",
+        "runbooks",
+        "runbook_versions",
+        "submission_receipts",
+        "mcp_operation_receipts",
+        "runs",
+    ]
+    .iter()
+    .map(|table| {
+        connection
+            .query_row(&format!("SELECT count(*) FROM {table}"), [], |row| {
+                row.get(0)
+            })
+            .unwrap()
+    })
+    .collect()
+}
+
+#[test]
+fn validation_matches_submission_parser_without_durable_effects() {
+    let fixture = Fixture::new();
+    let (service, credential) = fixture.pair("validator", std::slice::from_ref(&fixture.project_a));
+    let before = durable_counts(&fixture.database);
+    let fixtures = [
+        (
+            "valid",
+            "# Valid\n\n```bash hermetic:step id=list-files\nls -la\n```\n",
+            true,
+        ),
+        (
+            "invalid",
+            "# Invalid\n\n```bash hermetic:step\nls -la\n```\n",
+            false,
+        ),
+    ];
+
+    let validations: Vec<_> = fixtures
+        .iter()
+        .map(|(_, markdown, _)| {
+            service
+                .handle(
+                    &credential,
+                    AgentCommand::ValidateRunbook {
+                        markdown: (*markdown).into(),
+                    },
+                )
+                .unwrap()
+        })
+        .collect();
+    let oversized = service
+        .handle(
+            &credential,
+            AgentCommand::ValidateRunbook {
+                markdown: "x".repeat(2 * 1_024 * 1_024 + 1),
+            },
+        )
+        .unwrap_err();
+    assert_eq!(oversized.failure().code, "limit_exceeded");
+    assert_eq!(
+        durable_counts(&fixture.database),
+        before,
+        "validation must not create or update durable objects"
+    );
+
+    for ((name, markdown, expected_valid), validation) in fixtures.iter().zip(validations.iter()) {
+        assert_eq!(validation["valid"], *expected_valid);
+        let submission = service
+            .handle(
+                &credential,
+                AgentCommand::SubmitRunbook {
+                    project_id: fixture.project_a.clone(),
+                    session_id: fixture.session_a.clone(),
+                    markdown: (*markdown).into(),
+                    idempotency_key: format!("validate-{name}"),
+                    title: Some(format!("Validation {name}")),
+                    runbook_id: None,
+                    expected_parent_version_id: None,
+                    revision_explanation: None,
+                    suggested_initial_cwd: None,
+                },
+            )
+            .unwrap();
+        let snapshot = service
+            .handle(
+                &credential,
+                AgentCommand::GetRunbook {
+                    version_id: submission["version_id"].as_str().unwrap().into(),
+                },
+            )
+            .unwrap();
+        assert_eq!(validation["parser_version"], snapshot["parser_version"]);
+        assert_eq!(validation["source_sha256"], snapshot["source_sha256"]);
+        assert_eq!(validation["valid"], snapshot["valid"]);
+        assert_eq!(
+            validation["execution_eligible"],
+            snapshot["execution_eligible"]
+        );
+        assert_eq!(validation["steps"], snapshot["steps"]);
+        assert_eq!(validation["findings"], snapshot["findings"]);
+    }
+    assert_eq!(validations[0]["steps"][0]["step_id"], "list-files");
+    assert_eq!(
+        validations[1]["findings"][0]["code"],
+        "malformed_step_marker"
+    );
+}
+
 #[test]
 fn paired_identity_and_guessed_ids_are_uniformly_isolated() {
     let fixture = Fixture::new();

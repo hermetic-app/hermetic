@@ -16,7 +16,7 @@ const AGENT_INSTRUCTIONS: &str = r#"Hermetic is a human-supervised runbook hando
 
 Recommended workflow:
 1. Call `get_capabilities` once per connection to learn current limits and schema versions. Use `list_projects` and the hierarchy tools to resolve authorized IDs; create a project or session only when the user intends a new durable object.
-2. Author reviewable Markdown and submit it with `submit_runbook`. Put executable Bash only in explicitly marked `bash hermetic:step` fences, use unique stable step IDs, keep steps in dependency order, and explain purpose, prerequisites, effects, and material risk in prose. Unmarked fences are inert. Never place secret values in Markdown; use variable names from `get_environment_schema`, whose values remain operator-only.
+2. Author reviewable Markdown and preflight it with `validate_runbook` before `submit_runbook`. Put executable Bash only in fences whose exact info string is `bash hermetic:step id=<identifier>`, use unique stable step IDs, keep steps in dependency order, and explain purpose, prerequisites, effects, and material risk in prose. Ordinary `bash` fences are inert. Never place secret values in Markdown; use variable names from `get_environment_schema`, whose values remain operator-only.
 3. Treat submission as immutable handoff only. Report the returned version ID and review status. A human operator separately reviews the exact version, chooses environment/cwd and approval scope, and decides whether to execute. Never claim that submission or review means commands ran.
 4. For an update, provide `runbook_id` and the exact current `expected_parent_version_id`; on conflict, re-read the head and reconcile rather than overwriting it. Supply a fresh, stable `idempotency_key` for each new logical create/submission and reuse that same key only when retrying that identical request.
 5. Use `get_review_status`, `list_runs`, and `get_run_status` for bounded public state. No run can legitimately exist until the operator acts. Lifecycle metadata and result authorization are separate; withheld or absent output does not imply failure. Do not poll indefinitely unless the user asks you to wait or monitor.
@@ -86,6 +86,11 @@ struct SubmitRunbookInput {
     revision_explanation: Option<String>,
     /// Operator-visible initial cwd suggestion. The operator may override it before approval.
     suggested_initial_cwd: Option<String>,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct ValidateRunbookInput {
+    markdown: String,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -187,6 +192,20 @@ impl HermeticMcp {
     }
 
     #[tool(
+        name = "validate_runbook",
+        description = "Validate Markdown without creating durable objects. Uses the same bounded parser as submission and returns findings plus extracted step metadata. Executable fences must use the exact info string `bash hermetic:step id=<identifier>` with a unique ID; ordinary `bash` fences are inert. Example: ```bash hermetic:step id=list-files\nls -la\n```."
+    )]
+    async fn validate_runbook(
+        &self,
+        Parameters(input): Parameters<ValidateRunbookInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::ValidateRunbook {
+            markdown: input.markdown,
+        })
+        .await
+    }
+
+    #[tool(
         name = "list_projects",
         description = "List only projects granted to this paired client."
     )]
@@ -268,7 +287,7 @@ impl HermeticMcp {
 
     #[tool(
         name = "submit_runbook",
-        description = "Idempotently submit Markdown as a new immutable runbook version. Submission returns promptly and can never approve or start execution."
+        description = "Idempotently submit Markdown as a new immutable runbook version. Executable steps require the exact fence info string `bash hermetic:step id=<identifier>` and unique IDs matching `[A-Za-z0-9][A-Za-z0-9_.-]{0,63}`; ordinary `bash` fences are inert. Example: ```bash hermetic:step id=list-files\nls -la\n```. Submission does not approve or start execution."
     )]
     async fn submit_runbook(
         &self,
