@@ -4,10 +4,10 @@ Date: 31 October 2026
 
 ## Candidate
 
-- Product: Hermetic Operator 0.1.0 build 1
+- Product: Hermetic 0.1.0 build 1
 - Bundle ID: `app.hermetic.operator`
-- Artifact: `.build/release/Hermetic-Operator-0.1.0-arm64.zip`
-- App: `.build/release/Hermetic Operator.app`
+- Artifact: `.build/release/Hermetic-0.1.0-arm64.zip`
+- App: `.build/release/Hermetic.app`
 - Architecture: arm64 only
 - Declared and inspected minimum: macOS 13.0
 - Build host: arm64 macOS 26.3.1 (25D771280a), Rust 1.90.0, Swift 6.3.3, Xcode 26.6

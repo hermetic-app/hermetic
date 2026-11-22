@@ -50,7 +50,7 @@ package-release-macos: verify-release-macos
 
 run-operator: build-macos
 	HERMETIC_OPERATOR_BRIDGE="$(CURDIR)/target/debug/operator-bridge" \
-		".build/Hermetic Operator.app/Contents/MacOS/hermetic-operator"
+		".build/Hermetic.app/Contents/MacOS/hermetic"
 
 smoke-macos: build-macos
 	./scripts/smoke-macos.sh

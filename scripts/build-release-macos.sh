@@ -8,7 +8,7 @@ swiftterm_cache="$repository_root/prototypes/macos-terminal/.build/state/cache"
 swiftterm_patch="$repository_root/prototypes/macos-terminal/patches/swiftterm-human-input.patch"
 expected_swiftterm=2dad6a1e516f755bed77cf9bbd09455062f54758
 release_root="$repository_root/.build/release"
-app="$release_root/Hermetic Operator.app"
+app="$release_root/Hermetic.app"
 version=${HERMETIC_RELEASE_VERSION:-0.1.0}
 build_number=${HERMETIC_RELEASE_BUILD:-1}
 bundle_id=${HERMETIC_BUNDLE_ID:-app.hermetic.operator}
@@ -58,12 +58,12 @@ rm -rf "$app/Contents/_CodeSignature"
 rm -f "$app/Contents/CodeResources"
 cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Contents/Info.plist"
 "$repository_root/scripts/generate-app-icon.sh" "$app/Contents/Resources/HermeticOperator.icns"
-cp "$swift_state/scratch/release/hermetic-operator" "$app/Contents/MacOS/hermetic-operator"
+cp "$swift_state/scratch/release/hermetic" "$app/Contents/MacOS/hermetic"
 cp "$repository_root/target/release/operator-bridge" "$app/Contents/Helpers/operator-bridge"
 cp "$repository_root/target/release/hermetic-mcp" "$app/Contents/Helpers/hermetic-mcp"
 cp "$repository_root/LICENSE" "$app/Contents/Resources/LICENSE"
 cp "$repository_root/THIRD-PARTY-NOTICES.md" "$app/Contents/Resources/THIRD-PARTY-NOTICES.md"
-chmod 755 "$app/Contents/MacOS/hermetic-operator" "$app/Contents/Helpers/operator-bridge" \
+chmod 755 "$app/Contents/MacOS/hermetic" "$app/Contents/Helpers/operator-bridge" \
   "$app/Contents/Helpers/hermetic-mcp"
 chmod 644 "$app/Contents/Info.plist" "$app/Contents/Resources/LICENSE" \
   "$app/Contents/Resources/THIRD-PARTY-NOTICES.md" \

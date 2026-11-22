@@ -27,13 +27,13 @@ swift build \
   --scratch-path "$swift_state/scratch" \
   -Xlinker "$repository_root/target/debug/libhermetic_ffi.a"
 
-app="$repository_root/.build/Hermetic Operator.app"
+app="$repository_root/.build/Hermetic.app"
 mkdir -p "$app/Contents/MacOS"
 mkdir -p "$app/Contents/Helpers"
 mkdir -p "$app/Contents/Resources"
 cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Contents/Info.plist"
 "$repository_root/scripts/generate-app-icon.sh" "$app/Contents/Resources/HermeticOperator.icns"
-cp "$swift_state/scratch/debug/hermetic-operator" "$app/Contents/MacOS/hermetic-operator"
+cp "$swift_state/scratch/debug/hermetic" "$app/Contents/MacOS/hermetic"
 cp "$repository_root/target/debug/operator-bridge" "$app/Contents/Helpers/operator-bridge"
 cp "$repository_root/target/debug/hermetic-mcp" "$app/Contents/Helpers/hermetic-mcp"
 echo "built $app"

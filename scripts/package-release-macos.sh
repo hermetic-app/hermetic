@@ -2,10 +2,10 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app=${1:-"$repository_root/.build/release/Hermetic Operator.app"}
+app=${1:-"$repository_root/.build/release/Hermetic.app"}
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$app/Contents/Info.plist")
 architecture=${HERMETIC_RELEASE_ARCH:-$(uname -m)}
-archive="$repository_root/.build/release/Hermetic-Operator-$version-$architecture.zip"
+archive="$repository_root/.build/release/Hermetic-$version-$architecture.zip"
 manifest="$archive.manifest.txt"
 
 "$repository_root/scripts/verify-release-macos.sh" "$app"

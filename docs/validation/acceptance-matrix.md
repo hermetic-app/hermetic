@@ -2,7 +2,7 @@
 
 Date: 31 October 2026  
 Tested target: arm64 macOS 26.3.1 (25D771280a), Rust 1.90.0, Swift 6.3.3, Xcode 26.6  
-Candidate: Hermetic Operator 0.1.0 build 1, minimum macOS 13.0, unsigned
+Candidate: Hermetic 0.1.0 build 1, minimum macOS 13.0, unsigned
 
 `Pass` means the criterion has executable evidence on the tested target. It does not imply signed distribution, another architecture, or another operating system. The common final gate was `make check`; focused commands and principal evidence are listed below.
 

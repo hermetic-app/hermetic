@@ -12,7 +12,7 @@ let package = Package(
   platforms: [.macOS(.v13)],
   products: [
     .executable(name: "hermetic-foundation-harness", targets: ["HermeticFoundationHarness"]),
-    .executable(name: "hermetic-operator", targets: ["HermeticOperatorApp"]),
+    .executable(name: "hermetic", targets: ["HermeticOperatorApp"]),
     .library(name: "HermeticOperatorKit", targets: ["HermeticOperatorKit"]),
   ],
   dependencies: [.package(name: "SwiftTerm", path: swiftTermPath)],

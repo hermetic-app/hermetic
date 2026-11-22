@@ -2,16 +2,19 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app=${1:-"$repository_root/.build/release/Hermetic Operator.app"}
+app=${1:-"$repository_root/.build/release/Hermetic.app"}
 expected_arch=${HERMETIC_RELEASE_ARCH:-$(uname -m)}
 
 test -d "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$app/Contents/Info.plist")" = APPL
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$app/Contents/Info.plist")" = Hermetic
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleExecutable' "$app/Contents/Info.plist")" = hermetic
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleName' "$app/Contents/Info.plist")" = Hermetic
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIconFile' "$app/Contents/Info.plist")" = HermeticOperator.icns
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$app/Contents/Info.plist")" = 13.0
 
 for executable in \
-  "$app/Contents/MacOS/hermetic-operator" \
+  "$app/Contents/MacOS/hermetic" \
   "$app/Contents/Helpers/operator-bridge" \
   "$app/Contents/Helpers/hermetic-mcp"
 do

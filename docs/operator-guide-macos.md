@@ -1,4 +1,4 @@
-# Hermetic Operator for macOS
+# Hermetic for macOS
 
 This guide covers the current AppKit application: connecting an MCP client, reviewing agent-submitted runbooks, approving local execution, handling interactive commands, and deliberately releasing or removing retained results.
 
@@ -6,13 +6,13 @@ This guide covers the current AppKit application: connecting an MCP client, revi
 
 ## Current release status
 
-Hermetic Operator 0.1.0 is presently an unsigned, unnotarized arm64 macOS release candidate tested on one macOS 26.3.1 host. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised. Do not weaken Gatekeeper to launch it; use a local build or an artifact signed and notarized by an authorized release operator.
+Hermetic 0.1.0 is presently an unsigned, unnotarized arm64 macOS release candidate tested on one macOS 26.3.1 host. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised. Do not weaken Gatekeeper to launch it; use a local build or an artifact signed and notarized by an authorized release operator.
 
 Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
 
 ## First launch
 
-1. Put `Hermetic Operator.app` in its intended permanent location before pairing clients. Generated MCP configurations contain the app's absolute path.
+1. Put `Hermetic.app` in its intended permanent location before pairing clients. Generated MCP configurations contain the app's absolute path.
 2. Open the application normally. The status should change from **Starting local operator service…** to **Ready — select an immutable version to review**.
 3. Confirm the demo project and environment are visible. The current build creates an idempotent local demo on startup; agent-created projects appear in the same Project menu.
 
@@ -45,8 +45,8 @@ Hermetic uses a local stdio MCP executable. That executable authenticates to an 
 
 ### Pair the installation
 
-1. Launch Hermetic Operator and select the project the client may access.
-2. Open **Hermetic Operator → Settings…**, then choose **Pair New Client…**.
+1. Launch Hermetic and select the project the client may access.
+2. Open **Hermetic → Settings…**, then choose **Pair New Client…**.
 3. Enter a descriptive installation name such as `Workstation agent` or `Local Codex`.
 4. Read the project grant shown in the confirmation, then choose **Pair**.
 5. Copy the entire generated JSON configuration into the MCP server settings of the intended client. Merge the `hermetic` entry with any existing `mcpServers` entries instead of replacing unrelated configuration.
@@ -57,7 +57,7 @@ The generated values are installation-specific and resemble:
 {
   "mcpServers": {
     "hermetic": {
-      "command": "/Applications/Hermetic Operator.app/Contents/Helpers/hermetic-mcp",
+      "command": "/Applications/Hermetic.app/Contents/Helpers/hermetic-mcp",
       "args": [
         "--socket",
         "/Users/YOU/Library/Application Support/Hermetic/agent-service.sock",
@@ -71,7 +71,7 @@ The generated values are installation-specific and resemble:
 
 Use the exact configuration produced by the app. Do not copy the illustrative paths above, open the credential file, paste its contents into configuration, relax its permissions, or share it between client installations. The generic placeholder example is also available at [hermetic-mcp-config.json](examples/hermetic-mcp-config.json).
 
-The MCP host's configuration file and reload procedure are host-specific. After adding the entry, restart or reload that host so it launches the stdio command. Keep Hermetic Operator running: the socket exists only while the app-owned service is available.
+The MCP host's configuration file and reload procedure are host-specific. After adding the entry, restart or reload that host so it launches the stdio command. Keep Hermetic running: the socket exists only while the app-owned service is available.
 
 ### Verify the connection
 
@@ -104,7 +104,7 @@ MCP cannot approve or execute commands, send terminal input, create or edit envi
 
 ### Manage or revoke clients
 
-Open **Hermetic Operator → Settings… → Manage Paired Clients…** to see active installations,
+Open **Hermetic → Settings… → Manage Paired Clients…** to see active installations,
 abbreviated IDs, and project-grant counts. Choose **Manage Project Access…** to review all existing
 projects and save the client's exact checked grant set, or revoke the selected client separately.
 
@@ -259,7 +259,7 @@ With no live runs, closing the last window terminates the app and its MCP socket
 | Symptom | Operator action |
 | --- | --- |
 | **Operator service unavailable** | Stop and preserve the displayed error. Confirm the app bundle still contains `Contents/Helpers/operator-bridge` and that the Application Support directory is writable. Do not edit the database manually. |
-| MCP reports `service_unavailable` | Launch Hermetic Operator first. Confirm the client uses the exact generated socket and executable paths. Reload the MCP host after changing its configuration. |
+| MCP reports `service_unavailable` | Launch Hermetic first. Confirm the client uses the exact generated socket and executable paths. Reload the MCP host after changing its configuration. |
 | MCP executable will not start | Confirm the app has not moved and the credential file still exists with owner-only mode 0600. Pair again instead of copying credential contents or loosening permissions. |
 | Project is absent from `list_projects` | Open **Settings… → Manage Paired Clients… → Manage Project Access…**, check the project for that client, and save the exact grant set. |
 | Requests return `not_found_or_forbidden` | The ID is absent or outside this client's project grant, or the client was revoked. Hermetic deliberately does not distinguish those cases. |

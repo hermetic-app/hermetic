@@ -2,7 +2,7 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app=${1:-"$repository_root/.build/release/Hermetic Operator.app"}
+app=${1:-"$repository_root/.build/release/Hermetic.app"}
 profile=${HERMETIC_NOTARY_PROFILE:-}
 
 if [ -z "$profile" ]; then
@@ -13,7 +13,7 @@ codesign --verify --deep --strict --verbose=2 "$app"
 
 temporary=$(mktemp -d /private/tmp/hermetic-notary.XXXXXX)
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
-submission="$temporary/Hermetic-Operator.zip"
+submission="$temporary/Hermetic.zip"
 ditto -c -k --sequesterRsrc --keepParent "$app" "$submission"
 xcrun notarytool submit "$submission" --keychain-profile "$profile" --wait
 xcrun stapler staple "$app"

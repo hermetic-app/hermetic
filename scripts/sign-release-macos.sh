@@ -2,7 +2,7 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app=${1:-"$repository_root/.build/release/Hermetic Operator.app"}
+app=${1:-"$repository_root/.build/release/Hermetic.app"}
 identity=${HERMETIC_SIGN_IDENTITY:-}
 
 if [ -z "$identity" ]; then
@@ -14,7 +14,7 @@ test -d "$app"
 for executable in \
   "$app/Contents/Helpers/operator-bridge" \
   "$app/Contents/Helpers/hermetic-mcp" \
-  "$app/Contents/MacOS/hermetic-operator"
+  "$app/Contents/MacOS/hermetic"
 do
   codesign --force --options runtime --timestamp --sign "$identity" "$executable"
 done

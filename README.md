@@ -78,7 +78,7 @@ make build-macos
 make run-operator
 ```
 
-The development app is assembled at `.build/Hermetic Operator.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated fixture without Keychain writes, run the executable with `HERMETIC_FAKE_SECRETS=1` plus temporary `HERMETIC_DATABASE` and `HERMETIC_CAPTURE_ROOT` paths. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable.
+The development app is assembled at `.build/Hermetic.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated fixture without Keychain writes, run the executable with `HERMETIC_FAKE_SECRETS=1` plus temporary `HERMETIC_DATABASE` and `HERMETIC_CAPTURE_ROOT` paths. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable.
 
 ## Build and install the local release candidate
 
@@ -91,13 +91,13 @@ make package-release-macos
 
 Outputs are local and ignored by Git:
 
-- `.build/release/Hermetic Operator.app`
-- `.build/release/Hermetic-Operator-0.1.0-arm64.zip`
+- `.build/release/Hermetic.app`
+- `.build/release/Hermetic-0.1.0-arm64.zip`
 - adjacent `.sha256` and `.manifest.txt` files
 
 `make verify-release-macos` checks the bundle layout, arm64 Mach-O executables, macOS 13.0 load-command minimum, system-only dynamic libraries, resources, renderer pin, and bundled bridge smoke path. The deployment target is a binary property, not proof that macOS 13–15 were exercised.
 
-To try the local candidate on the build Mac, extract the archive and open `Hermetic Operator.app` normally. Because it is unsigned and unnotarized, Gatekeeper may refuse it. Do not bypass or weaken macOS security controls; use a locally built candidate or complete the authorized signing/notarization process instead. The app executes approved commands with the current user's privileges and stores its default database/captures beneath `~/Library/Application Support/Hermetic` while secure values use the login Keychain.
+To try the local candidate on the build Mac, extract the archive and open `Hermetic.app` normally. Because it is unsigned and unnotarized, Gatekeeper may refuse it. Do not bypass or weaken macOS security controls; use a locally built candidate or complete the authorized signing/notarization process instead. The app executes approved commands with the current user's privileges and stores its default database/captures beneath `~/Library/Application Support/Hermetic` while secure values use the login Keychain.
 
 Authorized release operators may use:
 
@@ -108,7 +108,7 @@ HERMETIC_NOTARY_PROFILE='notarytool-profile' scripts/notarize-release-macos.sh
 
 The first variable must name an available authorized Developer ID Application identity. The second must name a pre-created `notarytool` Keychain profile. Both scripts refuse missing credentials; Stage 08 did not sign or submit anything. After signing/notarization, invoke `scripts/package-release-macos.sh` directly so the normal `make` prerequisite does not rebuild the app; then repeat verification and the clean-target matrix. Publication is a separate action and is not performed by these scripts.
 
-Pair an MCP client from **Hermetic Operator → Settings… → Pair New Client…** after selecting its initial project. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use **Manage Paired Clients… → Manage Project Access…** to review and save each client's exact multi-project grant set, or revoke it separately. Authorized clients can resolve explicit project IDs with `get_project`.
+Pair an MCP client from **Hermetic → Settings… → Pair New Client…** after selecting its initial project. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Use **Manage Paired Clients… → Manage Project Access…** to review and save each client's exact multi-project grant set, or revoke it separately. Authorized clients can resolve explicit project IDs with `get_project`.
 
 Runbook submissions may suggest an initial working directory. The macOS app visibly prefills that
 path, but the operator can override it before approval; MCP clients still cannot prepare, approve,
@@ -143,7 +143,7 @@ Use `Retention…` to configure age/quota/per-run/free-space warnings and previe
 
 - **SwiftTerm is not prepared:** run `make setup-terminal-prototype`. The release build intentionally refuses any commit or patch state other than the recorded pin.
 - **The unsigned app is blocked:** do not disable Gatekeeper. Build it locally, or have an authorized release operator sign and notarize it, then validate on a clean Mac.
-- **MCP reports `service_unavailable`:** launch Hermetic Operator first and use the exact executable/socket/credential-file paths produced by **Settings… → Pair New Client…**. The app owns the local socket lifecycle.
+- **MCP reports `service_unavailable`:** launch Hermetic first and use the exact executable/socket/credential-file paths produced by **Settings… → Pair New Client…**. The app owns the local socket lifecycle.
 - **Pairing or IPC fails:** confirm the credential path still exists and was produced for that client. Hermetic expects owner-only directory/file/socket permissions; revoke and pair again rather than copying credential contents into logs.
 - **A secure value is missing, denied, or the Keychain is locked:** execution fails closed before starting the shell. Resolve access in macOS and retry startup; Hermetic does not expose the value through agent APIs.
 - **Capture/storage is unhealthy:** new dispatch pauses rather than silently discarding output. Use the visible capture/retention status, preserve evidence, and preview any cleanup before confirming it.

@@ -271,10 +271,10 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     let main = NSMenu()
     let applicationMenu = NSMenu()
     let applicationItem = main.addItem(
-      withTitle: "Hermetic Operator", action: nil, keyEquivalent: "")
+      withTitle: "Hermetic", action: nil, keyEquivalent: "")
     main.setSubmenu(applicationMenu, for: applicationItem)
     applicationMenu.addItem(
-      withTitle: "About Hermetic Operator",
+      withTitle: "About Hermetic",
       action: #selector(NSApplication.orderFrontStandardAboutPanel(_:)),
       keyEquivalent: "")
     applicationMenu.addItem(.separator())
@@ -288,7 +288,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     NSApp.servicesMenu = services
     applicationMenu.addItem(.separator())
     applicationMenu.addItem(
-      withTitle: "Hide Hermetic Operator", action: #selector(NSApplication.hide(_:)),
+      withTitle: "Hide Hermetic", action: #selector(NSApplication.hide(_:)),
       keyEquivalent: "h")
     let hideOthers = applicationMenu.addItem(
       withTitle: "Hide Others", action: #selector(NSApplication.hideOtherApplications(_:)),
@@ -299,7 +299,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
       keyEquivalent: "")
     applicationMenu.addItem(.separator())
     applicationMenu.addItem(
-      withTitle: "Quit Hermetic Operator", action: #selector(NSApplication.terminate(_:)),
+      withTitle: "Quit Hermetic", action: #selector(NSApplication.terminate(_:)),
       keyEquivalent: "q")
 
     let fileMenu = NSMenu(title: "File")
@@ -380,7 +380,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
     let helpItem = main.addItem(withTitle: "Help", action: nil, keyEquivalent: "")
     main.setSubmenu(helpMenu, for: helpItem)
     helpMenu.addItem(
-      withTitle: "Hermetic Operator Help", action: #selector(showHelp), keyEquivalent: "?")
+      withTitle: "Hermetic Help", action: #selector(showHelp), keyEquivalent: "?")
     NSApp.helpMenu = helpMenu
     NSApp.mainMenu = main
   }
@@ -399,7 +399,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   @objc private func showSettings() { controller?.showSettings() }
   @objc private func showHelp() {
     let alert = NSAlert()
-    alert.messageText = "Hermetic Operator Help"
+    alert.messageText = "Hermetic Help"
     alert.informativeText =
       "Create a project with File › New Project, then use a paired MCP client to create sessions and submit runbooks. Review and approve immutable versions here before execution."
     alert.runModal()
@@ -553,7 +553,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func buildWindow() {
-    window.title = "Hermetic Operator"
+    window.title = "Hermetic"
     window.delegate = self
     window.setFrameAutosaveName("HermeticOperatorWindow")
     window.minSize = NSSize(

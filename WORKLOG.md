@@ -49,6 +49,53 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-059 — 2026-11-22T04:49:32Z — rename the macOS application to Hermetic
+
+Objective: remove “Operator” from the macOS product name everywhere it is user-facing or controls
+the built and distributed application artifact.
+
+Status: complete at 2026-11-22T04:52:51Z.
+
+Planned scope: rename bundle metadata, menus and windows, built app/archive paths, main executable,
+release tooling, current user documentation, MCP availability guidance, and release-candidate
+documentation; retain role-specific internal module, bridge, preference, icon-resource, environment
+variable, and bundle-identifier names where changing them would create compatibility churn without
+affecting the displayed product name; then rebuild and run native smoke and packaging checks.
+
+Actual changes and decisions:
+
+- Renamed the application menu, About/Hide/Quit/Help items, help alert, and main window to
+  “Hermetic”; changed `CFBundleDisplayName` and `CFBundleName` to match.
+- Renamed the Swift executable product and bundled main executable from `hermetic-operator` to
+  `hermetic`, the development/release bundle to `Hermetic.app`, and the distributable archive to
+  `Hermetic-<version>-<architecture>.zip`.
+- Updated development, run, release build, verification, signing, notarization, and packaging scripts
+  for the new artifact/executable names. Release verification now explicitly asserts the three
+  renamed bundle metadata fields.
+- Updated README, current macOS operator guide, release-candidate documentation, acceptance matrix,
+  and MCP availability instructions to use the Hermetic product name and new paths.
+- Retained `app.hermetic.operator` to preserve bundle identity and app-owned preferences/Keychain
+  continuity. Also retained role-specific internal names (`HermeticOperatorKit`, `OperatorApp`,
+  `operator-bridge`, saved-window identifiers, `HERMETIC_OPERATOR_BRIDGE`, and the icon resource
+  filename); these are not presented as the application name and renaming them would add migration
+  risk without a user-visible result. Historical WORKLOG evidence retains the artifact names that
+  were true when those checks ran.
+
+Verification:
+
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed, producing
+  `.build/Hermetic.app/Contents/MacOS/hermetic`; the foundation harness, operator bridge smoke, and
+  all 23 native tests passed.
+- Direct bundle inspection confirmed `CFBundleDisplayName=Hermetic`, `CFBundleName=Hermetic`,
+  `CFBundleExecutable=hermetic`, and an executable main binary at the declared path.
+- Shell syntax checks for all changed release scripts, strict Swift formatting, Rust formatting,
+  `git diff --check`, and a repository search proving no non-historical “Hermetic Operator” or old
+  executable/artifact path remains all passed.
+- `make package-release-macos` compiled and linked the renamed production executable, then stopped
+  at the existing release-resource prerequisite because repository-root `LICENSE` is absent. No
+  archive was produced, and full release verification/packaging remains blocked until that required
+  file is restored; the failure is unrelated to the rename.
+
 ### MCP-UX-002 — 2026-11-22T04:38:08Z — implement runbook authoring preflight guidance
 
 Objective: make the executable-fence grammar discoverable at tool use and let paired agents
