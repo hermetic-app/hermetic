@@ -49,6 +49,34 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-058 — 2026-11-22T04:08:54Z — disable Mark reviewed for reviewed versions
+
+Objective: prevent redundant review actions by disabling Mark reviewed whenever the selected
+immutable version is already reviewed.
+
+Status: complete at 2026-11-22T04:09:53Z.
+
+Planned scope: retain the button as controller state, derive enablement from service availability,
+selection, and the selected version summary's review flag, update it on selection/clear/success and
+global service changes, add state coverage, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Promoted Mark reviewed to a retained controller control and derived its enablement from three
+  conditions: the service is available, a version is selected, and that version is not reviewed.
+- Selection and clearing update the button immediately from the immutable-version summary. A
+  successful review updates the local summary and disables the button before the catalog refresh
+  returns, preventing repeat clicks.
+- Global service disablement always disables the control; re-enablement re-applies the review-state
+  rule instead of indiscriminately enabling it.
+
+Verification:
+
+- Added coverage for unreviewed, reviewed, absent-selection, and unavailable-service states.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-057 — 2026-11-22T04:04:46Z — vertically center application status text
 
 Objective: vertically center rendered text within the application status bar while preserving its

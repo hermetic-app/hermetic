@@ -423,6 +423,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let environmentPopup = NSPopUpButton()
   private let runHistoryPopup = NSPopUpButton()
   private let versionPopup = NSPopUpButton()
+  private let markReviewedButton = NSButton(title: "Mark reviewed", target: nil, action: nil)
   private let stepsTable = NSTableView()
   private let projectsOutline = NSOutlineView()
   private let historyOutline = NSOutlineView()
@@ -811,14 +812,17 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       findings.topAnchor.constraint(greaterThanOrEqualTo: sourceView.topAnchor, constant: 8),
     ])
 
-    let mark = button("Mark reviewed", #selector(markReviewed))
-    mark.keyEquivalent = "r"
-    mark.keyEquivalentModifierMask = [.command, .shift]
+    markReviewedButton.target = self
+    markReviewedButton.action = #selector(markReviewed)
+    markReviewedButton.bezelStyle = .rounded
+    markReviewedButton.keyEquivalent = "r"
+    markReviewedButton.keyEquivalentModifierMask = [.command, .shift]
+    markReviewedButton.isEnabled = false
     versionPopup.target = self
     versionPopup.action = #selector(versionChanged)
     versionPopup.setAccessibilityLabel("Immutable runbook version")
     versionPopup.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
-    let reviewState = NSStackView(views: [versionPopup, mark])
+    let reviewState = NSStackView(views: [versionPopup, markReviewedButton])
     reviewState.alignment = .centerY
     annotationField.placeholderString = "Add an operator note"
     annotationField.setAccessibilityLabel("Run history annotation")
@@ -1671,12 +1675,14 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     reader.string = ""
     findings.stringValue = "No version selected"
     settings.stringValue = "No execution settings prepared"
+    updateMarkReviewedButton()
   }
 
   private func loadVersion(_ row: Int) {
     guard row >= 0, row < versions.count else { return }
     let id = string(versions[row], "id")
     state.selectVersion(id)
+    updateMarkReviewedButton()
     request(["type": "version", "version_id": id]) { [weak self] value in
       guard let self else { return }
       guard state.selectedVersionID == id else { return }
@@ -1974,9 +1980,24 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     guard let id = state.selectedVersionID else { return }
     request(["type": "mark_reviewed", "version_id": id, "operator_id": NSUserName()]) {
       [weak self] _ in
-      self?.status.stringValue = "Immutable version marked reviewed"
-      self?.runbookChanged()
+      guard let self else { return }
+      if versionPopup.indexOfSelectedItem >= 0,
+        versionPopup.indexOfSelectedItem < versions.count
+      {
+        versions[versionPopup.indexOfSelectedItem]["reviewed"] = true
+      }
+      updateMarkReviewedButton()
+      status.stringValue = "Immutable version marked reviewed"
+      runbookChanged()
     }
+  }
+
+  private func updateMarkReviewedButton() {
+    let row = versionPopup.indexOfSelectedItem
+    let hasSelection = state.selectedVersionID != nil && row >= 0 && row < versions.count
+    let reviewed = hasSelection && versions[row]["reviewed"] as? Bool == true
+    markReviewedButton.isEnabled = VersionReviewAction.isEnabled(
+      serviceAvailable: state.serviceAvailable, hasSelection: hasSelection, reviewed: reviewed)
   }
 
   @objc private func pairMcpClient() {
@@ -3002,6 +3023,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private func setActionControlsEnabled(_ enabled: Bool) {
     for control in window.contentView?.subviewsRecursive.compactMap({ $0 as? NSControl }) ?? [] {
       control.isEnabled = enabled
+    }
+    if enabled {
+      updateMarkReviewedButton()
+    } else {
+      markReviewedButton.isEnabled = false
     }
   }
 

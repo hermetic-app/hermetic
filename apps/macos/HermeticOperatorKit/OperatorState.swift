@@ -72,6 +72,14 @@ public enum OperatorDisplayFormat {
   }
 }
 
+public enum VersionReviewAction {
+  public static func isEnabled(
+    serviceAvailable: Bool, hasSelection: Bool, reviewed: Bool
+  ) -> Bool {
+    serviceAvailable && hasSelection && !reviewed
+  }
+}
+
 public enum TerminalPaneMode: String, Equatable, Sendable {
   case compact
   case expanded

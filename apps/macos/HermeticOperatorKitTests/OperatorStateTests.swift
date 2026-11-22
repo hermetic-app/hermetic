@@ -73,6 +73,21 @@ final class OperatorStateTests: XCTestCase {
     XCTAssertEqual(canonical, "a1b2c3d4-e5f6")
   }
 
+  func testReviewedVersionCannotBeMarkedReviewedAgain() {
+    XCTAssertTrue(
+      VersionReviewAction.isEnabled(
+        serviceAvailable: true, hasSelection: true, reviewed: false))
+    XCTAssertFalse(
+      VersionReviewAction.isEnabled(
+        serviceAvailable: true, hasSelection: true, reviewed: true))
+    XCTAssertFalse(
+      VersionReviewAction.isEnabled(
+        serviceAvailable: true, hasSelection: false, reviewed: false))
+    XCTAssertFalse(
+      VersionReviewAction.isEnabled(
+        serviceAvailable: false, hasSelection: true, reviewed: false))
+  }
+
   func testSystemIDsAreUppercasedInDisplayedHistoryWithoutChangingStepIDs() {
     let canonical: [String: Any] = [
       "run": ["id": "ab12-cd34", "version_id": "ef56-ab78"],
