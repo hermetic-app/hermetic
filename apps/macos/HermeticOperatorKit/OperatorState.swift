@@ -108,7 +108,6 @@ public enum RunAction: String, CaseIterable, Equatable, Sendable {
   case retryStep
   case continueRun
   case skipStep
-  case disableManualInput
   case resumeAutomation
   case finishRun
   case restartRun
@@ -137,7 +136,7 @@ public struct RunActionAvailability: Equatable, Sendable {
       overflow = [.terminateShell, .forceKill]
       status = "Starting shell…"
     } else if advancement == "paused_manual" {
-      primary = manualEnabled ? .disableManualInput : .resumeAutomation
+      primary = nil
       secondary = attemptRunning ? [.cancelStep] : []
       overflow = [.restartRun, .terminateShell, .forceKill]
       status = manualEnabled ? "Manual input enabled — off script" : "Resume required"
@@ -171,6 +170,28 @@ public struct RunActionAvailability: Equatable, Sendable {
       secondary = []
       overflow = [.terminateShell, .forceKill]
       status = "Run active"
+    }
+  }
+}
+
+public struct PrimaryRunActionPresentation: Equatable, Sendable {
+  public let action: RunAction?
+  public let isVisible: Bool
+  public let isEnabled: Bool
+
+  public init(available: RunAction?, previous: RunAction?, manualInput: ManualInputState) {
+    if let available {
+      action = available
+      isVisible = true
+      isEnabled = true
+    } else if manualInput != .disabled, let previous {
+      action = previous
+      isVisible = true
+      isEnabled = false
+    } else {
+      action = nil
+      isVisible = false
+      isEnabled = false
     }
   }
 }
@@ -336,6 +357,11 @@ public struct OperatorViewState: Equatable, Sendable {
   public mutating func confirmResume() {
     guard manualInput == .disabledResumeRequired else { return }
     manualInput = .disabled
+  }
+
+  public mutating func synchronizeManualInput(enabled: Bool, resumeRequired: Bool) {
+    manualInput =
+      enabled ? .enabledOffScript : (resumeRequired ? .disabledResumeRequired : .disabled)
   }
 
   public var acceptsKeyboardOrPaste: Bool {

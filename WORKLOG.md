@@ -49,6 +49,206 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### UI-057 — 2026-11-22T04:04:46Z — vertically center application status text
+
+Objective: vertically center rendered text within the application status bar while preserving its
+font, horizontal inset, and multiline sizing behavior.
+
+Status: complete at 2026-11-22T04:05:20Z.
+
+Planned scope: size the bar from the label's intrinsic height plus balanced vertical padding, replace
+edge-stretching constraints with explicit center-Y and guarded insets, then rebuild and run native
+checks.
+
+Actual changes and decisions:
+
+- Replaced the status label's equal top/bottom edge pins, which stretched the text field to the bar
+  height, with explicit center-Y alignment and minimum inset guards.
+- Constrained the status bar height to the label's intrinsic wrapped height plus twice the configured
+  nine-point vertical padding. This produces equal space above and below one- or multi-line text
+  without changing the existing 15-point font or horizontal padding.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 22 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-056 — 2026-11-22T03:53:41Z — preserve primary action during manual input
+
+Objective: keep the current contextual primary run action visible while manual input owns the
+terminal, disabling it instead of removing it and restoring it after Continue Automated Run is
+accepted.
+
+Status: complete at 2026-11-22T03:55:30Z.
+
+Planned scope: add a tested presentation rule that retains the prior primary action through enabled
+and resume-required manual states, disable it immediately on checkbox changes, re-enable it only
+after the resume intent is accepted, preserve normal hiding when no manual suspension exists, then
+rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Added a tested primary-action presentation rule: a currently available action is visible and
+  enabled; during enabled or resume-required manual input the previous action remains visible but
+  disabled; outside manual handoff, an unavailable action retains the existing hidden behavior.
+- Checkbox changes disable the primary action immediately instead of waiting for the next backend
+  poll, avoiding a brief unsafe clickable window.
+- Continue Automated Run restores the retained primary action only after the operator resume intent
+  is accepted by the service. Subsequent run-state polling can still replace it with the correct
+  contextual action as lifecycle state advances.
+
+Verification:
+
+- Added coverage for active, manual-enabled, resume-required, and inactive primary-action
+  presentation states.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 22 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-055 — 2026-11-22T03:50:51Z — rename resume action
+
+Objective: rename the automation handoff control to Continue Automated Run so its consequence is
+clearer than the implementation-oriented Resume automation label.
+
+Status: complete at 2026-11-22T03:51:41Z.
+
+Planned scope: update the dedicated button and the separate unknown-state contextual presentation,
+leave the underlying resume intent unchanged, reconcile the adjacent worklog entry, then rebuild and
+run native checks.
+
+Actual changes and decisions:
+
+- Renamed the dedicated manual-flow button from Resume automation to Continue Automated Run.
+- Applied the same visible title to the separate contextual recovery action so the application does
+  not expose two names for the same controller resume intent.
+- Kept the internal action and operator intent unchanged; this is presentation-only and does not
+  alter the explicit handoff safety boundary.
+- Reconciled UI-054's findings and verification under their correct worklog entry.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 21 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-054 — 2026-11-22T03:44:25Z — clarify manual-input and resume controls
+
+Objective: remove duplicate manual-flow actions so the checkbox exclusively enables/disables
+off-script input and one dedicated Resume automation button performs the explicit resume transition.
+
+Status: complete at 2026-11-22T03:45:31Z.
+
+Planned scope: stop producing contextual enable/disable/resume actions during `paused_manual`, retain
+contextual Resume only for non-manual unknown-state recovery, synchronize checkbox/resume state from
+backend run details for reconnects, update state/action tests, then rebuild and run native checks.
+
+Findings and actual changes:
+
+- Confirmed the duplication: `paused_manual` generated contextual Disable Manual Input or Resume
+  Automation actions while the toolbar simultaneously presented the checkbox and dedicated Resume
+  button for the same transitions.
+- Removed manual enable/disable/resume actions from the `paused_manual` contextual action model. The
+  checkbox is now the sole off-script input toggle; after it is cleared, the dedicated Resume
+  automation button is the sole explicit continuation action. Contextual Resume remains available
+  only for the separate unknown-state recovery path.
+- Removed the now-unused Disable Manual Input action case and UI mapping.
+- Added backend-to-view synchronization for manual state. Polling and reconnects now restore the
+  checkbox, keyboard/paste gate, accessibility value, and Resume enablement from `manual_enabled`
+  plus `paused_manual`, rather than relying only on the most recent local click.
+
+Verification:
+
+- Added coverage proving `paused_manual` no longer emits duplicate contextual controls and that
+  backend state restores enabled, resume-required, and fully disabled manual-input states.
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 21 native tests passed.
+- Confirmed no stale Disable Manual Input symbols remain. Strict Swift format lint, Rust format
+  check, and `git diff --check` passed.
+
+### UI-053 — 2026-11-22T03:18:55Z — increase terminal-toolbar row spacing
+
+Objective: add more vertical breathing room between the two rows of controls in the Live Terminal
+toolbar.
+
+Status: complete at 2026-11-22T03:19:27Z.
+
+Planned scope: double the inter-row spacing from four to eight points, increase the toolbar minimum
+and terminal chrome height by the matching four points, preserve four visible terminal lines in
+compact mode, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Increased the vertical spacing between the checkbox/status header row and action row from four to
+  eight points.
+- Increased the terminal toolbar minimum height and terminal chrome allowance from 58 to 62 points,
+  matching the additional spacing rather than taking space from terminal content.
+- Compact and expanded sizing continue to reserve four actual terminal rows and clamp previously
+  saved pane sizes to the updated minimum.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed, including terminal default and saved-size coverage.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-052 — 2026-11-22T02:56:34Z — realign Live Terminal toolbar header
+
+Objective: place the manual-input checkbox at the left edge of the Live Terminal toolbar and align
+the current run status at its right edge.
+
+Status: complete at 2026-11-22T02:57:18Z.
+
+Planned scope: make checkbox and status a full-width top row with flexible separation and explicit
+right text alignment, leave contextual actions and Resume on the lower row, preserve all action and
+accessibility wiring, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Rebuilt the toolbar's top row as manual-input checkbox, flexible space, then run-state label.
+- Explicitly right-aligned the run-state text and constrained the header to the toolbar width, so it
+  stays against the right edge as lifecycle messages change length.
+- Kept contextual action controls on the lower left and Resume automation on the lower right; all
+  existing targets, state transitions, and accessibility labels are unchanged.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
+### UI-051 — 2026-11-21T07:57:00Z — move Manual Run controls below Live Terminal
+
+Objective: move manual-input and run-lifecycle actions out of the right inspector into a compact
+toolbar anchored beneath the Live Terminal, keeping controls next to the output they affect.
+
+Status: complete at 2026-11-21T07:59:25Z.
+
+Planned scope: build a bottom terminal toolbar containing run state, contextual actions, overflow,
+manual-input checkbox, and resume; remove the Manual Run inspector section and rebalance Step and
+Environment; include toolbar chrome in saved compact/expanded sizing; preserve action wiring,
+accessibility, hide/restore behavior, and four-line terminal defaults; then rebuild and verify.
+
+Actual changes and decisions:
+
+- Removed the Manual Run section from the right inspector and rebalanced its remaining independently
+  resizable Step and Environment sections to 48/52 percent defaults.
+- Added a two-row compact toolbar beneath Live Terminal: current run state on the first row, then
+  contextual primary/secondary/overflow actions, flexible spacing, the off-script manual-input
+  checkbox, and Resume automation on the second row.
+- Reused every existing control and target/action connection, so controller-side manual-input gates,
+  contextual action availability, and accessibility labels remain unchanged.
+- Included the toolbar's 58-point minimum height in terminal chrome calculations. Compact and
+  expanded defaults still reserve four actual terminal lines, saved manual sizes are clamped to the
+  new minimum, and hiding/restoring the terminal retains its prior mode.
+
+Verification:
+
+- `scripts/build-macos.sh` and `scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 20 native tests passed, including four-line terminal sizing and saved-size
+  clamping coverage.
+- Strict Swift format lint, Rust format check, and `git diff --check` passed.
+
 ### UI-050 — 2026-11-21T05:55:00Z — enlarge and vertically center status bar
 
 Objective: increase the bottom status bar by another six points, raise its font size to 15 points,

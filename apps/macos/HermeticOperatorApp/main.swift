@@ -438,8 +438,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let terminalSizeButton = NSButton(
     image: NSImage(), target: nil, action: nil)
   private let manual = NSButton(
-    checkboxWithTitle: "Allow manual terminal input — off script", target: nil, action: nil)
-  private let resume = NSButton(title: "Resume automation", target: nil, action: nil)
+    checkboxWithTitle: "Allow manual terminal input", target: nil, action: nil)
+  private let resume = NSButton(title: "Continue Automated Run", target: nil, action: nil)
   private let cwdField = NSTextField(string: FileManager.default.currentDirectoryPath)
   private let cwdSourceLabel = NSTextField(labelWithString: "Operator value")
   private let annotationField = NSTextField(string: "")
@@ -603,8 +603,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     terminalSizeButton.bezelStyle = .texturedRounded
     terminalSizeButton.controlSize = .small
     updateTerminalSizeButton()
+    let terminalBody = NSStackView(views: [terminal, buildManualRunToolbar()])
+    terminalBody.orientation = .vertical
+    terminalBody.spacing = 4
+    terminal.setContentHuggingPriority(.defaultLow, for: .vertical)
+    terminal.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     let terminalContainer = labeledPane(
-      title: "Live Terminal", content: terminal, titleAccessory: terminalSizeButton)
+      title: "Live Terminal", content: terminalBody, titleAccessory: terminalSizeButton)
     let terminalSplitItem = NSSplitViewItem(viewController: viewController(terminalContainer))
     terminalSplitItem.minimumThickness = terminalCompactMinimumHeight
     terminalSplitItem.canCollapse = true
@@ -656,12 +661,15 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         equalTo: statusBar.trailingAnchor,
         constant: -CGFloat(OperatorLayoutContract.statusHorizontalPadding)),
       status.topAnchor.constraint(
-        equalTo: statusBar.topAnchor,
+        greaterThanOrEqualTo: statusBar.topAnchor,
         constant: CGFloat(OperatorLayoutContract.statusVerticalPadding)),
       status.bottomAnchor.constraint(
-        equalTo: statusBar.bottomAnchor,
+        lessThanOrEqualTo: statusBar.bottomAnchor,
         constant: -CGFloat(OperatorLayoutContract.statusVerticalPadding)),
       status.centerYAnchor.constraint(equalTo: statusBar.centerYAnchor),
+      statusBar.heightAnchor.constraint(
+        equalTo: status.heightAnchor,
+        constant: CGFloat(2 * OperatorLayoutContract.statusVerticalPadding)),
     ])
     configureToolbar()
     window.center()
@@ -878,24 +886,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     approveButton.bezelStyle = .rounded
     approveButton.setAccessibilityLabel("Approve exact selected scope")
 
-    manual.target = self
-    manual.action = #selector(manualChanged)
-    manual.setAccessibilityLabel("Allow manual terminal input, off script")
-    resume.target = self
-    resume.action = #selector(resumeAutomation)
-    resume.isEnabled = false
-    primaryRunAction.target = self
-    primaryRunAction.action = #selector(performPrimaryRunAction)
-    primaryRunAction.bezelStyle = .rounded
-    primaryRunAction.isHidden = true
-    secondaryRunActions.orientation = .horizontal
-    secondaryRunActions.spacing = 6
-    moreRunActions.pullsDown = true
-    moreRunActions.addItem(withTitle: "More")
-    moreRunActions.target = self
-    moreRunActions.action = #selector(performMoreRunAction)
-    moreRunActions.isHidden = true
-
     let stepsPane = tablePane(stepsTable, title: "Exact executable steps")
     stepsPane.heightAnchor.constraint(greaterThanOrEqualToConstant: 180).isActive = true
     let environmentRow = NSStackView(views: [label("Environment"), environmentPopup])
@@ -909,13 +899,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     cwdField.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
     let approvalRow = NSStackView(views: [approvalScopePopup, approveButton])
     approvalRow.spacing = 6
-    let runActions = NSStackView(views: [primaryRunAction, secondaryRunActions, moreRunActions])
-    runActions.spacing = 6
-    runActions.alignment = .centerY
-    let manualStack = NSStackView(views: [manual, resume])
-    manualStack.orientation = .vertical
-    manualStack.alignment = .leading
-    manualStack.spacing = 5
     settings.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
     settings.setAccessibilityLabel("Exact execution settings and approval scope")
     settings.isHidden = true
@@ -930,17 +913,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         environmentRow, button("Manage Environments…", #selector(manageEnvironments)), cwdStack,
         executionDetailsToggle, settings,
       ])
-    let manualRunSection = inspectorSection(
-      title: "Manual Run", views: [runStateLabel, runActions, manualStack])
-
     let splitController = inspectorSplitController
     splitController.splitView.isVertical = false
     splitController.splitView.dividerStyle = .thin
     splitController.splitView.autosaveName = OperatorLayoutContract.inspectorAutosaveName
     let sections: [(view: NSView, minimum: CGFloat, fraction: CGFloat)] = [
-      (stepSection, 150, 0.36),
-      (environmentSection, 210, 0.40),
-      (manualRunSection, 140, 0.24),
+      (stepSection, 180, 0.48),
+      (environmentSection, 210, 0.52),
     ]
     for section in sections {
       let item = NSSplitViewItem(viewController: viewController(section.view))
@@ -949,6 +928,72 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       splitController.addSplitViewItem(item)
     }
     return splitController.view
+  }
+
+  private func buildManualRunToolbar() -> NSView {
+    manual.target = self
+    manual.action = #selector(manualChanged)
+    manual.setAccessibilityLabel("Allow manual terminal input, off script")
+    manual.controlSize = .small
+    resume.target = self
+    resume.action = #selector(resumeAutomation)
+    resume.isEnabled = false
+    resume.controlSize = .small
+    primaryRunAction.target = self
+    primaryRunAction.action = #selector(performPrimaryRunAction)
+    primaryRunAction.bezelStyle = .rounded
+    primaryRunAction.controlSize = .small
+    primaryRunAction.isHidden = true
+    secondaryRunActions.orientation = .horizontal
+    secondaryRunActions.spacing = 6
+    moreRunActions.pullsDown = true
+    moreRunActions.addItem(withTitle: "More")
+    moreRunActions.target = self
+    moreRunActions.action = #selector(performMoreRunAction)
+    moreRunActions.controlSize = .small
+    moreRunActions.isHidden = true
+    runStateLabel.font = .systemFont(ofSize: 11, weight: .medium)
+    runStateLabel.alignment = .right
+    runStateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+
+    let runActions = NSStackView(views: [primaryRunAction, secondaryRunActions, moreRunActions])
+    runActions.spacing = 8
+    runActions.alignment = .centerY
+    let headerSpacer = NSView()
+    headerSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    headerSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let header = NSStackView(views: [manual, headerSpacer, runStateLabel])
+    header.orientation = .horizontal
+    header.alignment = .centerY
+    header.spacing = 30
+    let controlsSpacer = NSView()
+    controlsSpacer.setContentHuggingPriority(.defaultLow, for: .horizontal)
+    controlsSpacer.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    let controls = NSStackView(views: [runActions, controlsSpacer, resume])
+    controls.orientation = .horizontal
+    controls.alignment = .centerY
+    controls.spacing = 16
+
+    let stack = NSStackView(views: [header, controls])
+    stack.orientation = .vertical
+    stack.alignment = .leading
+    stack.spacing = 8
+    stack.translatesAutoresizingMaskIntoConstraints = false
+    let background = NSVisualEffectView()
+    background.material = .headerView
+    background.blendingMode = .withinWindow
+    background.state = .active
+    background.addSubview(stack)
+    NSLayoutConstraint.activate([
+      background.heightAnchor.constraint(greaterThanOrEqualToConstant: 62),
+      stack.leadingAnchor.constraint(equalTo: background.leadingAnchor, constant: 8),
+      stack.trailingAnchor.constraint(equalTo: background.trailingAnchor, constant: -8),
+      stack.topAnchor.constraint(equalTo: background.topAnchor, constant: 5),
+      stack.bottomAnchor.constraint(equalTo: background.bottomAnchor, constant: -5),
+      header.widthAnchor.constraint(equalTo: stack.widthAnchor),
+      controls.widthAnchor.constraint(equalTo: stack.widthAnchor),
+    ])
+    return background
   }
 
   private func inspectorSection(title: String, views: [NSView]) -> NSView {
@@ -1062,7 +1107,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         * terminal.lineSpacing)
   }
 
-  private var terminalChromeHeight: CGFloat { 8 + 22 + 5 + 8 }
+  private var terminalChromeHeight: CGFloat { 8 + 22 + 5 + 62 + 8 }
   private var reviewChromeHeight: CGFloat { 31 }
   private var terminalCompactMinimumHeight: CGFloat {
     terminalChromeHeight + (4 * terminalLineHeight)
@@ -2601,13 +2646,14 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       && scopeAvailable
   }
 
-  private func sendIntent(_ action: String) {
+  private func sendIntent(_ action: String, onAccepted: (() -> Void)? = nil) {
     guard let runID = activeRunID else {
       status.stringValue = "No active run"
       return
     }
     request(["type": "intent", "run_id": runID, "action": action]) { [weak self] _ in
       self?.status.stringValue = "Operator intent accepted: \(action)"
+      onAccepted?()
     }
   }
   @objc private func skip() { sendIntent("skip") }
@@ -2637,8 +2683,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     case .retryStep: "Retry Step"
     case .continueRun: "Continue"
     case .skipStep: "Skip Step"
-    case .disableManualInput: "Disable Manual Input"
-    case .resumeAutomation: "Resume Automation"
+    case .resumeAutomation: "Continue Automated Run"
     case .finishRun: "Finish Run"
     case .restartRun: "Restart Run"
     case .terminateShell: "Terminate Shell"
@@ -2652,9 +2697,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     case .retryStep: retry()
     case .continueRun: continueRun()
     case .skipStep: skip()
-    case .disableManualInput:
-      manual.state = .off
-      manualChanged()
     case .resumeAutomation: resumeAutomation()
     case .finishRun: finish()
     case .restartRun: restart()
@@ -2684,14 +2726,17 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     runStateLabel.stringValue = availability.status
     runStateLabel.textColor =
       availability.status.contains("off script") ? .systemOrange : .secondaryLabelColor
-    if let action = availability.primary {
+    let primaryPresentation = PrimaryRunActionPresentation(
+      available: availability.primary, previous: currentPrimaryRunAction,
+      manualInput: state.manualInput)
+    if let action = primaryPresentation.action {
       primaryRunAction.title = title(for: action)
       currentPrimaryRunAction = action
-      primaryRunAction.isHidden = false
     } else {
-      primaryRunAction.isHidden = true
       currentPrimaryRunAction = nil
     }
+    primaryRunAction.isHidden = !primaryPresentation.isVisible
+    primaryRunAction.isEnabled = primaryPresentation.isEnabled
     for view in secondaryRunActions.arrangedSubviews {
       secondaryRunActions.removeArrangedSubview(view)
       view.removeFromSuperview()
@@ -2699,6 +2744,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     secondaryRunActionByTag = [:]
     for (index, action) in availability.secondary.enumerated() {
       let control = button(title(for: action), #selector(performSecondaryRunAction(_:)))
+      control.controlSize = .small
       control.tag = index
       secondaryRunActionByTag[index] = action
       secondaryRunActions.addArrangedSubview(control)
@@ -2717,14 +2763,25 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     state.setManualInput(enabled)
     manual.setAccessibilityValue(state.manualAccessibilityLabel)
     resume.isEnabled = !enabled
+    suspendPrimaryRunActionForManualInput()
     sendIntent(enabled ? "manual_on" : "manual_off")
     status.stringValue = state.manualAccessibilityLabel
   }
   @objc private func resumeAutomation() {
     state.confirmResume()
     resume.isEnabled = false
-    sendIntent("resume")
+    sendIntent("resume") { [weak self] in
+      guard let self, currentPrimaryRunAction != nil else { return }
+      primaryRunAction.isHidden = false
+      primaryRunAction.isEnabled = true
+    }
     status.stringValue = state.manualAccessibilityLabel
+  }
+
+  private func suspendPrimaryRunActionForManualInput() {
+    guard currentPrimaryRunAction != nil else { return }
+    primaryRunAction.isHidden = false
+    primaryRunAction.isEnabled = false
   }
 
   private func sendHumanInput(_ bytes: [UInt8]) {
@@ -2789,10 +2846,17 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     activeRunIsLive = lifecycle != "finished" && lifecycle != "interrupted"
     let readiness = string(run, "controller_readiness")
     let attemptRunning = attempts.contains { string($0, "lifecycle") == "running" }
+    let manualEnabled = run["manual_enabled"] as? Bool == true
+    let manualResumeRequired = advancement == "paused_manual" && !manualEnabled
+    state.synchronizeManualInput(
+      enabled: manualEnabled, resumeRequired: manualResumeRequired)
+    manual.state = manualEnabled ? .on : .off
+    manual.setAccessibilityValue(state.manualAccessibilityLabel)
+    resume.isEnabled = manualResumeRequired
     renderRunActions(
       RunActionAvailability(
         lifecycle: lifecycle, advancement: advancement, readiness: readiness,
-        attemptRunning: attemptRunning, manualEnabled: run["manual_enabled"] as? Bool == true))
+        attemptRunning: attemptRunning, manualEnabled: manualEnabled))
     if terminalAutoRevealState.shouldReveal(
       runID: string(run, "id"), isLive: activeRunIsLive)
     {

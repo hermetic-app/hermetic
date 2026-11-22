@@ -108,11 +108,38 @@ final class OperatorStateTests: XCTestCase {
     let enabled = RunActionAvailability(
       lifecycle: "active", advancement: "paused_manual", readiness: "ready",
       attemptRunning: false, manualEnabled: true)
-    XCTAssertEqual(enabled.primary, .disableManualInput)
+    XCTAssertNil(enabled.primary)
+    XCTAssertEqual(enabled.status, "Manual input enabled — off script")
     let disabled = RunActionAvailability(
       lifecycle: "active", advancement: "paused_manual", readiness: "ready",
       attemptRunning: false, manualEnabled: false)
-    XCTAssertEqual(disabled.primary, .resumeAutomation)
+    XCTAssertNil(disabled.primary)
+    XCTAssertEqual(disabled.status, "Resume required")
+  }
+
+  func testPrimaryActionRemainsVisibleButDisabledDuringManualHandoff() {
+    let active = PrimaryRunActionPresentation(
+      available: .cancelStep, previous: nil, manualInput: .disabled)
+    XCTAssertEqual(active.action, .cancelStep)
+    XCTAssertTrue(active.isVisible)
+    XCTAssertTrue(active.isEnabled)
+
+    let manual = PrimaryRunActionPresentation(
+      available: nil, previous: active.action, manualInput: .enabledOffScript)
+    XCTAssertEqual(manual.action, .cancelStep)
+    XCTAssertTrue(manual.isVisible)
+    XCTAssertFalse(manual.isEnabled)
+
+    let awaitingResume = PrimaryRunActionPresentation(
+      available: nil, previous: manual.action, manualInput: .disabledResumeRequired)
+    XCTAssertEqual(awaitingResume.action, .cancelStep)
+    XCTAssertTrue(awaitingResume.isVisible)
+    XCTAssertFalse(awaitingResume.isEnabled)
+
+    let inactive = PrimaryRunActionPresentation(
+      available: nil, previous: awaitingResume.action, manualInput: .disabled)
+    XCTAssertNil(inactive.action)
+    XCTAssertFalse(inactive.isVisible)
   }
 
   func testFinishedRunHasNoLiveActions() {
@@ -183,6 +210,18 @@ final class OperatorStateTests: XCTestCase {
     state.startRun()
     XCTAssertEqual(state.manualInput, .disabled)
     XCTAssertFalse(state.acceptsKeyboardOrPaste)
+  }
+
+  func testBackendManualStateRestoresCheckboxGateAndResumeRequirement() {
+    var state = OperatorViewState()
+    state.synchronizeManualInput(enabled: true, resumeRequired: false)
+    XCTAssertEqual(state.manualInput, .enabledOffScript)
+    XCTAssertTrue(state.acceptsKeyboardOrPaste)
+    state.synchronizeManualInput(enabled: false, resumeRequired: true)
+    XCTAssertEqual(state.manualInput, .disabledResumeRequired)
+    XCTAssertFalse(state.acceptsKeyboardOrPaste)
+    state.synchronizeManualInput(enabled: false, resumeRequired: false)
+    XCTAssertEqual(state.manualInput, .disabled)
   }
 
   func testLiveRunsRequireExplicitCloseChoice() {
