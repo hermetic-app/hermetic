@@ -175,6 +175,11 @@ pub enum AgentCommand {
     GetRunStatus {
         run_id: String,
     },
+    ListRunDisclosures {
+        run_id: String,
+        cursor: Option<String>,
+        page_size: Option<u32>,
+    },
     GetRunResults {
         run_id: String,
         disclosure_id: String,
@@ -499,6 +504,11 @@ impl AgentService {
                 page_size,
             } => self.list_runs(&client_id, &version_id, cursor.as_deref(), page_size),
             AgentCommand::GetRunStatus { run_id } => self.run_status(&client_id, &run_id),
+            AgentCommand::ListRunDisclosures {
+                run_id,
+                cursor,
+                page_size,
+            } => self.list_run_disclosures(&client_id, &run_id, cursor.as_deref(), page_size),
             AgentCommand::GetRunResults {
                 run_id,
                 disclosure_id,
@@ -992,20 +1002,120 @@ impl AgentService {
         page_size: Option<u32>,
     ) -> Result<Value, AgentError> {
         self.require_version(client_id, version_id)?;
-        self.list_query(client_id, cursor, page_size,
-            "SELECT id, lifecycle, advancement, capture_state, created_at, started_at, finished_at FROM runs WHERE version_id = ?1 ORDER BY created_at DESC, id",
-            version_id,
-            |row| Ok(json!({"id": row.get::<_, String>(0)?, "version_id": version_id, "lifecycle": row.get::<_, String>(1)?, "advancement": row.get::<_, String>(2)?, "capture_state": row.get::<_, String>(3)?, "created_at": row.get::<_, String>(4)?, "started_at": row.get::<_, Option<String>>(5)?, "finished_at": row.get::<_, Option<String>>(6)?, "results": "withheld"})))
+        let binding = format!("{client_id}:runs:{version_id}");
+        let (offset, limit) = page(&binding, cursor, page_size)?;
+        let connection = configured_connection(&self.database)?;
+        let mut statement = connection.prepare(
+            "SELECT r.id, r.lifecycle, r.advancement, r.capture_state, r.created_at,
+                    r.started_at, r.finished_at,
+                    (SELECT count(*) FROM result_disclosures d
+                     WHERE d.run_id = r.id AND d.client_id = ?2 AND d.revoked_at IS NULL
+                       AND d.content_deleted_at IS NULL AND d.payload_json IS NOT NULL)
+             FROM runs r WHERE r.version_id = ?1 ORDER BY r.created_at DESC, r.id
+             LIMIT ?3 OFFSET ?4",
+        )?;
+        let mut items: Vec<Value> = statement
+            .query_map(
+                params![
+                    version_id,
+                    client_id,
+                    i64::from(limit + 1),
+                    i64::from(offset)
+                ],
+                |row| {
+                    let disclosure_count = row.get::<_, u64>(7)?;
+                    Ok(json!({
+                        "id": row.get::<_, String>(0)?, "version_id": version_id,
+                        "lifecycle": row.get::<_, String>(1)?,
+                        "advancement": row.get::<_, String>(2)?,
+                        "capture_state": row.get::<_, String>(3)?,
+                        "created_at": row.get::<_, String>(4)?,
+                        "started_at": row.get::<_, Option<String>>(5)?,
+                        "finished_at": row.get::<_, Option<String>>(6)?,
+                        "results": if disclosure_count > 0 { "available" } else { "withheld" },
+                        "available_disclosure_count": disclosure_count
+                    }))
+                },
+            )?
+            .collect::<Result<_, _>>()?;
+        let has_more = items.len() > limit as usize;
+        if has_more {
+            items.pop();
+        }
+        let next_cursor = has_more.then(|| encode_cursor(&binding, offset + limit));
+        Ok(json!({"items": items, "next_cursor": next_cursor}))
     }
 
     fn run_status(&self, client_id: &str, run_id: &str) -> Result<Value, AgentError> {
         let version_id = self.require_run(client_id, run_id)?;
         let connection = configured_connection(&self.database)?;
-        connection.query_row(
-            "SELECT lifecycle, advancement, capture_state, created_at, started_at, finished_at FROM runs WHERE id = ?1",
-            [run_id],
-            |row| Ok(json!({"run_id": run_id, "version_id": version_id, "lifecycle": row.get::<_, String>(0)?, "advancement": row.get::<_, String>(1)?, "capture_state": row.get::<_, String>(2)?, "created_at": row.get::<_, String>(3)?, "started_at": row.get::<_, Option<String>>(4)?, "finished_at": row.get::<_, Option<String>>(5)?, "results": "withheld"})),
-        ).map_err(Into::into)
+        connection
+            .query_row(
+                "SELECT r.lifecycle, r.advancement, r.capture_state, r.created_at, r.started_at,
+                    r.finished_at,
+                    (SELECT count(*) FROM result_disclosures d
+                     WHERE d.run_id = r.id AND d.client_id = ?2 AND d.revoked_at IS NULL
+                       AND d.content_deleted_at IS NULL AND d.payload_json IS NOT NULL)
+             FROM runs r WHERE r.id = ?1",
+                params![run_id, client_id],
+                |row| {
+                    let disclosure_count = row.get::<_, u64>(6)?;
+                    Ok(json!({
+                        "run_id": run_id, "version_id": version_id,
+                        "lifecycle": row.get::<_, String>(0)?,
+                        "advancement": row.get::<_, String>(1)?,
+                        "capture_state": row.get::<_, String>(2)?,
+                        "created_at": row.get::<_, String>(3)?,
+                        "started_at": row.get::<_, Option<String>>(4)?,
+                        "finished_at": row.get::<_, Option<String>>(5)?,
+                        "results": if disclosure_count > 0 { "available" } else { "withheld" },
+                        "available_disclosure_count": disclosure_count
+                    }))
+                },
+            )
+            .map_err(Into::into)
+    }
+
+    fn list_run_disclosures(
+        &self,
+        client_id: &str,
+        run_id: &str,
+        cursor: Option<&str>,
+        page_size: Option<u32>,
+    ) -> Result<Value, AgentError> {
+        self.require_run(client_id, run_id)?;
+        let binding = format!("{client_id}:disclosures:{run_id}");
+        let (offset, limit) = page(&binding, cursor, page_size)?;
+        let connection = configured_connection(&self.database)?;
+        let mut statement = connection.prepare(
+            "SELECT id, kind, payload_sha256, payload_bytes, created_at
+             FROM result_disclosures
+             WHERE run_id = ?1 AND client_id = ?2 AND revoked_at IS NULL
+               AND content_deleted_at IS NULL AND payload_json IS NOT NULL
+             ORDER BY created_at, id LIMIT ?3 OFFSET ?4",
+        )?;
+        let mut items: Vec<Value> = statement
+            .query_map(
+                params![run_id, client_id, i64::from(limit + 1), i64::from(offset)],
+                |row| {
+                    Ok(json!({
+                        "disclosure_id": row.get::<_, String>(0)?,
+                        "run_id": run_id,
+                        "kind": row.get::<_, String>(1)?,
+                        "payload_sha256": row.get::<_, String>(2)?,
+                        "payload_bytes": row.get::<_, u64>(3)?,
+                        "created_at": row.get::<_, String>(4)?,
+                        "fixed_snapshot": true
+                    }))
+                },
+            )?
+            .collect::<Result<_, _>>()?;
+        let has_more = items.len() > limit as usize;
+        if has_more {
+            items.pop();
+        }
+        let next_cursor = has_more.then(|| encode_cursor(&binding, offset + limit));
+        Ok(json!({"items": items, "next_cursor": next_cursor}))
     }
 
     fn client_summary(&self, client_id: &str) -> Result<ClientGrantSummary, AgentError> {

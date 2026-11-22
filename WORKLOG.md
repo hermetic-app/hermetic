@@ -49,6 +49,48 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### DISC-UX-001 — 2026-11-22T05:26:16Z — make released snapshots discoverable
+
+Objective: complete the operator-to-agent disclosure handoff so a snapshot deliberately released to
+a paired client can be found and retrieved without guessing or manually reconstructing an opaque ID.
+
+Status: complete at 2026-11-22T05:32:46Z.
+
+Planned scope: expose full disclosure IDs with a copy action in the macOS release workflow; add a
+bounded MCP discovery tool that returns only active snapshots bound to the authenticated client and
+named run; make public run metadata report client-specific result availability without exposing
+content; update guidance and tests for release, isolation, revocation/deletion filtering, and direct
+retrieval; then run focused agent, MCP, native, and formatting checks.
+
+Actual changes and decisions:
+
+- Added the bounded `list_run_disclosures` MCP tool. It accepts a run ID plus normal pagination and
+  returns complete disclosure IDs and immutable snapshot metadata, but never content, only when the
+  snapshot is active, content-bearing, bound to that run, and bound to the authenticated client.
+- Changed `get_run_status` and `list_runs` to return client-specific `results` availability and an
+  `available_disclosure_count`. This reports `available` only for active snapshots the same client
+  may discover; other-client, revoked, and content-deleted snapshots remain `withheld`.
+- Updated server instructions to direct agents from availability, through discovery, to paginated
+  `get_run_results`; no result authority was added to MCP and operator release remains mandatory.
+- Changed the macOS release completion to display the complete disclosure ID and offer a dedicated
+  copy action. Existing-disclosure management also shows the complete ID instead of an eight-character
+  prefix.
+- Removed the documented full-ID workflow limitation and documented the new client-discovery path.
+
+Verification:
+
+- Extended the official SDK disclosure round trip to prove the pre-release withheld state, complete
+  ID discovery after release, `available` run/list metadata, exclusion of another client's snapshot,
+  successful retrieval, disappearance after revocation, and return to `withheld`; the focused test
+  passed.
+- The official SDK initialization/tool-discovery and submission round trip passed with the new tool
+  advertised.
+- `cargo test -p hermetic-agent --test agent_service` passed all 5 tests.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed, rebuilding `.build/Hermetic.app`;
+  the foundation harness, operator bridge smoke, and all 23 native tests passed.
+- `cargo check --workspace --all-targets`, Rust formatting, strict Swift formatting, and
+  `git diff --check` passed.
+
 ### UI-059 — 2026-11-22T04:49:32Z — rename the macOS application to Hermetic
 
 Objective: remove “Operator” from the macOS product name everywhere it is user-facing or controls

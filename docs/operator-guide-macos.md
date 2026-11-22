@@ -92,6 +92,7 @@ The MCP server exposes these bounded tools:
 - `list_environments`, `get_environment_schema`
 - `get_review_status`
 - `list_runs`, `get_run_status`, `get_run_results`
+- `list_run_disclosures` for complete IDs of active snapshots released to this paired client
 
 Mutation tools use caller-supplied idempotency keys. A client should reuse the same key when retrying the same logical create or submission request. Updating a runbook requires its current parent version; a stale parent returns an explicit conflict rather than overwriting another submission.
 
@@ -198,7 +199,7 @@ Results remain operator-only unless you take a separate action.
 
 The snapshot is immutable and client-bound. Later attempts, output, or notes cannot expand it. Revocation stops future fetches but cannot retract a copy already received. Masking covers configured known values on a best-effort basis; transformed, encoded, or otherwise unrecognized secrets can remain.
 
-**Current RC limitation:** `get_run_results` requires the exact run ID and disclosure ID, while the current operator UI displays only an abbreviated disclosure ID after release and in its management list. The engine/MCP retrieval path is tested, but the normal UI does not yet provide the complete identifier to hand to the client. Treat MCP result retrieval as an operator-workflow gap in this candidate; use the inspected Markdown export when you need a complete operator-controlled artifact.
+After release, the confirmation displays the complete disclosure ID and offers **Copy Disclosure ID** for diagnostics. The paired client normally needs no manual handoff: `get_run_status` reports results as `available`, `list_run_disclosures` returns complete IDs only for active snapshots released to that authenticated client, and `get_run_results` retrieves the selected fixed snapshot.
 
 Use **Disclose… → Manage Existing** to revoke a snapshot for future retrieval.
 
@@ -268,7 +269,7 @@ With no live runs, closing the last window terminates the app and its MCP socket
 | Input does nothing in the terminal | Enable the off-script checkbox. After disabling it, use **Resume automation**; paste and typing remain blocked otherwise. |
 | Run is paused after failure | Inspect the attempt and external side effects before choosing retry, skip/continue, restart, or finish. Retry is same-shell; restart is fresh-shell. |
 | Capture is failed or incomplete | Stop approving further work, preserve the evidence, and resolve storage health. Do not interpret missing output as success. |
-| Results remain withheld | Project access is not result authority. The operator must preview and release an exact snapshot; note the current full-disclosure-ID UI limitation above. |
+| Results remain withheld | Project access is not result authority. The operator must preview and release an exact snapshot to the same paired client. Then have the client call `list_run_disclosures` for the run before `get_run_results`. |
 | Cleanup does not reclaim the displayed amount | Estimates are conservative and logical deletion may leave SQLite/WAL, filesystem, SSD, cache, or backup copies. |
 
 ## Operator checklist

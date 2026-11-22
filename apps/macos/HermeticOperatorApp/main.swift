@@ -2246,9 +2246,24 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
                 "preview_digest": string(preview, "preview_digest"),
               ]) { releasedValue in
                 let released = dictionary(releasedValue)
+                let disclosureID = string(released, "id")
                 self.status.stringValue =
                   "Released fixed " + string(released, "kind") + " snapshot "
-                  + String(OperatorDisplayFormat.identifier(string(released, "id")).prefix(8))
+                  + OperatorDisplayFormat.identifier(disclosureID)
+                let completion = NSAlert()
+                completion.messageText = "Snapshot released to the paired client"
+                completion.informativeText =
+                  "Disclosure ID:\n" + disclosureID
+                  + "\n\nThe paired client can now discover this snapshot through MCP."
+                completion.addButton(withTitle: "Copy Disclosure ID")
+                completion.addButton(withTitle: "Done")
+                completion.beginSheetModal(for: self.window) { response in
+                  guard response == .alertFirstButtonReturn else { return }
+                  let pasteboard = NSPasteboard.general
+                  pasteboard.clearContents()
+                  pasteboard.setString(disclosureID, forType: .string)
+                  self.status.stringValue = "Copied complete disclosure ID " + disclosureID
+                }
               }
             }
           }
@@ -2279,7 +2294,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         popup.addItem(
           withTitle:
             string(disclosure, "kind") + " · "
-            + String(OperatorDisplayFormat.identifier(string(disclosure, "id")).prefix(8)) + " · "
+            + OperatorDisplayFormat.identifier(string(disclosure, "id")) + " · "
             + String(describing: disclosure["payload_bytes"] ?? 0) + " bytes")
       }
       popup.setAccessibilityLabel("Released result snapshots")

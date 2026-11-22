@@ -19,8 +19,8 @@ Recommended workflow:
 2. Author reviewable Markdown and preflight it with `validate_runbook` before `submit_runbook`. Put executable Bash only in fences whose exact info string is `bash hermetic:step id=<identifier>`, use unique stable step IDs, keep steps in dependency order, and explain purpose, prerequisites, effects, and material risk in prose. Ordinary `bash` fences are inert. Never place secret values in Markdown; use variable names from `get_environment_schema`, whose values remain operator-only.
 3. Treat submission as immutable handoff only. Report the returned version ID and review status. A human operator separately reviews the exact version, chooses environment/cwd and approval scope, and decides whether to execute. Never claim that submission or review means commands ran.
 4. For an update, provide `runbook_id` and the exact current `expected_parent_version_id`; on conflict, re-read the head and reconcile rather than overwriting it. Supply a fresh, stable `idempotency_key` for each new logical create/submission and reuse that same key only when retrying that identical request.
-5. Use `get_review_status`, `list_runs`, and `get_run_status` for bounded public state. No run can legitimately exist until the operator acts. Lifecycle metadata and result authorization are separate; withheld or absent output does not imply failure. Do not poll indefinitely unless the user asks you to wait or monitor.
-6. Call `get_run_results` only with the exact run ID and disclosure ID supplied after an operator deliberately releases a finite immutable snapshot to this paired client. Follow returned cursors until complete. Never infer access to live/raw output or adjacent transcript ranges.
+5. Use `get_review_status`, `list_runs`, and `get_run_status` for bounded public state. No run can legitimately exist until the operator acts. Lifecycle metadata and result authorization are separate; withheld or absent output does not imply failure. When results are `available`, call `list_run_disclosures` for snapshots released specifically to this paired client. Do not poll indefinitely unless the user asks you to wait or monitor.
+6. Call `get_run_results` only with the exact run ID and disclosure ID returned by `list_run_disclosures` after an operator deliberately releases a finite immutable snapshot to this paired client. Follow returned cursors until complete. Never infer access to live/raw output or adjacent transcript ranges.
 
 Authority and safety boundaries:
 - This server cannot approve or start execution, send terminal input, retry/skip/cancel/finish runs, change environments, reveal environment values or secure-store references, grant disclosures, export files, add operator notes, delete evidence, or read live/raw transcripts. Do not ask the user to work around these boundaries; they exist so agent submission, human approval, execution, and disclosure remain distinct authorities.
@@ -122,6 +122,13 @@ struct VersionPageInput {
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
 struct RunInput {
     run_id: String,
+}
+
+#[derive(Clone, Debug, Deserialize, JsonSchema)]
+struct RunDisclosurePageInput {
+    run_id: String,
+    cursor: Option<String>,
+    page_size: Option<u32>,
 }
 
 #[derive(Clone, Debug, Deserialize, JsonSchema)]
@@ -402,6 +409,22 @@ impl HermeticMcp {
     async fn get_run_status(&self, Parameters(input): Parameters<RunInput>) -> Json<Value> {
         self.invoke(AgentCommand::GetRunStatus {
             run_id: input.run_id,
+        })
+        .await
+    }
+
+    #[tool(
+        name = "list_run_disclosures",
+        description = "List bounded metadata and complete IDs for active immutable snapshots that the operator released for this exact run specifically to this authenticated paired client. Returns no result content."
+    )]
+    async fn list_run_disclosures(
+        &self,
+        Parameters(input): Parameters<RunDisclosurePageInput>,
+    ) -> Json<Value> {
+        self.invoke(AgentCommand::ListRunDisclosures {
+            run_id: input.run_id,
+            cursor: input.cursor,
+            page_size: input.page_size,
         })
         .await
     }

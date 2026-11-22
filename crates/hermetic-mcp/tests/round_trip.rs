@@ -80,6 +80,7 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
     assert!(names.contains(&"submit_runbook"));
     assert!(names.contains(&"validate_runbook"));
+    assert!(names.contains(&"list_run_disclosures"));
     assert!(names.contains(&"get_project"));
     let submit_description = tools
         .iter()
@@ -286,6 +287,10 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     let client = connect(env!("CARGO_BIN_EXE_hermetic-mcp"), &socket, &paired.path).await?;
     let status = call(&client, "get_run_status", json!({"run_id": run.id})).await?;
     assert_eq!(status["ok"], true);
+    assert_eq!(status["data"]["results"], "withheld");
+    assert_eq!(status["data"]["available_disclosure_count"], 0);
+    let none = call(&client, "list_run_disclosures", json!({"run_id": run.id})).await?;
+    assert!(none["data"]["items"].as_array().unwrap().is_empty());
     let withheld = call(
         &client,
         "get_run_results",
@@ -306,6 +311,30 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
          VALUES (?1, ?2, ?3, ?4, ?5, 'step', ?6, 'fixed-sha256', 'fixed-preview', ?7, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
         rusqlite::params![disclosure_id, paired.client.id, project.id, run.id, receipt.version_id, payload, payload_bytes],
     )?;
+    let other = agent.pair_client("other disclosure client", std::slice::from_ref(&project.id))?;
+    rusqlite::Connection::open(&database)?.execute(
+        "INSERT INTO result_disclosures(id, client_id, project_id, run_id, version_id, kind, payload_json, payload_sha256, preview_digest, payload_bytes, created_at)
+         VALUES ('other-client-disclosure', ?1, ?2, ?3, ?4, 'step', ?5, 'other-sha256', 'other-preview', ?6, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))",
+        rusqlite::params![other.client.id, project.id, run.id, receipt.version_id, payload, payload_bytes],
+    )?;
+    let available_status = call(&client, "get_run_status", json!({"run_id": run.id})).await?;
+    assert_eq!(available_status["data"]["results"], "available");
+    assert_eq!(available_status["data"]["available_disclosure_count"], 1);
+    let disclosures = call(&client, "list_run_disclosures", json!({"run_id": run.id})).await?;
+    assert_eq!(disclosures["data"]["items"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        disclosures["data"]["items"][0]["disclosure_id"],
+        disclosure_id
+    );
+    assert_eq!(disclosures["data"]["items"][0]["fixed_snapshot"], true);
+    let runs = call(
+        &client,
+        "list_runs",
+        json!({"version_id": receipt.version_id}),
+    )
+    .await?;
+    assert_eq!(runs["data"]["items"][0]["results"], "available");
+    assert_eq!(runs["data"]["items"][0]["available_disclosure_count"], 1);
     let released = call(
         &client,
         "get_run_results",
@@ -325,6 +354,10 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     )
     .await?;
     assert_eq!(revoked["error"]["code"], "disclosure_revoked");
+    let after_revoke = call(&client, "list_run_disclosures", json!({"run_id": run.id})).await?;
+    assert!(after_revoke["data"]["items"].as_array().unwrap().is_empty());
+    let withheld_status = call(&client, "get_run_status", json!({"run_id": run.id})).await?;
+    assert_eq!(withheld_status["data"]["results"], "withheld");
     client.cancel().await?;
     engine.poll(Duration::from_millis(50))?;
     assert_eq!(engine.get_run(&run.id)?.lifecycle, RunLifecycle::Active);
