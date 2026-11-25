@@ -49,6 +49,30 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### EXEC-UX-001 — 2026-11-25T04:56:57Z — align Execution settings rows
+
+Objective: give the Execution tab the same readable table-like form treatment as Storage.
+
+Status: complete at 2026-11-25T04:57:37Z.
+
+Planned scope: constrain explanatory text to wrap, place each label and input on one aligned row,
+add spacing around the input section, preserve execution-context persistence, then format, build,
+and run native checks.
+
+Actual changes and decisions:
+
+- Constrained the Execution explanation to the pane's usable width so it wraps cleanly.
+- Replaced vertically interleaved controls with two explicit horizontal rows using the same
+  210-point label and 300-point input columns as Storage.
+- Added accessibility labels to both inputs and extra spacing above and below the input section;
+  saving continues to use the existing user-default keys and behavior.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### RET-UX-006 — 2026-11-25T04:49:09Z — improve retention units and spacing
 
 Objective: make the Storage retention section easier to read and edit without changing its byte-

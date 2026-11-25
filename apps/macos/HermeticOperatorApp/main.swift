@@ -1421,19 +1421,40 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         "Hermetic uses the macOS account home by default, a private per-run temporary directory, and /bin/bash without startup files. Add absolute tool directories and selected host variable names when required."
     )
     executionText.textColor = .secondaryLabelColor
+    executionText.widthAnchor.constraint(equalToConstant: 540).isActive = true
     toolPathsField.placeholderString = "/custom/tools/bin, /another/bin"
+    toolPathsField.setAccessibilityLabel("Additional tool search paths")
     passthroughField.placeholderString = "SSH_AUTH_SOCK, KUBECONFIG"
+    passthroughField.setAccessibilityLabel("Host variables to pass through")
     let saveExecution = button("Save Execution Context", #selector(saveExecutionContext))
+    func executionRow(_ title: String, _ field: NSTextField) -> NSStackView {
+      let titleLabel = label(title)
+      titleLabel.alignment = .left
+      titleLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
+      let row = NSStackView(views: [titleLabel, field])
+      row.orientation = .horizontal
+      row.alignment = .centerY
+      row.spacing = 16
+      return row
+    }
+    let executionTable = NSStackView(views: [
+      executionRow("Additional tool search paths", toolPathsField),
+      executionRow("Pass through host variables", passthroughField),
+    ])
+    executionTable.orientation = .vertical
+    executionTable.alignment = .leading
+    executionTable.spacing = 10
     let executionStack = NSStackView(views: [
-      executionText, label("Additional tool search paths"), toolPathsField,
-      label("Pass through selected host variables"), passthroughField, saveExecution,
+      executionText, executionTable, saveExecution,
     ])
     executionStack.orientation = .vertical
     executionStack.alignment = .leading
-    executionStack.spacing = 10
+    executionStack.spacing = 12
+    executionStack.setCustomSpacing(20, after: executionText)
+    executionStack.setCustomSpacing(20, after: executionTable)
     executionStack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 22, right: 24)
-    toolPathsField.widthAnchor.constraint(equalToConstant: 500).isActive = true
-    passthroughField.widthAnchor.constraint(equalToConstant: 500).isActive = true
+    toolPathsField.widthAnchor.constraint(equalToConstant: 300).isActive = true
+    passthroughField.widthAnchor.constraint(equalToConstant: 300).isActive = true
     let executionController = viewController(executionStack)
     executionController.title = "Execution"
 
