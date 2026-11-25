@@ -2227,11 +2227,25 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
               + String(describing: attempt["attempt_number"] ?? 0))
         }
         scopePopup.addItem(withTitle: "Bundle all completed attempts")
+        scopePopup.selectItem(at: attempts.count)
         scopePopup.setAccessibilityLabel("Disclosure attempt or bundle scope")
-        let stack = NSStackView(views: [clientPopup, scopePopup])
+        let clientLabel = self.label("Client")
+        let attemptLabel = self.label("Attempt")
+        clientLabel.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        attemptLabel.widthAnchor.constraint(equalToConstant: 60).isActive = true
+        clientPopup.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        scopePopup.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        let clientRow = NSStackView(views: [clientLabel, clientPopup])
+        clientRow.spacing = 8
+        clientRow.alignment = .centerY
+        let attemptRow = NSStackView(views: [attemptLabel, scopePopup])
+        attemptRow.spacing = 8
+        attemptRow.alignment = .centerY
+        let stack = NSStackView(views: [clientRow, attemptRow])
         stack.orientation = .vertical
-        stack.spacing = 7
-        stack.frame = NSRect(x: 0, y: 0, width: 500, height: 58)
+        stack.spacing = 8
+        stack.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+        stack.frame = NSRect(x: 0, y: 0, width: 500, height: 82)
         alert.accessoryView = stack
         alert.beginSheetModal(for: self.window) { [weak self] response in
           guard let self else { return }

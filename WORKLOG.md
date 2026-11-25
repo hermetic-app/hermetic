@@ -49,6 +49,30 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### DISC-UX-004 — 2026-11-25T03:39:15Z — clarify initial disclosure controls
+
+Objective: make disclosure destination and scope immediately understandable and favor complete-run
+review when multiple completed attempts are available.
+
+Status: complete at 2026-11-25T03:40:12Z.
+
+Planned scope: label the client and attempt popups, default scope to all completed attempts, add
+balanced vertical spacing around the popup section, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Added aligned **Client** and **Attempt** labels before their respective popup controls.
+- Selected **Bundle all completed attempts** after populating the scope popup, making complete-run
+  disclosure the initial choice while preserving individual-attempt selection.
+- Wrapped both rows in a padded vertical stack with twelve points above and below the controls and
+  eight points between rows.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### DISC-UX-003 — 2026-11-25T03:29:20Z — cancel disclosure preview with Escape
 
 Objective: make Escape close the disclosure preview as the non-releasing cancel action.
