@@ -2745,12 +2745,25 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     mode.addItems(withTitles: ["Output only", "Full run record"])
     mode.setAccessibilityLabel("Cleanup deletion mode")
     let snapshots = NSButton(
-      checkboxWithTitle: "Delete frozen snapshot content too", target: nil, action: nil)
-    let stack = NSStackView(views: [mode, snapshots])
+      checkboxWithTitle: "Delete disclosed snapshot content", target: nil, action: nil)
+    snapshots.setAccessibilityLabel("Delete disclosed snapshot content")
+    let modeLabel = label("Mode")
+    let snapshotIndent = NSView()
+    modeLabel.widthAnchor.constraint(equalToConstant: 60).isActive = true
+    snapshotIndent.widthAnchor.constraint(equalToConstant: 60).isActive = true
+    mode.widthAnchor.constraint(equalToConstant: 420).isActive = true
+    snapshots.widthAnchor.constraint(equalToConstant: 420).isActive = true
+    let modeRow = NSStackView(views: [modeLabel, mode])
+    modeRow.spacing = 8
+    modeRow.alignment = .centerY
+    let snapshotRow = NSStackView(views: [snapshotIndent, snapshots])
+    snapshotRow.spacing = 8
+    snapshotRow.alignment = .centerY
+    let stack = NSStackView(views: [modeRow, snapshotRow])
     stack.orientation = .vertical
     stack.spacing = 8
-    stack.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
-    stack.frame = NSRect(x: 0, y: 0, width: 500, height: 76)
+    stack.edgeInsets = NSEdgeInsets(top: 12, left: 0, bottom: 12, right: 0)
+    stack.frame = NSRect(x: 0, y: 0, width: 500, height: 82)
     alert.accessoryView = stack
     alert.beginSheetModal(for: window) { [weak self] response in
       guard let self, response == .alertFirstButtonReturn else { return }

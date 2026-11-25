@@ -49,6 +49,50 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### RET-UX-008 — 2026-11-25T05:05:33Z — simplify cleanup checkbox row
+
+Objective: remove the visually unnecessary label beside the cleanup snapshot checkbox.
+
+Status: complete at 2026-11-25T05:06:06Z.
+
+Planned scope: place the checkbox beneath Mode without a visible label, align it with the popup,
+preserve accessibility and behavior, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Removed the visible **Snapshot** label and retained an invisible alignment spacer so the checkbox
+  sits directly below and aligns with the Mode popup.
+- Preserved the checkbox title, accessibility label, sizing, and cleanup request behavior.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-007 — 2026-11-25T05:03:01Z — align cleanup sheet with disclosure
+
+Objective: make the initial Clean Up Run sheet visually consistent with the initial Disclose sheet.
+
+Status: complete at 2026-11-25T05:03:46Z.
+
+Planned scope: use the same labeled-row dimensions, popup width, spacing, and accessory padding as
+Disclose while preserving cleanup scope selection and preview behavior, then format, build, and run
+native checks.
+
+Actual changes and decisions:
+
+- Rebuilt the cleanup accessory as two labeled rows, **Mode** and **Snapshot**, matching Disclose's
+  60-point label column, 420-point control column, 8-point row spacing, and 12-point vertical inset.
+- Retained the output/full-record choices, frozen-snapshot checkbox, accessibility descriptions,
+  and digest-bound preview and confirmation behavior.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### EXEC-UX-001 — 2026-11-25T04:56:57Z — align Execution settings rows
 
 Objective: give the Execution tab the same readable table-like form treatment as Storage.
