@@ -49,6 +49,57 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### DISC-UX-003 — 2026-11-25T03:29:20Z — cancel disclosure preview with Escape
+
+Objective: make Escape close the disclosure preview as the non-releasing cancel action.
+
+Status: complete at 2026-11-25T03:29:50Z.
+
+Planned scope: assign the standard Escape key equivalent to **Keep Withheld**, retain pending-state
+cleanup, rebuild the macOS app, and run native smoke checks.
+
+Actual changes and decisions:
+
+- Assigned the Escape key equivalent to **Keep Withheld**, making it the disclosure preview sheet's
+  standard cancel action. It follows the existing non-releasing path, closes the sheet, and clears
+  the pending preview and request.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### DISC-UX-002 — 2026-11-25T03:24:19Z — improve disclosure preview window
+
+Objective: make exact disclosure review comfortable for large snapshots by presenting it in a
+proper titled window with scrollable content.
+
+Status: complete at 2026-11-25T03:26:07Z.
+
+Planned scope: replace the alert accessory text view with a titled sheet, preserve destination and
+digest context, provide a vertically and horizontally scrollable read-only monospaced preview,
+retain explicit Release Snapshot and Keep Withheld actions, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Replaced the disclosure confirmation alert's fixed accessory text view with a resizable titled
+  sheet named **Disclosure Preview**.
+- Kept the exact destination, payload SHA-256, irreversibility warning, preview digest, and original
+  disclosure request bound to the confirmation action.
+- Added a read-only selectable monospaced preview inside an `NSScrollView` with vertical and
+  horizontal scrollers, a 560×360 minimum window size, and a larger 780×560 initial review area.
+- Preserved explicit **Release Snapshot** and **Keep Withheld** actions. Closing without release
+  clears the pending preview/request; release still uses the preview digest and retains the complete
+  disclosure-ID confirmation and copy workflow.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed, rebuilding `.build/Hermetic.app`;
+  the foundation harness, operator bridge smoke, and all 23 native tests passed.
+- `git diff --check` passed.
+
 ### ENV-UX-001 — 2026-11-25T01:29:20Z — adopt an accountability-oriented shell context
 
 Objective: make approved runbooks work in a normal macOS account context without describing the

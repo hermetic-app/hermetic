@@ -444,6 +444,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let terminal = TerminalView(frame: .zero)
   private let terminalSizeButton = NSButton(
     image: NSImage(), target: nil, action: nil)
+  private var disclosurePreviewWindow: NSWindow?
+  private var pendingDisclosureRequest: [String: Any]?
+  private var pendingDisclosurePreview: [String: Any]?
   private let manual = NSButton(
     checkboxWithTitle: "Allow manual terminal input", target: nil, action: nil)
   private let resume = NSButton(title: "Continue Automated Run", target: nil, action: nil)
@@ -2259,52 +2262,128 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
               withJSONObject: payload, options: [.prettyPrinted, .sortedKeys])
             let exact =
               data.flatMap { String(data: $0, encoding: .utf8) } ?? "Preview unavailable"
-            let confirmation = NSAlert()
-            confirmation.alertStyle = .warning
-            confirmation.messageText =
-              "Release exactly this content to " + string(preview, "destination_display_name")
-              + "?"
-            confirmation.informativeText =
-              "Snapshot SHA-256: " + string(preview, "payload_sha256")
-              + "\nRevocation stops future retrieval but cannot retract copies already received."
-            confirmation.addButton(withTitle: "Release Snapshot")
-            confirmation.addButton(withTitle: "Keep Withheld")
-            let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 620, height: 260))
-            editor.isEditable = false
-            editor.isRichText = false
-            editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-            editor.string = exact
-            editor.setAccessibilityLabel("Exact sanitized disclosure preview")
-            confirmation.accessoryView = editor
-            confirmation.beginSheetModal(for: self.window) { [weak self] response in
-              guard let self, response == .alertFirstButtonReturn else { return }
-              self.request([
-                "type": "release_disclosure", "request": disclosureRequest,
-                "preview_digest": string(preview, "preview_digest"),
-              ]) { releasedValue in
-                let released = dictionary(releasedValue)
-                let disclosureID = string(released, "id")
-                self.status.stringValue =
-                  "Released fixed " + string(released, "kind") + " snapshot "
-                  + OperatorDisplayFormat.identifier(disclosureID)
-                let completion = NSAlert()
-                completion.messageText = "Snapshot released to the paired client"
-                completion.informativeText =
-                  "Disclosure ID:\n" + disclosureID
-                  + "\n\nThe paired client can now discover this snapshot through MCP."
-                completion.addButton(withTitle: "Copy Disclosure ID")
-                completion.addButton(withTitle: "Done")
-                completion.beginSheetModal(for: self.window) { response in
-                  guard response == .alertFirstButtonReturn else { return }
-                  let pasteboard = NSPasteboard.general
-                  pasteboard.clearContents()
-                  pasteboard.setString(disclosureID, forType: .string)
-                  self.status.stringValue = "Copied complete disclosure ID " + disclosureID
-                }
-              }
-            }
+            self.presentDisclosurePreview(
+              exact, preview: preview, disclosureRequest: disclosureRequest)
           }
         }
+      }
+    }
+  }
+
+  private func presentDisclosurePreview(
+    _ exact: String, preview: [String: Any], disclosureRequest: [String: Any]
+  ) {
+    pendingDisclosurePreview = preview
+    pendingDisclosureRequest = disclosureRequest
+
+    let previewWindow = NSWindow(
+      contentRect: NSRect(x: 0, y: 0, width: 780, height: 560),
+      styleMask: [.titled, .resizable], backing: .buffered, defer: false)
+    previewWindow.title = "Disclosure Preview"
+    previewWindow.minSize = NSSize(width: 560, height: 360)
+    disclosurePreviewWindow = previewWindow
+
+    let heading = NSTextField(
+      wrappingLabelWithString:
+        "Release exactly this content to " + string(preview, "destination_display_name") + "?")
+    heading.font = .systemFont(ofSize: 15, weight: .semibold)
+    let detail = NSTextField(
+      wrappingLabelWithString:
+        "Snapshot SHA-256: " + string(preview, "payload_sha256")
+        + "\nRevocation stops future retrieval but cannot retract copies already received.")
+    detail.textColor = .secondaryLabelColor
+
+    let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 740, height: 410))
+    editor.isEditable = false
+    editor.isSelectable = true
+    editor.isRichText = false
+    editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+    editor.string = exact
+    editor.isVerticallyResizable = true
+    editor.isHorizontallyResizable = true
+    editor.autoresizingMask = [.width]
+    editor.textContainer?.containerSize = NSSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    editor.textContainer?.widthTracksTextView = false
+    editor.setAccessibilityLabel("Exact sanitized disclosure preview")
+    let scroll = NSScrollView()
+    scroll.hasVerticalScroller = true
+    scroll.hasHorizontalScroller = true
+    scroll.autohidesScrollers = true
+    scroll.borderType = .bezelBorder
+    scroll.documentView = editor
+
+    let keep = button("Keep Withheld", #selector(keepDisclosureWithheld))
+    keep.keyEquivalent = "\u{1b}"
+    let release = button("Release Snapshot", #selector(releaseDisclosurePreview))
+    release.keyEquivalent = "\r"
+    let actions = NSStackView(views: [keep, release])
+    actions.spacing = 8
+
+    let content = NSView()
+    for view in [heading, detail, scroll, actions] {
+      view.translatesAutoresizingMaskIntoConstraints = false
+      content.addSubview(view)
+    }
+    NSLayoutConstraint.activate([
+      heading.topAnchor.constraint(equalTo: content.topAnchor, constant: 20),
+      heading.leadingAnchor.constraint(equalTo: content.leadingAnchor, constant: 20),
+      heading.trailingAnchor.constraint(equalTo: content.trailingAnchor, constant: -20),
+      detail.topAnchor.constraint(equalTo: heading.bottomAnchor, constant: 8),
+      detail.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+      detail.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+      scroll.topAnchor.constraint(equalTo: detail.bottomAnchor, constant: 14),
+      scroll.leadingAnchor.constraint(equalTo: heading.leadingAnchor),
+      scroll.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+      actions.topAnchor.constraint(equalTo: scroll.bottomAnchor, constant: 14),
+      actions.trailingAnchor.constraint(equalTo: heading.trailingAnchor),
+      actions.bottomAnchor.constraint(equalTo: content.bottomAnchor, constant: -18),
+      scroll.heightAnchor.constraint(greaterThanOrEqualToConstant: 220),
+    ])
+    previewWindow.contentView = content
+    window.beginSheet(previewWindow)
+  }
+
+  @objc private func keepDisclosureWithheld() {
+    guard let previewWindow = disclosurePreviewWindow else { return }
+    window.endSheet(previewWindow)
+    disclosurePreviewWindow = nil
+    pendingDisclosureRequest = nil
+    pendingDisclosurePreview = nil
+  }
+
+  @objc private func releaseDisclosurePreview() {
+    guard let previewWindow = disclosurePreviewWindow,
+      let disclosureRequest = pendingDisclosureRequest,
+      let preview = pendingDisclosurePreview
+    else { return }
+    window.endSheet(previewWindow)
+    disclosurePreviewWindow = nil
+    pendingDisclosureRequest = nil
+    pendingDisclosurePreview = nil
+    request([
+      "type": "release_disclosure", "request": disclosureRequest,
+      "preview_digest": string(preview, "preview_digest"),
+    ]) { [weak self] releasedValue in
+      guard let self else { return }
+      let released = dictionary(releasedValue)
+      let disclosureID = string(released, "id")
+      status.stringValue =
+        "Released fixed " + string(released, "kind") + " snapshot "
+        + OperatorDisplayFormat.identifier(disclosureID)
+      let completion = NSAlert()
+      completion.messageText = "Snapshot released to the paired client"
+      completion.informativeText =
+        "Disclosure ID:\n" + disclosureID
+        + "\n\nThe paired client can now discover this snapshot through MCP."
+      completion.addButton(withTitle: "Copy Disclosure ID")
+      completion.addButton(withTitle: "Done")
+      completion.beginSheetModal(for: window) { response in
+        guard response == .alertFirstButtonReturn else { return }
+        let pasteboard = NSPasteboard.general
+        pasteboard.clearContents()
+        pasteboard.setString(disclosureID, forType: .string)
+        self.status.stringValue = "Copied complete disclosure ID " + disclosureID
       }
     }
   }
