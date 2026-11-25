@@ -49,6 +49,104 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### DISC-UX-008 — 2026-11-25T03:52:32Z — separate disclosure default and cancel keys
+
+Objective: support both Return as the emphasized **Done** action and Escape as its non-revoking
+cancel equivalent in Manage Existing.
+
+Status: complete at 2026-11-25T03:53:10Z.
+
+Planned scope: keep Return on the default button, handle Escape at the sheet event boundary, remove
+the conflicting single-button Escape assignment, clean up the event monitor with sheet completion,
+then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Confirmed the conflict: one button cell cannot simultaneously use Return and Escape as its single
+  key equivalent, and assigning the cell as the default displaced the prior Escape behavior.
+- Kept **Done** as the true Return/default action and installed a sheet-scoped local key monitor for
+  key code 53. Escape ends only the active disclosure-management sheet with
+  `.alertFirstButtonReturn`, exactly matching Done and never entering the revoke branch.
+- The monitor is installed only for the sheet lifetime and removed in every sheet completion path,
+  avoiding a persistent application-wide keyboard hook.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### DISC-UX-007 — 2026-11-25T03:50:54Z — emphasize disclosure Done action
+
+Objective: present **Done** as the default Manage Existing action while retaining Escape dismissal.
+
+Status: complete at 2026-11-25T03:51:26Z.
+
+Planned scope: assign the Done button cell as the alert window default in populated and empty
+states, preserve its Escape key equivalent, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Assigned the **Done** button cell as the alert window's default button after all buttons are added,
+  restoring the standard emphasized default appearance and Return-key action while retaining the
+  explicit Escape key equivalent on the same non-revoking action.
+- Applied the behavior to both populated and empty disclosure-management states.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### DISC-UX-006 — 2026-11-25T03:46:22Z — close disclosure management with Escape
+
+Objective: make Escape close Manage Existing without revoking a snapshot.
+
+Status: complete after correction at 2026-11-25T03:49:34Z.
+
+Planned scope: assign Escape to **Done** for both populated and empty disclosure-management states,
+then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Assigned the Escape key equivalent to **Done** in both the populated and empty Manage Existing
+  alerts. Escape therefore follows the existing non-revoking dismissal path in every state.
+- Corrected the initial edit after testing showed it had matched the similarly structured Manage
+  MCP Clients alert instead of Manage Existing Disclosures. Removed that unintended change and
+  bound Escape to the two disclosure-management **Done** buttons specifically.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+- Repeated the build and smoke suite after the target correction with the same passing result.
+
+### DISC-UX-005 — 2026-11-25T03:43:59Z — size existing-disclosure selection
+
+Objective: ensure Manage Existing visibly presents released snapshots and cannot revoke without a
+valid selection.
+
+Status: complete at 2026-11-25T03:44:33Z.
+
+Planned scope: place the popup in a sized padded accessory container, select its first item, guard
+the selected index before revocation, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Wrapped the existing-disclosure popup in a 500-point-wide accessory stack with ten points of
+  vertical padding so `NSAlert` receives a nonzero, stable layout instead of a bare zero-frame
+  popup.
+- Explicitly selects the first active snapshot after population.
+- Validates the selected index against the active snapshot list before sending a revoke request and
+  reports a non-destructive status message if AppKit supplies no valid selection.
+
+Verification:
+
+- Strict Swift formatting passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### DISC-UX-004 — 2026-11-25T03:39:15Z — clarify initial disclosure controls
 
 Objective: make disclosure destination and scope immediately understandable and favor complete-run

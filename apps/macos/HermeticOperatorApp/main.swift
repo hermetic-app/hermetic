@@ -2303,8 +2303,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     heading.font = .systemFont(ofSize: 15, weight: .semibold)
     let detail = NSTextField(
       wrappingLabelWithString:
-        "Snapshot SHA-256: " + string(preview, "payload_sha256")
-        + "\nRevocation stops future retrieval but cannot retract copies already received.")
+        "Snapshot SHA-256: " + string(preview, "payload_sha256"))
     detail.textColor = .secondaryLabelColor
 
     let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 740, height: 410))
@@ -2402,6 +2401,25 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
+  private func beginDisclosureManagementSheet(
+    _ alert: NSAlert,
+    completion: @escaping (NSApplication.ModalResponse) -> Void = { _ in }
+  ) {
+    var escapeMonitor: Any?
+    escapeMonitor = NSEvent.addLocalMonitorForEvents(matching: .keyDown) {
+      [weak self, weak alert] event in
+      guard event.keyCode == 53, let self, let alert,
+        alert.window.sheetParent === self.window
+      else { return event }
+      self.window.endSheet(alert.window, returnCode: .alertFirstButtonReturn)
+      return nil
+    }
+    alert.beginSheetModal(for: window) { response in
+      if let escapeMonitor { NSEvent.removeMonitor(escapeMonitor) }
+      completion(response)
+    }
+  }
+
   private func manageDisclosures(_ runID: String) {
     request(["type": "disclosures", "run_id": runID]) { [weak self] value in
       guard let self else { return }
@@ -2411,14 +2429,18 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       alert.messageText = "Released result snapshots"
       guard !available.isEmpty else {
         alert.informativeText = "No active snapshots exist for this run."
-        alert.addButton(withTitle: "Done")
-        alert.beginSheetModal(for: self.window)
+        let done = alert.addButton(withTitle: "Done")
+        done.keyEquivalent = "\r"
+        alert.window.defaultButtonCell = done.cell as? NSButtonCell
+        self.beginDisclosureManagementSheet(alert)
         return
       }
       alert.informativeText =
         "Revocation denies later fetches but cannot retract content already received."
-      alert.addButton(withTitle: "Done")
+      let done = alert.addButton(withTitle: "Done")
+      done.keyEquivalent = "\r"
       alert.addButton(withTitle: "Revoke Selected")
+      alert.window.defaultButtonCell = done.cell as? NSButtonCell
       let popup = NSPopUpButton()
       for disclosure in available {
         popup.addItem(
@@ -2427,13 +2449,24 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
             + OperatorDisplayFormat.identifier(string(disclosure, "id")) + " · "
             + String(describing: disclosure["payload_bytes"] ?? 0) + " bytes")
       }
+      popup.selectItem(at: 0)
       popup.setAccessibilityLabel("Released result snapshots")
-      alert.accessoryView = popup
-      alert.beginSheetModal(for: self.window) { [weak self] response in
+      popup.widthAnchor.constraint(equalToConstant: 500).isActive = true
+      let popupContainer = NSStackView(views: [popup])
+      popupContainer.orientation = .vertical
+      popupContainer.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+      popupContainer.frame = NSRect(x: 0, y: 0, width: 500, height: 46)
+      alert.accessoryView = popupContainer
+      self.beginDisclosureManagementSheet(alert) { [weak self] response in
         guard let self, response == .alertSecondButtonReturn else { return }
+        let selectedIndex = popup.indexOfSelectedItem
+        guard selectedIndex >= 0, selectedIndex < available.count else {
+          self.status.stringValue = "Select a released snapshot before revoking it"
+          return
+        }
         self.request([
           "type": "revoke_disclosure",
-          "disclosure_id": string(available[popup.indexOfSelectedItem], "id"),
+          "disclosure_id": string(available[selectedIndex], "id"),
         ]) { _ in self.status.stringValue = "Disclosure revoked for future retrieval" }
       }
     }
