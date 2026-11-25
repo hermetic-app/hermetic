@@ -463,7 +463,15 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let moreRunActions = NSPopUpButton()
   private let executionDetailsToggle = NSButton(
     title: "Execution Details", target: nil, action: nil)
-  private let settingsProjectLabel = NSTextField(wrappingLabelWithString: "No project selected")
+  private let clientNameField = NSTextField(string: "")
+  private let clientPairProjectPopup = NSPopUpButton()
+  private let pairedClientPopup = NSPopUpButton()
+  private let clientGrantStack = NSStackView()
+  private let clientAccessSummary = NSTextField(
+    wrappingLabelWithString: "No active client installations are paired.")
+  private let saveClientAccessButton = NSButton(
+    title: "Save Project Access", target: nil, action: nil)
+  private let revokeClientButton = NSButton(title: "Revoke Client…", target: nil, action: nil)
   private let retentionAgeField = NSTextField(string: "")
   private let retentionQuotaField = NSTextField(string: "")
   private let retentionPerRunField = NSTextField(string: "")
@@ -471,6 +479,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let retentionPressureLabel = NSTextField(
     wrappingLabelWithString: "Loading retention status…")
   private var settingsWindow: NSWindow?
+  private var activeMcpClients: [[String: Any]] = []
   private var state = OperatorViewState()
   private var projects: [[String: Any]] = []
   private var sessions: [[String: Any]] = []
@@ -1328,7 +1337,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   func showSettings() {
     if settingsWindow == nil { settingsWindow = buildSettingsWindow() }
-    updateSettingsProjectLabel()
+    refreshClientProjectChoices()
+    loadMcpClientSettings()
     loadRetentionPolicy()
     settingsWindow?.center()
     settingsWindow?.makeKeyAndOrderFront(nil)
@@ -1337,30 +1347,84 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func buildSettingsWindow() -> NSWindow {
     let settingsWindow = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 620, height: 480),
+      contentRect: NSRect(x: 0, y: 0, width: 620, height: 620),
       styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     settingsWindow.title = "Settings"
     settingsWindow.isReleasedWhenClosed = false
-    settingsWindow.minSize = NSSize(width: 620, height: 440)
+    settingsWindow.minSize = NSSize(width: 620, height: 540)
     settingsWindow.setFrameAutosaveName("HermeticOperatorSettingsWindow")
 
     let explanation = NSTextField(
       wrappingLabelWithString:
-        "Pair an MCP client installation with the currently selected project. Credentials remain concealed in an owner-only file. Client access can be reviewed, narrowed, or revoked at any time."
+        "Pair each MCP client installation separately. Credentials remain concealed in owner-only files, and each client can access only the projects checked below."
     )
     explanation.textColor = .secondaryLabelColor
-    settingsProjectLabel.setAccessibilityLabel("Project used for new MCP client pairing")
-    let pair = button("Pair New Client…", #selector(pairMcpClient))
-    pair.keyEquivalent = "\r"
-    let manage = button("Manage Paired Clients…", #selector(manageMcpClients))
-    let actions = NSStackView(views: [pair, manage])
-    actions.spacing = 8
-    actions.alignment = .centerY
+    explanation.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    let pairHeading = label("Pair a client")
+    pairHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+    clientNameField.placeholderString = "Client installation name"
+    clientNameField.setAccessibilityLabel("MCP client installation name")
+    clientPairProjectPopup.setAccessibilityLabel("Initial project access")
+    func clientRow(_ title: String, _ control: NSView) -> NSStackView {
+      let titleLabel = label(title)
+      titleLabel.alignment = .left
+      titleLabel.widthAnchor.constraint(equalToConstant: 160).isActive = true
+      control.widthAnchor.constraint(equalToConstant: 364).isActive = true
+      let row = NSStackView(views: [titleLabel, control])
+      row.orientation = .horizontal
+      row.alignment = .centerY
+      row.spacing = 16
+      return row
+    }
+    let pairingTable = NSStackView(views: [
+      clientRow("Installation name", clientNameField),
+      clientRow("Initial project", clientPairProjectPopup),
+    ])
+    pairingTable.orientation = .vertical
+    pairingTable.alignment = .leading
+    pairingTable.spacing = 10
+    let pair = button("Pair Client", #selector(pairMcpClient))
+    let separator = NSBox()
+    separator.boxType = .separator
+    separator.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    let accessHeading = label("Manage project access")
+    accessHeading.font = .systemFont(ofSize: 13, weight: .semibold)
+    clientAccessSummary.textColor = .secondaryLabelColor
+    clientAccessSummary.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    pairedClientPopup.setAccessibilityLabel("Active paired MCP clients")
+    pairedClientPopup.target = self
+    pairedClientPopup.action = #selector(pairedClientChanged)
+    pairedClientPopup.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    clientGrantStack.orientation = .vertical
+    clientGrantStack.alignment = .leading
+    clientGrantStack.spacing = 6
+    clientGrantStack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
+    let grantScroll = NSScrollView(frame: NSRect(x: 0, y: 0, width: 540, height: 120))
+    grantScroll.hasVerticalScroller = true
+    grantScroll.borderType = .bezelBorder
+    grantScroll.documentView = clientGrantStack
+    grantScroll.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    grantScroll.heightAnchor.constraint(equalToConstant: 120).isActive = true
+    saveClientAccessButton.target = self
+    saveClientAccessButton.action = #selector(saveMcpClientAccess)
+    revokeClientButton.target = self
+    revokeClientButton.action = #selector(revokeMcpClient)
+    let clientActions = NSStackView(views: [saveClientAccessButton, revokeClientButton])
+    clientActions.spacing = 8
+    clientActions.alignment = .centerY
 
-    let clientsStack = NSStackView(views: [explanation, settingsProjectLabel, actions])
+    let clientsStack = NSStackView(views: [
+      explanation, pairHeading, pairingTable, pair, separator, accessHeading,
+      clientAccessSummary, pairedClientPopup, grantScroll, clientActions,
+    ])
     clientsStack.orientation = .vertical
     clientsStack.alignment = .leading
-    clientsStack.spacing = 12
+    clientsStack.spacing = 10
+    clientsStack.setCustomSpacing(18, after: explanation)
+    clientsStack.setCustomSpacing(18, after: pair)
+    clientsStack.setCustomSpacing(18, after: separator)
+    clientsStack.setCustomSpacing(16, after: pairedClientPopup)
+    clientsStack.setCustomSpacing(16, after: grantScroll)
     clientsStack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 22, right: 24)
     let clientsController = viewController(clientsStack)
     clientsController.title = "Clients"
@@ -1479,16 +1543,20 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     status.stringValue = "Saved execution context for future run preparation"
   }
 
-  private func updateSettingsProjectLabel() {
-    guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
-    else {
-      settingsProjectLabel.stringValue = "New clients cannot be paired until a project is selected."
-      settingsProjectLabel.textColor = .systemOrange
-      return
+  private func refreshClientProjectChoices() {
+    let selectedProjectID: String? =
+      projectPopup.indexOfSelectedItem >= 0 && projectPopup.indexOfSelectedItem < projects.count
+      ? string(projects[projectPopup.indexOfSelectedItem], "id") : nil
+    clientPairProjectPopup.removeAllItems()
+    for project in projects {
+      clientPairProjectPopup.addItem(withTitle: string(project, "name"))
     }
-    settingsProjectLabel.stringValue =
-      "New client access: \(string(projects[projectPopup.indexOfSelectedItem], "name"))"
-    settingsProjectLabel.textColor = .labelColor
+    if let selectedProjectID,
+      let index = projects.firstIndex(where: { string($0, "id") == selectedProjectID })
+    {
+      clientPairProjectPopup.selectItem(at: index)
+    }
+    clientPairProjectPopup.isEnabled = !projects.isEmpty
   }
 
   private func request(
@@ -1698,7 +1766,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     runs = []
     runHistoryPopup.removeAllItems()
     rebuildNavigation()
-    updateSettingsProjectLabel()
+    refreshClientProjectChoices()
     request(["type": "sessions", "project_id": projectID]) { [weak self] value in
       guard let self else { return }
       sessions = dictionaries(value)
@@ -2105,148 +2173,163 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   @objc private func pairMcpClient() {
-    guard projectPopup.indexOfSelectedItem >= 0, projectPopup.indexOfSelectedItem < projects.count
-    else {
-      status.stringValue = "Select a project before pairing an MCP client"
+    let name = clientNameField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    guard !name.isEmpty else {
+      status.stringValue = "Enter a client installation name before pairing"
       return
     }
-    let project = projects[projectPopup.indexOfSelectedItem]
-    let alert = NSAlert()
-    alert.messageText = "Pair MCP client"
-    alert.informativeText =
-      "This installation will receive access only to \(string(project, "name")). A new project created by it is granted automatically. The credential is stored in an owner-only file and is not displayed."
-    alert.addButton(withTitle: "Pair")
-    alert.addButton(withTitle: "Cancel")
-    let name = NSTextField(string: "")
-    name.placeholderString = "Client installation name"
-    name.frame = NSRect(x: 0, y: 0, width: 420, height: 24)
-    name.setAccessibilityLabel("MCP client installation name")
-    alert.accessoryView = name
-    alert.window.initialFirstResponder = name
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard let self, response == .alertFirstButtonReturn else { return }
-      self.request([
-        "type": "pair_client", "display_name": name.stringValue,
-        "project_ids": [string(project, "id")],
-      ]) { [weak self] value in
-        guard let self else { return }
-        let paired = dictionary(value)
-        let credentialFile = paired["credential_file"] as? String ?? ""
-        let configuration: [String: Any] = [
-          "mcpServers": [
-            "hermetic": [
-              "command": mcpExecutablePath,
-              "args": [
-                "--socket", paired["mcp_socket"] as? String ?? mcpSocketPath,
-                "--credential-file", credentialFile,
-              ],
-            ]
+    let projectIndex = clientPairProjectPopup.indexOfSelectedItem
+    guard projectIndex >= 0, projectIndex < projects.count else {
+      status.stringValue = "Create a project before pairing an MCP client"
+      return
+    }
+    request([
+      "type": "pair_client", "display_name": name,
+      "project_ids": [string(projects[projectIndex], "id")],
+    ]) { [weak self] value in
+      guard let self else { return }
+      let paired = dictionary(value)
+      let credentialFile = paired["credential_file"] as? String ?? ""
+      let configuration: [String: Any] = [
+        "mcpServers": [
+          "hermetic": [
+            "command": mcpExecutablePath,
+            "args": [
+              "--socket", paired["mcp_socket"] as? String ?? mcpSocketPath,
+              "--credential-file", credentialFile,
+            ],
           ]
         ]
-        let data = try? JSONSerialization.data(
-          withJSONObject: configuration, options: [.prettyPrinted, .sortedKeys])
-        let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "Configuration unavailable"
-        let result = NSAlert()
-        result.messageText = "MCP client paired"
-        result.informativeText =
-          "Add this configuration to the intended client. It contains file paths, not credential material."
-        result.addButton(withTitle: "Done")
-        let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 560, height: 150))
-        editor.isEditable = true
-        editor.isRichText = false
-        editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-        editor.string = text
-        editor.setAccessibilityLabel("Paired MCP client configuration")
-        result.accessoryView = editor
-        result.beginSheetModal(for: self.window)
-        self.status.stringValue =
-          "Paired MCP client; credential remains concealed in its owner-only file"
+      ]
+      let data = try? JSONSerialization.data(
+        withJSONObject: configuration, options: [.prettyPrinted, .sortedKeys])
+      let text = data.flatMap { String(data: $0, encoding: .utf8) } ?? "Configuration unavailable"
+      let result = NSAlert()
+      result.messageText = "MCP client paired"
+      result.informativeText =
+        "Add this configuration to the intended client. It contains file paths, not credential material."
+      result.addButton(withTitle: "Done")
+      let editor = NSTextView(frame: NSRect(x: 0, y: 0, width: 560, height: 150))
+      editor.isEditable = true
+      editor.isRichText = false
+      editor.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      editor.string = text
+      editor.setAccessibilityLabel("Paired MCP client configuration")
+      result.accessoryView = editor
+      result.beginSheetModal(for: settingsWindow ?? window) { [weak self] _ in
+        self?.settingsWindow?.makeKeyAndOrderFront(nil)
       }
+      clientNameField.stringValue = ""
+      status.stringValue =
+        "Paired MCP client; credential remains concealed in its owner-only file"
+      loadMcpClientSettings()
     }
   }
 
-  @objc private func manageMcpClients() {
+  private func loadMcpClientSettings(selecting clientID: String? = nil) {
     request(["type": "clients"]) { [weak self] value in
       guard let self else { return }
-      let clients = dictionaries(value)
-      let active = clients.filter { $0["revoked"] as? Bool != true }
-      let alert = NSAlert()
-      alert.messageText = "Paired MCP clients"
-      guard !active.isEmpty else {
-        alert.informativeText = "No active client installations are paired."
-        alert.addButton(withTitle: "Done")
-        alert.beginSheetModal(for: self.window)
-        return
-      }
-      alert.informativeText =
-        "Choose a client to manage its exact project access or revoke it. Grant changes do not cancel operator-approved runs or retract information already received."
-      alert.addButton(withTitle: "Done")
-      alert.addButton(withTitle: "Manage Project Access…")
-      alert.addButton(withTitle: "Revoke Selected")
-      let popup = NSPopUpButton(frame: NSRect(x: 0, y: 0, width: 480, height: 26))
-      for client in active {
+      let previousID =
+        clientID
+        ?? {
+          let index = pairedClientPopup.indexOfSelectedItem
+          guard index >= 0, index < activeMcpClients.count else { return nil }
+          return string(activeMcpClients[index], "id")
+        }()
+      activeMcpClients = dictionaries(value).filter { $0["revoked"] as? Bool != true }
+      pairedClientPopup.removeAllItems()
+      for client in activeMcpClients {
         let grants = (client["project_ids"] as? [String] ?? []).count
-        popup.addItem(
+        pairedClientPopup.addItem(
           withTitle:
             "\(string(client, "display_name")) · \(OperatorDisplayFormat.identifier(string(client, "id")).prefix(8)) · \(grants) project grant(s)"
         )
       }
-      popup.setAccessibilityLabel("Active paired MCP clients")
-      alert.accessoryView = popup
-      alert.beginSheetModal(for: self.window) { [weak self] response in
-        guard let self, response != .alertFirstButtonReturn else { return }
-        let selected = active[popup.indexOfSelectedItem]
-        if response == .alertSecondButtonReturn {
-          self.editProjectGrants(selected)
-        } else {
-          self.request(["type": "revoke_client", "client_id": string(selected, "id")]) { _ in
-            self.status.stringValue = "MCP client revoked; live runs were not affected"
-          }
-        }
+      if let previousID,
+        let index = activeMcpClients.firstIndex(where: { string($0, "id") == previousID })
+      {
+        pairedClientPopup.selectItem(at: index)
       }
+      pairedClientChanged()
     }
   }
 
-  private func editProjectGrants(_ client: [String: Any]) {
+  @objc private func pairedClientChanged() {
+    while let view = clientGrantStack.arrangedSubviews.first {
+      clientGrantStack.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
+    let selectedIndex = pairedClientPopup.indexOfSelectedItem
+    guard selectedIndex >= 0, selectedIndex < activeMcpClients.count else {
+      clientAccessSummary.stringValue = "No active client installations are paired."
+      pairedClientPopup.isEnabled = false
+      saveClientAccessButton.isEnabled = false
+      revokeClientButton.isEnabled = false
+      let empty = label("Pair a client above to manage its project access.")
+      empty.textColor = .secondaryLabelColor
+      clientGrantStack.addArrangedSubview(empty)
+      clientGrantStack.frame = NSRect(x: 0, y: 0, width: 520, height: 100)
+      return
+    }
+    let client = activeMcpClients[selectedIndex]
     let existing = Set(client["project_ids"] as? [String] ?? [])
-    let checkboxes = projects.enumerated().map { index, project in
+    clientAccessSummary.stringValue =
+      "Checked projects are available to future MCP requests from this client. Changes do not affect live runs or retract information already received."
+    pairedClientPopup.isEnabled = true
+    saveClientAccessButton.isEnabled = true
+    revokeClientButton.isEnabled = true
+    for (index, project) in projects.enumerated() {
       let checkbox = NSButton(
         checkboxWithTitle: string(project, "name"), target: nil, action: nil)
       checkbox.tag = index
       checkbox.state = existing.contains(string(project, "id")) ? .on : .off
       checkbox.setAccessibilityLabel("Grant access to project \(string(project, "name"))")
-      return checkbox
+      clientGrantStack.addArrangedSubview(checkbox)
     }
-    let projectStack = NSStackView(views: checkboxes)
-    projectStack.orientation = .vertical
-    projectStack.alignment = .leading
-    projectStack.spacing = 6
-    projectStack.edgeInsets = NSEdgeInsets(top: 8, left: 8, bottom: 8, right: 8)
-    projectStack.frame = NSRect(
-      x: 0, y: 0, width: 500,
-      height: max(60, min(260, CGFloat(checkboxes.count * 28 + 16))))
-    let scroll = NSScrollView(
-      frame: NSRect(x: 0, y: 0, width: 500, height: min(260, projectStack.frame.height)))
-    scroll.hasVerticalScroller = true
-    scroll.documentView = projectStack
+    clientGrantStack.frame = NSRect(
+      x: 0, y: 0, width: 520, height: max(100, CGFloat(projects.count * 28 + 16)))
+  }
+
+  @objc private func saveMcpClientAccess() {
+    let selectedIndex = pairedClientPopup.indexOfSelectedItem
+    guard selectedIndex >= 0, selectedIndex < activeMcpClients.count else { return }
+    let projectIDs = clientGrantStack.arrangedSubviews.compactMap { view -> String? in
+      guard let checkbox = view as? NSButton, checkbox.state == .on,
+        checkbox.tag >= 0, checkbox.tag < projects.count
+      else { return nil }
+      return string(projects[checkbox.tag], "id")
+    }
+    let clientID = string(activeMcpClients[selectedIndex], "id")
+    request([
+      "type": "update_client_grants", "client_id": clientID,
+      "project_ids": projectIDs,
+    ]) { [weak self] _ in
+      guard let self else { return }
+      status.stringValue =
+        "Updated MCP project access to \(projectIDs.count) project(s); live runs were not affected"
+      loadMcpClientSettings(selecting: clientID)
+    }
+  }
+
+  @objc private func revokeMcpClient() {
+    let selectedIndex = pairedClientPopup.indexOfSelectedItem
+    guard selectedIndex >= 0, selectedIndex < activeMcpClients.count else { return }
+    let client = activeMcpClients[selectedIndex]
     let alert = NSAlert()
-    alert.messageText = "Project access for \(string(client, "display_name"))"
+    alert.alertStyle = .warning
+    alert.messageText = "Revoke \(string(client, "display_name"))?"
     alert.informativeText =
-      "Checked projects become visible to this client after Save. Unchecked projects are immediately unavailable to future MCP requests."
-    alert.addButton(withTitle: "Save Access")
-    alert.addButton(withTitle: "Cancel")
-    alert.accessoryView = scroll
-    alert.beginSheetModal(for: window) { [weak self] response in
-      guard let self, response == .alertFirstButtonReturn else { return }
-      let projectIDs = checkboxes.compactMap { checkbox in
-        checkbox.state == .on ? string(self.projects[checkbox.tag], "id") : nil
-      }
-      self.request([
-        "type": "update_client_grants", "client_id": string(client, "id"),
-        "project_ids": projectIDs,
-      ]) { [weak self] _ in
-        self?.status.stringValue =
-          "Updated MCP project access to \(projectIDs.count) project(s); live runs were not affected"
+      "Future requests from this installation will be rejected and its local credential file will be removed. Live runs and information already received are unaffected."
+    alert.addButton(withTitle: "Revoke Client")
+    alert.addButton(withTitle: "Keep Client")
+    alert.beginSheetModal(for: settingsWindow ?? window) { [weak self] response in
+      guard let self else { return }
+      settingsWindow?.makeKeyAndOrderFront(nil)
+      guard response == .alertFirstButtonReturn else { return }
+      self.request(["type": "revoke_client", "client_id": string(client, "id")]) { [weak self] _ in
+        guard let self else { return }
+        status.stringValue = "MCP client revoked; live runs were not affected"
+        loadMcpClientSettings()
       }
     }
   }
@@ -2785,23 +2868,68 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       confirmation.alertStyle = .warning
       confirmation.messageText = "Confirm this exact cleanup plan?"
       confirmation.informativeText =
-        "Mode: " + string(itemPreview, "mode") + "; active protected: "
-        + String(describing: itemPreview["active_protected"] ?? false)
-        + "; transcript chunks: "
-        + String(describing: itemPreview["transcript_chunks"] ?? 0)
-        + "; frozen snapshots: "
-        + String(describing: itemPreview["disclosure_count"] ?? 0)
-        + "; secure references preserved: "
-        + String(describing: itemPreview["secure_reference_count"] ?? 0)
-        + "; estimated bytes: "
-        + String(describing: plan["estimated_reclaimable_bytes"] ?? 0)
-        + "; version preserved: "
-        + String(describing: itemPreview["version_preserved"] ?? true)
-        + ".\n\nPlan digest: " + string(plan, "plan_digest")
-        + "\n\nDeletion is not secure physical erasure and cannot erase backups. External Keychain entries are never deleted."
+        "Review the exact cleanup scope and protected dependencies before confirming deletion."
+      @MainActor func summaryRow(_ title: String, _ value: String) -> NSStackView {
+        let titleLabel = label(title)
+        titleLabel.textColor = .secondaryLabelColor
+        titleLabel.widthAnchor.constraint(equalToConstant: 180).isActive = true
+        let valueLabel = label(value)
+        valueLabel.widthAnchor.constraint(equalToConstant: 420).isActive = true
+        let row = NSStackView(views: [titleLabel, valueLabel])
+        row.orientation = .horizontal
+        row.alignment = .firstBaseline
+        row.spacing = 12
+        return row
+      }
+      let rawMode = string(itemPreview, "mode")
+      let displayMode = rawMode == "output_only" ? "Output only" : "Full run record"
+      let activeProtected = (itemPreview["active_protected"] as? Bool) ?? false
+      let versionPreserved = (itemPreview["version_preserved"] as? Bool) ?? true
+      let estimatedBytes = (plan["estimated_reclaimable_bytes"] as? NSNumber)?.int64Value ?? 0
+      let estimatedSize = ByteCountFormatter.string(
+        fromByteCount: estimatedBytes, countStyle: .file)
+      let digestValue = NSTextField(wrappingLabelWithString: string(plan, "plan_digest"))
+      digestValue.isSelectable = true
+      digestValue.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
+      digestValue.lineBreakMode = .byCharWrapping
+      digestValue.widthAnchor.constraint(equalToConstant: 420).isActive = true
+      let digestTitle = label("Plan digest")
+      digestTitle.textColor = .secondaryLabelColor
+      digestTitle.widthAnchor.constraint(equalToConstant: 180).isActive = true
+      let digestRow = NSStackView(views: [digestTitle, digestValue])
+      digestRow.orientation = .horizontal
+      digestRow.alignment = .top
+      digestRow.spacing = 12
+      let caveat = NSTextField(
+        wrappingLabelWithString:
+          "Deletion is not secure physical erasure and cannot erase backups. External Keychain entries are never deleted."
+      )
+      caveat.textColor = .secondaryLabelColor
+      caveat.widthAnchor.constraint(equalToConstant: 612).isActive = true
+      let summary = NSStackView(views: [
+        summaryRow("Cleanup mode", displayMode),
+        summaryRow("Active run protected", activeProtected ? "Yes" : "No"),
+        summaryRow(
+          "Transcript chunks", String(describing: itemPreview["transcript_chunks"] ?? 0)),
+        summaryRow(
+          "Disclosed snapshots", String(describing: itemPreview["disclosure_count"] ?? 0)),
+        summaryRow(
+          "Secure references preserved",
+          String(describing: itemPreview["secure_reference_count"] ?? 0)),
+        summaryRow("Estimated space reclaimed", estimatedSize),
+        summaryRow("Runbook version preserved", versionPreserved ? "Yes" : "No"),
+        digestRow, caveat,
+      ])
+      summary.orientation = .vertical
+      summary.alignment = .leading
+      summary.spacing = 8
+      summary.edgeInsets = NSEdgeInsets(top: 14, left: 0, bottom: 14, right: 0)
+      summary.setCustomSpacing(16, after: digestRow)
+      summary.frame = NSRect(x: 0, y: 0, width: 612, height: 286)
+      confirmation.accessoryView = summary
       let confirmButton = confirmation.addButton(withTitle: "Confirm Deletion")
       confirmation.addButton(withTitle: "Keep Everything")
-      if (itemPreview["active_protected"] as? Bool) == true {
+      if activeProtected {
         confirmButton.title = "Active Run Protected"
         confirmButton.isEnabled = false
       }

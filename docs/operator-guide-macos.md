@@ -52,11 +52,10 @@ Hermetic uses a local stdio MCP executable. That executable authenticates to an 
 
 ### Pair the installation
 
-1. Launch Hermetic and select the project the client may access.
-2. Open **Hermetic → Settings…**, then choose **Pair New Client…**.
-3. Enter a descriptive installation name such as `Workstation agent` or `Local Codex`.
-4. Read the project grant shown in the confirmation, then choose **Pair**.
-5. Copy the entire generated JSON configuration into the MCP server settings of the intended client. Merge the `hermetic` entry with any existing `mcpServers` entries instead of replacing unrelated configuration.
+1. Launch Hermetic and open **Hermetic → Settings… → Clients**.
+2. Enter a descriptive installation name such as `Workstation agent` or `Local Codex`.
+3. Choose the initial project that the client may access, then choose **Pair Client**.
+4. Copy the entire generated JSON configuration into the MCP server settings of the intended client. Merge the `hermetic` entry with any existing `mcpServers` entries instead of replacing unrelated configuration.
 
 The generated values are installation-specific and resemble:
 
@@ -112,11 +111,11 @@ MCP cannot approve or execute commands, send terminal input, create or edit envi
 
 ### Manage or revoke clients
 
-Open **Hermetic → Settings… → Manage Paired Clients…** to see active installations,
-abbreviated IDs, and project-grant counts. Choose **Manage Project Access…** to review all existing
-projects and save the client's exact checked grant set, or revoke the selected client separately.
+Open **Hermetic → Settings… → Clients** to see active installations, abbreviated IDs, and
+project-grant counts. Select a client, check its exact project grant set, and choose **Save Project
+Access**, or revoke the selected client separately.
 
-- **Revoke Selected** rejects future requests and removes that client's local credential file. It does not cancel an operator-approved run or retract information the client already received.
+- **Revoke Client…** rejects future requests and removes that client's local credential file. It does not cancel an operator-approved run or retract information the client already received.
 - Pair each installation separately. Do not duplicate a credential file to another computer or application.
 
 If the app is moved after pairing, update the `command` path in the client configuration or pair again from the app's permanent location.
@@ -273,7 +272,7 @@ With no live runs, closing the last window terminates the app and its MCP socket
 | **Operator service unavailable** | Stop and preserve the displayed error. Confirm the app bundle still contains `Contents/Helpers/operator-bridge` and that the Application Support directory is writable. Do not edit the database manually. |
 | MCP reports `service_unavailable` | Launch Hermetic first. Confirm the client uses the exact generated socket and executable paths. Reload the MCP host after changing its configuration. |
 | MCP executable will not start | Confirm the app has not moved and the credential file still exists with owner-only mode 0600. Pair again instead of copying credential contents or loosening permissions. |
-| Project is absent from `list_projects` | Open **Settings… → Manage Paired Clients… → Manage Project Access…**, check the project for that client, and save the exact grant set. |
+| Project is absent from `list_projects` | Open **Settings… → Clients**, select the client, check the project, and choose **Save Project Access**. |
 | Requests return `not_found_or_forbidden` | The ID is absent or outside this client's project grant, or the client was revoked. Hermetic deliberately does not distinguish those cases. |
 | Submission reports a stale parent | Refresh the runbook head, compare the intervening version, and submit a deliberate new revision. Do not retry with a fabricated parent ID. |
 | Keychain value is missing/denied | Unlock or correct access in macOS, then start a new run. Hermetic fails closed before starting the shell. |

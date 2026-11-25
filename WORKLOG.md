@@ -49,6 +49,93 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### MCP-UX-002 — 2026-11-25T05:45:33Z — keep Settings open after client dialogs
+
+Objective: preserve the visible Clients settings workflow after pairing or revocation dialogs close.
+
+Status: complete at 2026-11-25T05:46:08Z.
+
+Planned scope: parent the generated-configuration and revoke-confirmation sheets to Settings,
+restore Settings focus when each closes, preserve pairing and revocation behavior, then format,
+build, and run native checks.
+
+Actual changes and decisions:
+
+- Attached both client-related sheets to the Settings window instead of the main operator window.
+- Restores the Settings window as key and visible after the generated configuration closes and
+  after either outcome of the revoke confirmation; client-list refresh behavior is unchanged.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### MCP-UX-001 — 2026-11-25T05:31:27Z — consolidate client management in Settings
+
+Objective: make the Clients settings tab a complete, readable workspace instead of a launcher for
+nested pairing and access-management dialogs.
+
+Status: complete at 2026-11-25T05:34:53Z.
+
+Planned scope: embed pairing name/project controls, active-client selection, project-grant
+checkboxes, and save/revoke actions in the tab; format text and spacing consistently with Storage
+and Execution; retain confirmation for destructive revocation and a copyable generated
+configuration after pairing; update documentation, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Replaced **Pair New Client…** and **Manage Paired Clients…** launch buttons with two formatted
+  in-tab sections: **Pair a client** and **Manage project access**.
+- Pairing now takes the installation name and initial project directly in aligned rows. Successful
+  pairing refreshes the active-client list and still presents the generated configuration in a
+  copyable monospaced sheet because transferring that complete artifact is a distinct task.
+- Active clients, abbreviated IDs, and grant counts are selected in the tab. Existing projects are
+  shown as embedded scrollable checkboxes with in-place **Save Project Access**.
+- Revocation remains a warning confirmation because it rejects future requests and removes the
+  credential file; after confirmation, the embedded client state refreshes automatically.
+- Enlarged the resizable Settings window to accommodate the consolidated workflow, added wrapping,
+  headings, separators, spacing, disabled/empty states, and accessibility labels, and updated the
+  README and operator guide to the new paths.
+- The first build exposed a mismatched local parameter reference in the refresh helper; correcting
+  it restored compilation before final validation.
+
+Verification:
+
+- Confirmed obsolete nested-dialog labels and methods are absent; strict Swift formatting and
+  `git diff --check` passed.
+- Final `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness,
+  operator bridge smoke, and all 23 native tests passed.
+
+### RET-UX-009 — 2026-11-25T05:09:25Z — enlarge and format cleanup confirmation
+
+Objective: make the destructive cleanup confirmation easier to scan and verify before approval.
+
+Status: complete at 2026-11-25T05:10:53Z.
+
+Planned scope: replace the dense semicolon-delimited confirmation text with a wider structured
+summary, human-readable values, a distinct selectable plan digest, and clearly separated deletion
+caveats while preserving active-run protection and digest-bound confirmation; then format, build,
+and run native checks.
+
+Actual changes and decisions:
+
+- Replaced the dense confirmation paragraph with a 612-point-wide summary containing one labeled
+  fact per row for cleanup mode, protection state, transcript chunks, disclosures, secure
+  references, estimated space, and version preservation.
+- Humanized cleanup mode and Boolean values, formatted estimated reclaimed space with macOS byte
+  units, and placed the plan digest in a selectable monospaced wrapping field.
+- Separated the physical-erasure and Keychain caveat beneath the digest while retaining the warning
+  style, disabled confirmation for protected active runs, and exact plan-digest submission.
+- The first build exposed actor isolation on the local AppKit row helper; marking that helper
+  `@MainActor` corrected the compile-time issue before final validation.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- Final `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness,
+  operator bridge smoke, and all 23 native tests passed.
+
 ### RET-UX-008 — 2026-11-25T05:05:33Z — simplify cleanup checkbox row
 
 Objective: remove the visually unnecessary label beside the cleanup snapshot checkbox.
