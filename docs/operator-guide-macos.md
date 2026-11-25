@@ -44,7 +44,7 @@ This includes the SQLite database, encrypted transcript files, the app-lifetime 
 | Manual-input checkbox / terminal | Open the off-script human-input gate. Keyboard and paste are blocked while it is off. |
 | History run / Annotation | Select retained evidence and add an operator note. Notes do not change the runbook version. |
 | Settings → MCP Clients | Pair installations and manage their exact project grants. |
-| Disclose / Retention and File → Export Run / Export Runbook / Import Runbook | Manage the post-run information lifecycle and move reviewable runbooks through revision control. |
+| Disclose / Clean Up Run and File → Export Run / Export Runbook / Import Runbook | Manage the selected run's information lifecycle and move reviewable runbooks through revision control. |
 
 ## Connect an MCP client
 
@@ -252,7 +252,11 @@ connected for import, review, or execution.
 
 ### Retention and confirmed cleanup
 
-Choose **Retention…** to set optional age, transcript quota, per-run, and free-space warning thresholds. These thresholds only prompt; they never delete automatically.
+Choose **Settings → Storage** to set application-wide optional age, transcript quota, per-run, and free-space warning thresholds directly in the settings view. These thresholds only prompt; they never delete automatically.
+
+Select a retained run and choose **Clean Up Run…** in its History actions to choose output-only or
+full-record cleanup and whether frozen snapshot content is included. Retention-policy changes and
+selected-run cleanup are separate actions.
 
 For the selected run, choose **Output only** or **Full run record**, decide whether frozen snapshot content is included, and inspect the exact dependency/space plan. Active runs are protected. Final deletion requires the current plan digest and resumes after interruption only because that exact job was already confirmed.
 

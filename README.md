@@ -144,7 +144,7 @@ source and step manifest and create a new pending immutable runbook locally. Imp
 review, environment selection, and approval, but no MCP connection. Environment values are
 deliberately not portable; configure or select a compatible local environment before execution.
 
-Use `Retention…` to configure age/quota/per-run/free-space warnings and preview output-only or full-record cleanup. Limits only prompt: nothing is deleted automatically. Every cleanup requires a current plan digest and final confirmation; active runs are protected, immutable versions and external Keychain entries are preserved, and confirmed jobs resume after restart. Deletion is not guaranteed physical erasure from SQLite/WAL pages, SSDs, caches, or backups.
+Use **Settings → Storage** to configure application-wide age/quota/per-run/free-space warnings directly in the settings view. Limits only prompt: nothing is deleted automatically. Use **Clean Up Run…** in a selected run's History actions to preview output-only or full-record cleanup. Every cleanup requires a current plan digest and final confirmation; active runs are protected, immutable versions and external Keychain entries are preserved, and confirmed jobs resume after restart. Deletion is not guaranteed physical erasure from SQLite/WAL pages, SSDs, caches, or backups.
 
 ## Troubleshooting
 

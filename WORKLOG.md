@@ -49,6 +49,161 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### RET-UX-006 — 2026-11-25T04:49:09Z — improve retention units and spacing
+
+Objective: make the Storage retention section easier to read and edit without changing its byte-
+based service contract.
+
+Status: complete at 2026-11-25T04:50:25Z.
+
+Planned scope: constrain explanatory text to wrap, separate stored size from cleanup status, present
+editable size thresholds in kilobytes with boundary conversion, add spacing around the value rows,
+then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Constrained the explanatory and pressure labels to the Storage pane's usable width so long text
+  wraps instead of clipping at the right edge.
+- Split stored transcript size and cleanup-required status with a blank line and present stored size
+  in kilobytes.
+- Changed the quota, per-run warning, and free-space warning labels, accessibility descriptions, and
+  input values to kilobytes. Values are rounded up for display and safely converted back to bytes on
+  save, including overflow validation; the service and persisted representation remain unchanged.
+- Added custom spacing above and below the retention value rows.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-005 — 2026-11-25T04:42:07Z — restore visible retention inputs
+
+Objective: keep the left-aligned label/value layout while ensuring every retention input remains
+visible.
+
+Status: complete at 2026-11-25T04:42:48Z.
+
+Planned scope: replace the collapsing grid with explicit horizontal rows sharing a fixed label
+width, preserve field sizing and behavior, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Replaced `NSGridView`, which collapsed the input column at runtime, with four explicit horizontal
+  stack rows inside a vertical table stack.
+- Gave every left-aligned label the same 210-point width and retained the existing 300-point input
+  widths, producing stable aligned columns without hiding the controls.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-004 — 2026-11-25T04:37:22Z — left-align retention setting labels
+
+Objective: correct the Storage retention grid's right-heavy visual alignment.
+
+Status: complete at 2026-11-25T04:38:06Z.
+
+Planned scope: left-align the grid's label column while preserving the two-column layout and input
+alignment, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Changed the retention grid's label column from trailing to leading placement so its entries align
+  visually with the left edge while the input column remains aligned and fill-sized.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-003 — 2026-11-25T04:22:47Z — align retention settings as label/value rows
+
+Objective: present the Storage retention inputs in a compact table-like layout with each input to
+the right of its label.
+
+Status: complete at 2026-11-25T04:23:23Z.
+
+Planned scope: replace the vertically interleaved labels and fields with aligned two-column rows,
+preserve accessibility and retention behavior, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Replaced the interleaved vertical controls with an `NSGridView`: labels occupy a trailing-aligned
+  first column and inputs share a fill-aligned second column.
+- Vertically centered every label/value row and retained the existing field widths, accessibility
+  labels, pressure summary, validation, and save behavior.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-002 — 2026-11-25T04:10:00Z — embed retention policy in Storage settings
+
+Objective: make application-wide retention warnings editable directly in the Settings Storage tab
+instead of opening a separate window.
+
+Status: complete at 2026-11-25T04:16:43Z.
+
+Planned scope: retain and refresh the four policy fields and storage-pressure summary within the
+Storage view, save changes in place with positive-number validation, remove the secondary policy
+sheet, update operator documentation, then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Embedded the current maximum-age, transcript-quota, per-run, and free-space thresholds directly
+  in Settings › Storage, along with the current transcript usage and cleanup-pressure state.
+- Refreshes retention data whenever Settings opens and saves changes in place; the age threshold can
+  be blank, while configured values are validated as positive whole numbers before submission.
+- Removed the policy alert, kept destructive cleanup exclusively in the selected run's History
+  actions, and made the enlarged Settings window resizable with a minimum size that keeps the form
+  usable.
+- Updated the README and macOS operator guide to point directly to Settings › Storage.
+
+Verification:
+
+- Confirmed no `manageRetentionPolicy` or **Retention Policy…** window references remain.
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
+### RET-UX-001 — 2026-11-25T04:00:30Z — separate retention policy from run cleanup
+
+Objective: clearly distinguish application-wide retention warnings from destructive cleanup of one
+selected run.
+
+Status: complete at 2026-11-25T04:02:30Z.
+
+Planned scope: move global thresholds to Settings › Storage › Retention Policy without requiring a
+run; replace the history action with Clean Up Run; keep cleanup scope, preview digest, active-run
+protection, and confirmation in the selected-run workflow; then rebuild and run native checks.
+
+Actual changes and decisions:
+
+- Replaced the history-adjacent **Retention…** action with **Clean Up Run…**. It requires a selected
+  retained run, chooses output-only or full-record mode and optional frozen-snapshot content, then
+  previews and confirms the exact digest-bound cleanup plan.
+- Changed Settings › Storage to **Retention Policy…**. It requires no selected run, edits only the
+  singleton application-wide age/quota/per-run/free-space warning thresholds, displays overall
+  pressure, and saves without starting a cleanup workflow.
+- Extracted cleanup preview/confirmation into a selected-run helper while preserving active-run
+  protection, immutable-version and secure-reference preservation, plan-digest validation, and job
+  status refresh.
+- Updated Settings copy, README, and the operator guide to explain the separate scopes and paths.
+
+Verification:
+
+- Confirmed no obsolete `manageRetention`, **Retention…**, or **Retention & Cleanup…** UI/document
+  references remain.
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### DISC-UX-008 — 2026-11-25T03:52:32Z — separate disclosure default and cancel keys
 
 Objective: support both Return as the emphasized **Done** action and Escape as its non-revoking

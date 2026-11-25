@@ -464,6 +464,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let executionDetailsToggle = NSButton(
     title: "Execution Details", target: nil, action: nil)
   private let settingsProjectLabel = NSTextField(wrappingLabelWithString: "No project selected")
+  private let retentionAgeField = NSTextField(string: "")
+  private let retentionQuotaField = NSTextField(string: "")
+  private let retentionPerRunField = NSTextField(string: "")
+  private let retentionFreeSpaceField = NSTextField(string: "")
+  private let retentionPressureLabel = NSTextField(
+    wrappingLabelWithString: "Loading retention status…")
   private var settingsWindow: NSWindow?
   private var state = OperatorViewState()
   private var projects: [[String: Any]] = []
@@ -839,7 +845,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     historyActions.addArrangedSubview(annotationField)
     historyActions.addArrangedSubview(button("Add Note", #selector(addAnnotation)))
     historyActions.addArrangedSubview(button("Disclose…", #selector(discloseResults)))
-    historyActions.addArrangedSubview(button("Retention…", #selector(manageRetention)))
+    historyActions.addArrangedSubview(button("Clean Up Run…", #selector(cleanUpSelectedRun)))
     historyActions.spacing = 6
     historyActions.isHidden = true
     historyLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
@@ -1323,6 +1329,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   func showSettings() {
     if settingsWindow == nil { settingsWindow = buildSettingsWindow() }
     updateSettingsProjectLabel()
+    loadRetentionPolicy()
     settingsWindow?.center()
     settingsWindow?.makeKeyAndOrderFront(nil)
     NSApp.activate(ignoringOtherApps: true)
@@ -1330,10 +1337,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func buildSettingsWindow() -> NSWindow {
     let settingsWindow = NSWindow(
-      contentRect: NSRect(x: 0, y: 0, width: 560, height: 300),
-      styleMask: [.titled, .closable], backing: .buffered, defer: false)
+      contentRect: NSRect(x: 0, y: 0, width: 620, height: 480),
+      styleMask: [.titled, .closable, .resizable], backing: .buffered, defer: false)
     settingsWindow.title = "Settings"
     settingsWindow.isReleasedWhenClosed = false
+    settingsWindow.minSize = NSSize(width: 620, height: 440)
     settingsWindow.setFrameAutosaveName("HermeticOperatorSettingsWindow")
 
     let explanation = NSTextField(
@@ -1359,17 +1367,52 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
     let storageText = NSTextField(
       wrappingLabelWithString:
-        "Retention limits warn about storage pressure; Hermetic never deletes automatically. Select a retained run in the main window before previewing cleanup."
+        "Application-wide retention limits warn about storage pressure; Hermetic never deletes automatically. Clean up an individual retained run from its History actions."
     )
     storageText.textColor = .secondaryLabelColor
-    let storageActions = NSStackView(views: [
-      button("Retention & Cleanup…", #selector(manageRetention))
+    retentionPressureLabel.textColor = .secondaryLabelColor
+    retentionPressureLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
+    storageText.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    retentionPressureLabel.widthAnchor.constraint(equalToConstant: 540).isActive = true
+    retentionAgeField.placeholderString = "Blank disables age warnings"
+    retentionAgeField.setAccessibilityLabel("Maximum retention age in days")
+    retentionQuotaField.setAccessibilityLabel("Transcript soft quota kilobytes")
+    retentionPerRunField.setAccessibilityLabel("Per-run warning kilobytes")
+    retentionFreeSpaceField.setAccessibilityLabel("Free-space warning kilobytes")
+    let saveRetention = button("Save Retention Policy", #selector(saveRetentionPolicy))
+    func retentionRow(_ title: String, _ field: NSTextField) -> NSStackView {
+      let titleLabel = label(title)
+      titleLabel.alignment = .left
+      titleLabel.widthAnchor.constraint(equalToConstant: 210).isActive = true
+      let row = NSStackView(views: [titleLabel, field])
+      row.orientation = .horizontal
+      row.alignment = .centerY
+      row.spacing = 16
+      return row
+    }
+    let retentionTable = NSStackView(views: [
+      retentionRow("Maximum age in days", retentionAgeField),
+      retentionRow("Transcript soft quota (KB)", retentionQuotaField),
+      retentionRow("Per-run warning (KB)", retentionPerRunField),
+      retentionRow("Free-space warning (KB)", retentionFreeSpaceField),
     ])
-    let storageStack = NSStackView(views: [storageText, storageActions])
+    retentionTable.orientation = .vertical
+    retentionTable.alignment = .leading
+    retentionTable.spacing = 10
+    let storageStack = NSStackView(views: [
+      storageText, retentionPressureLabel, retentionTable, saveRetention,
+    ])
     storageStack.orientation = .vertical
     storageStack.alignment = .leading
     storageStack.spacing = 12
+    storageStack.setCustomSpacing(20, after: retentionPressureLabel)
+    storageStack.setCustomSpacing(20, after: retentionTable)
     storageStack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 22, right: 24)
+    for field in [
+      retentionAgeField, retentionQuotaField, retentionPerRunField, retentionFreeSpaceField,
+    ] {
+      field.widthAnchor.constraint(equalToConstant: 300).isActive = true
+    }
     let storageController = viewController(storageStack)
     storageController.title = "Storage"
 
@@ -2601,106 +2644,145 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
-  @objc func manageRetention() {
+  private func loadRetentionPolicy() {
+    request(["type": "retention_settings"]) { [weak self] settingsValue in
+      guard let self else { return }
+      let current = dictionary(settingsValue)
+      retentionAgeField.stringValue =
+        (current["maximum_age_days"] as? NSNumber)?.stringValue ?? ""
+      func kilobytes(_ key: String) -> String {
+        let bytes = (current[key] as? NSNumber)?.uint64Value ?? 0
+        return String(bytes / 1_024 + (bytes % 1_024 == 0 ? 0 : 1))
+      }
+      retentionQuotaField.stringValue = kilobytes("transcript_soft_limit_bytes")
+      retentionPerRunField.stringValue = kilobytes("per_run_warning_bytes")
+      retentionFreeSpaceField.stringValue = kilobytes("free_space_warning_bytes")
+      request(["type": "retention_pressure"]) { [weak self] pressureValue in
+        guard let self else { return }
+        let pressure = dictionary(pressureValue)
+        let cleanupRequired = (pressure["cleanup_required"] as? Bool) ?? false
+        let transcriptBytes = (pressure["transcript_bytes"] as? NSNumber)?.uint64Value ?? 0
+        let transcriptKilobytes = Double(transcriptBytes) / 1_024
+        retentionPressureLabel.stringValue =
+          String(
+            format: "Stored size: %.1f KB\n\nCleanup required: %@", transcriptKilobytes,
+            cleanupRequired ? "Yes" : "No")
+      }
+    }
+  }
+
+  @objc private func saveRetentionPolicy() {
+    let ageText = retentionAgeField.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+    let sizeFields = [
+      (retentionQuotaField, "transcript soft quota", "transcript_soft_limit_bytes"),
+      (retentionPerRunField, "per-run warning", "per_run_warning_bytes"),
+      (retentionFreeSpaceField, "free-space warning", "free_space_warning_bytes"),
+    ]
+    guard ageText.isEmpty || (UInt64(ageText) ?? 0) > 0 else {
+      status.stringValue = "Maximum retention age must be blank or a positive whole number"
+      return
+    }
+    var byteValues: [String: UInt64] = [:]
+    for (field, name, key) in sizeFields {
+      let text = field.stringValue.trimmingCharacters(in: .whitespacesAndNewlines)
+      guard let kilobytes = UInt64(text), kilobytes > 0 else {
+        status.stringValue = "The \(name) must be a positive whole number of kilobytes"
+        return
+      }
+      let (bytes, overflow) = kilobytes.multipliedReportingOverflow(by: 1_024)
+      guard !overflow else {
+        status.stringValue = "The \(name) is too large"
+        return
+      }
+      byteValues[key] = bytes
+    }
+    let updated: [String: Any] = [
+      "maximum_age_days": ageText.isEmpty ? NSNull() : UInt64(ageText)!,
+      "transcript_soft_limit_bytes": byteValues["transcript_soft_limit_bytes"]!,
+      "per_run_warning_bytes": byteValues["per_run_warning_bytes"]!,
+      "free_space_warning_bytes": byteValues["free_space_warning_bytes"]!,
+    ]
+    request(["type": "update_retention_settings", "settings": updated]) { [weak self] _ in
+      guard let self else { return }
+      status.stringValue = "Saved application-wide retention policy"
+      loadRetentionPolicy()
+    }
+  }
+
+  @objc func cleanUpSelectedRun() {
     guard let runID = selectedHistoryRunID ?? activeRunID else {
       status.stringValue = "Select a retained run before planning cleanup"
       return
     }
-    request(["type": "retention_settings"]) { [weak self] settingsValue in
+    let alert = NSAlert()
+    alert.messageText = "Clean up selected run"
+    alert.informativeText =
+      "Choose what to remove from this run. Hermetic will preview the exact protected dependencies and estimated effect before deletion."
+    alert.addButton(withTitle: "Preview Cleanup")
+    alert.addButton(withTitle: "Cancel")
+    let mode = NSPopUpButton()
+    mode.addItems(withTitles: ["Output only", "Full run record"])
+    mode.setAccessibilityLabel("Cleanup deletion mode")
+    let snapshots = NSButton(
+      checkboxWithTitle: "Delete frozen snapshot content too", target: nil, action: nil)
+    let stack = NSStackView(views: [mode, snapshots])
+    stack.orientation = .vertical
+    stack.spacing = 8
+    stack.edgeInsets = NSEdgeInsets(top: 10, left: 0, bottom: 10, right: 0)
+    stack.frame = NSRect(x: 0, y: 0, width: 500, height: 76)
+    alert.accessoryView = stack
+    alert.beginSheetModal(for: window) { [weak self] response in
+      guard let self, response == .alertFirstButtonReturn else { return }
+      let item: [String: Any] = [
+        "run_id": runID,
+        "mode": mode.indexOfSelectedItem == 0 ? "output_only" : "full_record",
+        "delete_disclosures": snapshots.state == .on,
+      ]
+      self.previewCleanup(["items": [item]])
+    }
+  }
+
+  private func previewCleanup(_ cleanupRequest: [String: Any]) {
+    request(["type": "plan_cleanup", "request": cleanupRequest]) { [weak self] planValue in
       guard let self else { return }
-      let current = dictionary(settingsValue)
-      self.request(["type": "retention_pressure"]) { pressureValue in
-        let pressure = dictionary(pressureValue)
-        let alert = NSAlert()
-        alert.messageText = "Retention settings and cleanup"
-        alert.informativeText =
-          "Limits only prompt cleanup; Hermetic never deletes automatically. Stored transcript bytes: "
-          + String(describing: pressure["transcript_bytes"] ?? 0) + ". Cleanup required: "
-          + String(describing: pressure["cleanup_required"] ?? false) + "."
-        alert.addButton(withTitle: "Save & Preview Cleanup")
-        alert.addButton(withTitle: "Cancel")
-        let age = NSTextField(string: (current["maximum_age_days"] as? NSNumber)?.stringValue ?? "")
-        age.placeholderString = "Maximum age days (blank disables)"
-        age.setAccessibilityLabel("Maximum retention age in days")
-        let quota = NSTextField(
-          string: String((current["transcript_soft_limit_bytes"] as? NSNumber)?.uint64Value ?? 0))
-        quota.setAccessibilityLabel("Transcript soft quota bytes")
-        let perRun = NSTextField(
-          string: String((current["per_run_warning_bytes"] as? NSNumber)?.uint64Value ?? 0))
-        perRun.setAccessibilityLabel("Per-run warning bytes")
-        let freeSpace = NSTextField(
-          string: String((current["free_space_warning_bytes"] as? NSNumber)?.uint64Value ?? 0))
-        freeSpace.setAccessibilityLabel("Free-space warning bytes")
-        let mode = NSPopUpButton()
-        mode.addItems(withTitles: ["Output only", "Full run record"])
-        mode.setAccessibilityLabel("Cleanup deletion mode")
-        let snapshots = NSButton(
-          checkboxWithTitle: "Delete frozen snapshot content too", target: nil, action: nil)
-        let stack = NSStackView(views: [age, quota, perRun, freeSpace, mode, snapshots])
-        stack.orientation = .vertical
-        stack.spacing = 6
-        stack.frame = NSRect(x: 0, y: 0, width: 500, height: 160)
-        alert.accessoryView = stack
-        alert.beginSheetModal(for: self.window) { [weak self] response in
-          guard let self, response == .alertFirstButtonReturn else { return }
-          let updated: [String: Any] = [
-            "maximum_age_days": age.stringValue.isEmpty ? NSNull() : Int(age.stringValue) ?? 0,
-            "transcript_soft_limit_bytes": UInt64(quota.stringValue) ?? 0,
-            "per_run_warning_bytes": UInt64(perRun.stringValue) ?? 0,
-            "free_space_warning_bytes": UInt64(freeSpace.stringValue) ?? 0,
-          ]
-          self.request(["type": "update_retention_settings", "settings": updated]) { _ in
-            let item: [String: Any] = [
-              "run_id": runID,
-              "mode": mode.indexOfSelectedItem == 0 ? "output_only" : "full_record",
-              "delete_disclosures": snapshots.state == .on,
-            ]
-            let cleanupRequest: [String: Any] = ["items": [item]]
-            self.request(["type": "plan_cleanup", "request": cleanupRequest]) { planValue in
-              let plan = dictionary(planValue)
-              let items = dictionaries(plan["items"] as Any)
-              let itemPreview = items.first ?? [:]
-              let confirmation = NSAlert()
-              confirmation.alertStyle = .warning
-              confirmation.messageText = "Confirm this exact cleanup plan?"
-              confirmation.informativeText =
-                "Mode: " + string(itemPreview, "mode") + "; active protected: "
-                + String(describing: itemPreview["active_protected"] ?? false)
-                + "; transcript chunks: "
-                + String(describing: itemPreview["transcript_chunks"] ?? 0)
-                + "; frozen snapshots: "
-                + String(describing: itemPreview["disclosure_count"] ?? 0)
-                + "; secure references preserved: "
-                + String(describing: itemPreview["secure_reference_count"] ?? 0)
-                + "; estimated bytes: "
-                + String(describing: plan["estimated_reclaimable_bytes"] ?? 0)
-                + "; version preserved: "
-                + String(describing: itemPreview["version_preserved"] ?? true)
-                + ".\n\nPlan digest: "
-                + string(plan, "plan_digest")
-                + "\n\nDeletion is not secure physical erasure and cannot erase backups. External Keychain entries are never deleted."
-              let confirmButton = confirmation.addButton(withTitle: "Confirm Deletion")
-              confirmation.addButton(withTitle: "Keep Everything")
-              if (itemPreview["active_protected"] as? Bool) == true {
-                confirmButton.title = "Active Run Protected"
-                confirmButton.isEnabled = false
-              }
-              confirmation.beginSheetModal(for: self.window) { [weak self] response in
-                guard let self, response == .alertFirstButtonReturn else { return }
-                self.request([
-                  "type": "confirm_cleanup", "request": cleanupRequest,
-                  "plan_digest": string(plan, "plan_digest"),
-                ]) { jobValue in
-                  let job = dictionary(jobValue)
-                  self.status.stringValue =
-                    "Cleanup job "
-                    + String(OperatorDisplayFormat.identifier(string(job, "id")).prefix(8)) + ": "
-                    + string(job, "state")
-                  self.loadRuns()
-                }
-              }
-            }
-          }
+      let plan = dictionary(planValue)
+      let itemPreview = dictionaries(plan["items"] as Any).first ?? [:]
+      let confirmation = NSAlert()
+      confirmation.alertStyle = .warning
+      confirmation.messageText = "Confirm this exact cleanup plan?"
+      confirmation.informativeText =
+        "Mode: " + string(itemPreview, "mode") + "; active protected: "
+        + String(describing: itemPreview["active_protected"] ?? false)
+        + "; transcript chunks: "
+        + String(describing: itemPreview["transcript_chunks"] ?? 0)
+        + "; frozen snapshots: "
+        + String(describing: itemPreview["disclosure_count"] ?? 0)
+        + "; secure references preserved: "
+        + String(describing: itemPreview["secure_reference_count"] ?? 0)
+        + "; estimated bytes: "
+        + String(describing: plan["estimated_reclaimable_bytes"] ?? 0)
+        + "; version preserved: "
+        + String(describing: itemPreview["version_preserved"] ?? true)
+        + ".\n\nPlan digest: " + string(plan, "plan_digest")
+        + "\n\nDeletion is not secure physical erasure and cannot erase backups. External Keychain entries are never deleted."
+      let confirmButton = confirmation.addButton(withTitle: "Confirm Deletion")
+      confirmation.addButton(withTitle: "Keep Everything")
+      if (itemPreview["active_protected"] as? Bool) == true {
+        confirmButton.title = "Active Run Protected"
+        confirmButton.isEnabled = false
+      }
+      confirmation.beginSheetModal(for: window) { [weak self] response in
+        guard let self, response == .alertFirstButtonReturn else { return }
+        self.request([
+          "type": "confirm_cleanup", "request": cleanupRequest,
+          "plan_digest": string(plan, "plan_digest"),
+        ]) { jobValue in
+          let job = dictionary(jobValue)
+          self.status.stringValue =
+            "Cleanup job "
+            + String(OperatorDisplayFormat.identifier(string(job, "id")).prefix(8)) + ": "
+            + string(job, "state")
+          self.loadRuns()
         }
       }
     }
