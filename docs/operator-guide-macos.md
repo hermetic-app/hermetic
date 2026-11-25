@@ -10,6 +10,13 @@ Hermetic 0.1.0 is presently an unsigned, unnotarized arm64 macOS release candida
 
 Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
 
+By default, runs receive the macOS account home and identity, a private per-run temporary directory,
+an explicit Bash shell without startup files, and a fixed system/common-tool PATH. Configure extra
+absolute tool directories and selected host-variable passthrough under **Settings › Execution**.
+Use **Use a private HOME for this run** for reduced ambient configuration. These choices are part of
+the immutable approved run settings; they do not restrict what an approved process can access as the
+current macOS user.
+
 ## First launch
 
 1. Put `Hermetic.app` in its intended permanent location before pairing clients. Generated MCP configurations contain the app's absolute path.

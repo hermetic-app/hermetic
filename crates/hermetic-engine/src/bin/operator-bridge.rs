@@ -96,6 +96,12 @@ enum Command {
         environment_revision_id: String,
         initial_cwd: String,
         timeout_ms: Option<u64>,
+        #[serde(default)]
+        private_home: bool,
+        #[serde(default)]
+        tool_search_paths: Vec<String>,
+        #[serde(default)]
+        host_passthrough_names: Vec<String>,
     },
     Approve {
         run_id: String,
@@ -419,11 +425,17 @@ impl Bridge {
                 environment_revision_id,
                 initial_cwd,
                 timeout_ms,
+                private_home,
+                tool_search_paths,
+                host_passthrough_names,
             } => {
                 let mut settings = RunSettings::synthetic(initial_cwd);
                 settings.synthetic_disposable = false;
                 settings.environment_revision_id = environment_revision_id;
                 settings.timeout_ms = timeout_ms;
+                settings.private_home = private_home;
+                settings.tool_search_paths = tool_search_paths;
+                settings.host_passthrough_names = host_passthrough_names;
                 value(self.engine.prepare_run(&version_id, settings))
             }
             Command::Approve {

@@ -124,9 +124,9 @@ impl EncryptedCaptureStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 7 {
+        if version != 8 {
             return Err(CaptureError::Invalid(format!(
-                "capture requires schema version 7, found {version}"
+                "capture requires schema version 8, found {version}"
             )));
         }
         fs::create_dir_all(root.as_ref())?;

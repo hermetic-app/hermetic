@@ -61,9 +61,9 @@ impl ExecutionStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 7 {
+        if version != 8 {
             return Err(StoreError::InvalidRequest(format!(
-                "execution store requires schema version 7, found {version}"
+                "execution store requires schema version 8, found {version}"
             )));
         }
         Ok(Self { connection })
@@ -81,14 +81,17 @@ impl ExecutionStore {
         let id = new_id();
         let created_at = utc_now(&transaction)?;
         let flags = serde_json::to_string(&settings.shell_flags)?;
+        let tool_paths = serde_json::to_string(&settings.tool_search_paths)?;
+        let passthrough = serde_json::to_string(&settings.host_passthrough_names)?;
         transaction.execute(
             "INSERT INTO runs(
                 id, version_id, environment_revision_id, host_id, shell_path, shell_version,
                 shell_flags_json, initial_cwd, timeout_ms, synthetic_disposable,
+                private_home, tool_search_paths_json, host_passthrough_names_json,
                 production_secure, lifecycle,
                 controller_readiness, advancement, capture_state, manual_enabled, created_at
-             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10,
-                       'created', 'starting', 'awaiting_approval', 'limited', 0, ?11)",
+             ) VALUES (?1, ?2, ?3, ?4, ?5, ?6, ?7, ?8, ?9, 1, ?10, ?11, ?12, ?13,
+                       'created', 'starting', 'awaiting_approval', 'limited', 0, ?14)",
             params![
                 id,
                 version.id,
@@ -99,6 +102,9 @@ impl ExecutionStore {
                 flags,
                 settings.initial_cwd,
                 settings.timeout_ms,
+                settings.private_home,
+                tool_paths,
+                passthrough,
                 !settings.synthetic_disposable,
                 created_at,
             ],
@@ -667,6 +673,7 @@ impl ExecutionStore {
                 "SELECT id, version_id, environment_revision_id, host_id, shell_path,
                         shell_version, shell_flags_json, initial_cwd, timeout_ms,
                         CASE WHEN production_secure = 0 THEN 1 ELSE 0 END,
+                        private_home, tool_search_paths_json, host_passthrough_names_json,
                         lifecycle, controller_readiness, advancement,
                         capture_state, manual_enabled, revision, started_at, finished_at,
                         shell_exit_status, shell_exit_signal, created_at
@@ -747,6 +754,7 @@ impl ExecutionStore {
             "SELECT id, version_id, environment_revision_id, host_id, shell_path,
                     shell_version, shell_flags_json, initial_cwd, timeout_ms,
                     CASE WHEN production_secure = 0 THEN 1 ELSE 0 END,
+                    private_home, tool_search_paths_json, host_passthrough_names_json,
                     lifecycle, controller_readiness, advancement, capture_state,
                     manual_enabled, revision, started_at, finished_at,
                     shell_exit_status, shell_exit_signal, created_at
@@ -762,6 +770,8 @@ impl ExecutionStore {
             "SELECT runs.id, runs.version_id, runs.environment_revision_id, runs.host_id,
                     runs.shell_path, runs.shell_version, runs.shell_flags_json, runs.initial_cwd,
                     runs.timeout_ms, CASE WHEN runs.production_secure = 0 THEN 1 ELSE 0 END,
+                    runs.private_home, runs.tool_search_paths_json,
+                    runs.host_passthrough_names_json,
                     runs.lifecycle, runs.controller_readiness, runs.advancement, runs.capture_state,
                     runs.manual_enabled, runs.revision, runs.started_at, runs.finished_at,
                     runs.shell_exit_status, runs.shell_exit_signal, runs.created_at
@@ -879,6 +889,40 @@ fn validate_settings_and_version(
             "initial cwd must be an existing absolute directory".into(),
         ));
     }
+    for path in &settings.tool_search_paths {
+        if !Path::new(path).is_absolute() || !Path::new(path).is_dir() {
+            return Err(StoreError::InvalidRequest(
+                "tool search paths must be existing absolute directories".into(),
+            ));
+        }
+    }
+    let forbidden = [
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TMPDIR",
+        "BASH_ENV",
+        "ENV",
+        "PROMPT_COMMAND",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "IFS",
+    ];
+    let mut names = std::collections::HashSet::new();
+    for name in &settings.host_passthrough_names {
+        let valid = !name.is_empty()
+            && (name.as_bytes()[0].is_ascii_alphabetic() || name.starts_with('_'))
+            && name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_');
+        if !valid || forbidden.contains(&name.as_str()) || !names.insert(name) {
+            return Err(StoreError::InvalidRequest(
+                "host passthrough names must be unique safe variable names".into(),
+            ));
+        }
+    }
     Ok(())
 }
 
@@ -973,6 +1017,13 @@ fn settings_digest(run: &RunRecord, ids: &[String], hashes: &[String]) -> String
     for flag in &run.settings.shell_flags {
         hash_field(&mut digest_state, flag.as_bytes());
     }
+    hash_field(&mut digest_state, &[u8::from(run.settings.private_home)]);
+    for path in &run.settings.tool_search_paths {
+        hash_field(&mut digest_state, path.as_bytes());
+    }
+    for name in &run.settings.host_passthrough_names {
+        hash_field(&mut digest_state, name.as_bytes());
+    }
     hash_field(
         &mut digest_state,
         &run.settings.timeout_ms.unwrap_or(u64::MAX).to_be_bytes(),
@@ -1000,6 +1051,8 @@ fn hex(bytes: &[u8]) -> String {
 
 fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
     let flags: String = row.get(6)?;
+    let tool_paths: String = row.get(11)?;
+    let passthrough: String = row.get(12)?;
     Ok(RunRecord {
         id: row.get(0)?,
         version_id: row.get(1)?,
@@ -1018,18 +1071,33 @@ fn run_from_row(row: &rusqlite::Row<'_>) -> rusqlite::Result<RunRecord> {
             initial_cwd: row.get(7)?,
             timeout_ms: row.get(8)?,
             synthetic_disposable: row.get(9)?,
+            private_home: row.get(10)?,
+            tool_search_paths: serde_json::from_str(&tool_paths).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    11,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?,
+            host_passthrough_names: serde_json::from_str(&passthrough).map_err(|error| {
+                rusqlite::Error::FromSqlConversionFailure(
+                    12,
+                    rusqlite::types::Type::Text,
+                    Box::new(error),
+                )
+            })?,
         },
-        lifecycle: parse_lifecycle(&row.get::<_, String>(10)?).map_err(sql_corrupt)?,
-        controller_readiness: parse_readiness(&row.get::<_, String>(11)?).map_err(sql_corrupt)?,
-        advancement: parse_advancement(&row.get::<_, String>(12)?).map_err(sql_corrupt)?,
-        capture_state: parse_capture(&row.get::<_, String>(13)?).map_err(sql_corrupt)?,
-        manual_enabled: row.get(14)?,
-        revision: row.get(15)?,
-        started_at: row.get(16)?,
-        finished_at: row.get(17)?,
-        shell_exit_status: row.get(18)?,
-        shell_exit_signal: row.get(19)?,
-        created_at: row.get(20)?,
+        lifecycle: parse_lifecycle(&row.get::<_, String>(13)?).map_err(sql_corrupt)?,
+        controller_readiness: parse_readiness(&row.get::<_, String>(14)?).map_err(sql_corrupt)?,
+        advancement: parse_advancement(&row.get::<_, String>(15)?).map_err(sql_corrupt)?,
+        capture_state: parse_capture(&row.get::<_, String>(16)?).map_err(sql_corrupt)?,
+        manual_enabled: row.get(17)?,
+        revision: row.get(18)?,
+        started_at: row.get(19)?,
+        finished_at: row.get(20)?,
+        shell_exit_status: row.get(21)?,
+        shell_exit_signal: row.get(22)?,
+        created_at: row.get(23)?,
     })
 }
 

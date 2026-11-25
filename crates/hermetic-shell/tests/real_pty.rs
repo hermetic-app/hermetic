@@ -1,6 +1,6 @@
 #![cfg(target_os = "macos")]
 
-use hermetic_shell::{ControllerError, Event, ShellController, UnknownReason};
+use hermetic_shell::{ControllerError, Event, ShellContext, ShellController, UnknownReason};
 use std::fs;
 use std::path::{Path, PathBuf};
 use std::time::{Duration, Instant};
@@ -438,7 +438,7 @@ fn explicit_child_environment_excludes_parent_credentials_and_accepts_reviewed_v
     unsafe { std::env::remove_var("HERMETIC_PARENT_CREDENTIAL") };
     let (_, status) = dispatch_file_source(
         &controller,
-        b"test -z \"${HERMETIC_PARENT_CREDENTIAL+x}\" && test \"$HERMETIC_SELECTED_VALUE\" = selected\n",
+        b"test -z \"${HERMETIC_PARENT_CREDENTIAL+x}\" && test \"$HERMETIC_SELECTED_VALUE\" = selected && test -n \"$USER\" && test \"$LOGNAME\" = \"$USER\" && test \"$SHELL\" = /bin/bash && test -d \"$TMPDIR\" && test \"${TMPDIR%/}\" != /tmp\n",
     );
     assert_eq!(status, 0);
 
@@ -449,6 +449,27 @@ fn explicit_child_environment_excludes_parent_credentials_and_accepts_reviewed_v
         panic!("reserved PATH must be rejected");
     };
     assert!(matches!(error, ControllerError::InvalidInput(_)));
+}
+
+#[test]
+fn account_home_and_approved_tool_paths_are_explicit() {
+    let tools = tempfile::tempdir().unwrap();
+    let controller = ShellController::spawn_in_with_context(
+        std::env::current_dir().unwrap(),
+        Vec::new(),
+        ShellContext {
+            private_home: false,
+            tool_search_paths: vec![tools.path().to_path_buf()],
+        },
+    )
+    .unwrap();
+    wait_ready(&controller);
+    let command = format!(
+        "test \"$HOME\" != \"${{TMPDIR%/}}\" && case :$PATH: in *:{}:*) true;; *) false;; esac\n",
+        tools.path().display()
+    );
+    let (_, status) = dispatch_file_source(&controller, command.as_bytes());
+    assert_eq!(status, 0);
 }
 
 fn dispatch_file_source(controller: &ShellController, source: &[u8]) -> (u64, i32) {

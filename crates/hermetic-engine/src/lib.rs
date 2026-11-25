@@ -41,7 +41,7 @@ mod macos {
         VersionSummary,
     };
     use hermetic_core::repository::{Repository, RepositoryError};
-    use hermetic_shell::{ControllerError, Event as ShellEvent, ShellController};
+    use hermetic_shell::{ControllerError, Event as ShellEvent, ShellContext, ShellController};
     use serde_json::json;
 
     use crate::SecretStore;
@@ -779,7 +779,7 @@ mod macos {
             let run = self.store.get_run(run_id)?;
             let version = self.versions.load_version(&run.version_id)?;
             let (scope, ids, hashes) = resolve_selection(&version, selection)?;
-            let (environment, masking_values) = if run.settings.synthetic_disposable {
+            let (mut environment, mut masking_values) = if run.settings.synthetic_disposable {
                 (Vec::new(), Vec::new())
             } else {
                 let secrets = self.secrets.as_ref().ok_or_else(|| {
@@ -801,6 +801,15 @@ mod macos {
                     .collect();
                 (environment, masking_values)
             };
+            for name in &run.settings.host_passthrough_names {
+                if let Some(value) = std::env::var_os(name) {
+                    let value = value.as_encoded_bytes().to_vec();
+                    if !value.is_empty() {
+                        masking_values.push(value.clone());
+                    }
+                    environment.push((name.clone(), value));
+                }
+            }
             let (approval, attempt) =
                 self.store
                     .create_approval(&run, scope, operator_id, &ids, &hashes, "approval")?;
@@ -812,9 +821,18 @@ mod macos {
                 live.active = Some(attempt);
                 live.resume_target = AdvancementState::Automatic;
             } else {
-                let controller = match ShellController::spawn_in_with_environment(
+                let controller = match ShellController::spawn_in_with_context(
                     PathBuf::from(&run.settings.initial_cwd),
                     environment,
+                    ShellContext {
+                        private_home: run.settings.private_home,
+                        tool_search_paths: run
+                            .settings
+                            .tool_search_paths
+                            .iter()
+                            .map(PathBuf::from)
+                            .collect(),
+                    },
                 ) {
                     Ok(controller) => controller,
                     Err(error) => {

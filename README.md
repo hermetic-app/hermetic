@@ -114,6 +114,13 @@ Runbook submissions may suggest an initial working directory. The macOS app visi
 path, but the operator can override it before approval; MCP clients still cannot prepare, approve,
 or execute a run.
 
+Execution uses the macOS account home by default, a private per-run temporary directory, and
+`/bin/bash --noprofile --norc`. Settings › Execution accepts additional absolute tool-search
+directories and selected host-variable names; their names and effective context are bound into the
+run settings. Enable **Use a private HOME for this run** when reduced ambient configuration or
+greater reproducibility is preferable. Hermetic is an approval and evidence boundary, not a process
+sandbox or access-control boundary, and it never sources user shell startup files.
+
 The complete task-oriented procedure is in the [macOS operator guide](docs/operator-guide-macos.md). After an operator releases a snapshot, the paired client can discover its complete ID with `list_run_disclosures` and retrieve its fixed content with `get_run_results`. The release confirmation also displays and can copy the complete ID for operator diagnostics.
 
 The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run and client-bound disclosure lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without an active snapshot released to that paired client it returns `results_withheld`; revocation and confirmed content deletion are explicit. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant tool.

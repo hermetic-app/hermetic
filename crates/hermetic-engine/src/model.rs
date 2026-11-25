@@ -88,6 +88,9 @@ pub struct RunSettings {
     pub initial_cwd: String,
     pub timeout_ms: Option<u64>,
     pub synthetic_disposable: bool,
+    pub private_home: bool,
+    pub tool_search_paths: Vec<String>,
+    pub host_passthrough_names: Vec<String>,
 }
 
 impl RunSettings {
@@ -102,6 +105,9 @@ impl RunSettings {
             initial_cwd: initial_cwd.into(),
             timeout_ms: None,
             synthetic_disposable: true,
+            private_home: true,
+            tool_search_paths: Vec::new(),
+            host_passthrough_names: Vec::new(),
         }
     }
 }

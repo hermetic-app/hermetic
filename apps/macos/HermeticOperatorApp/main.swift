@@ -421,6 +421,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let sessionPopup = NSPopUpButton()
   private let runbookPopup = NSPopUpButton()
   private let environmentPopup = NSPopUpButton()
+  private let privateHome = NSButton(
+    checkboxWithTitle: "Use a private HOME for this run", target: nil, action: nil)
+  private let toolPathsField = NSTextField(
+    string: UserDefaults.standard.string(forKey: "HermeticToolSearchPaths") ?? "")
+  private let passthroughField = NSTextField(
+    string: UserDefaults.standard.string(forKey: "HermeticHostPassthroughNames") ?? "")
   private let runHistoryPopup = NSPopUpButton()
   private let versionPopup = NSPopUpButton()
   private let markReviewedButton = NSButton(title: "Mark reviewed", target: nil, action: nil)
@@ -914,7 +920,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let environmentSection = inspectorSection(
       title: "Environment",
       views: [
-        environmentRow, button("Manage Environments…", #selector(manageEnvironments)), cwdStack,
+        environmentRow, button("Manage Environments…", #selector(manageEnvironments)), privateHome,
+        cwdStack,
         executionDetailsToggle, settings,
       ])
     let splitController = inspectorSplitController
@@ -1363,16 +1370,46 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let storageController = viewController(storageStack)
     storageController.title = "Storage"
 
+    let executionText = NSTextField(
+      wrappingLabelWithString:
+        "Hermetic uses the macOS account home by default, a private per-run temporary directory, and /bin/bash without startup files. Add absolute tool directories and selected host variable names when required."
+    )
+    executionText.textColor = .secondaryLabelColor
+    toolPathsField.placeholderString = "/custom/tools/bin, /another/bin"
+    passthroughField.placeholderString = "SSH_AUTH_SOCK, KUBECONFIG"
+    let saveExecution = button("Save Execution Context", #selector(saveExecutionContext))
+    let executionStack = NSStackView(views: [
+      executionText, label("Additional tool search paths"), toolPathsField,
+      label("Pass through selected host variables"), passthroughField, saveExecution,
+    ])
+    executionStack.orientation = .vertical
+    executionStack.alignment = .leading
+    executionStack.spacing = 10
+    executionStack.edgeInsets = NSEdgeInsets(top: 22, left: 24, bottom: 22, right: 24)
+    toolPathsField.widthAnchor.constraint(equalToConstant: 500).isActive = true
+    passthroughField.widthAnchor.constraint(equalToConstant: 500).isActive = true
+    let executionController = viewController(executionStack)
+    executionController.title = "Execution"
+
     let tabs = NSTabViewController()
     tabs.tabStyle = .toolbar
     tabs.addChild(clientsController)
     tabs.addChild(storageController)
+    tabs.addChild(executionController)
     tabs.tabViewItems[0].image = NSImage(
       systemSymbolName: "person.2", accessibilityDescription: "Clients")
     tabs.tabViewItems[1].image = NSImage(
       systemSymbolName: "externaldrive", accessibilityDescription: "Storage")
+    tabs.tabViewItems[2].image = NSImage(
+      systemSymbolName: "terminal", accessibilityDescription: "Execution")
     settingsWindow.contentViewController = tabs
     return settingsWindow
+  }
+
+  @objc private func saveExecutionContext() {
+    UserDefaults.standard.set(toolPathsField.stringValue, forKey: "HermeticToolSearchPaths")
+    UserDefaults.standard.set(passthroughField.stringValue, forKey: "HermeticHostPassthroughNames")
+    status.stringValue = "Saved execution context for future run preparation"
   }
 
   private func updateSettingsProjectLabel() {
@@ -2606,7 +2643,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       variables = "none"
     }
     settings.stringValue =
-      "version=\(state.selectedVersionID.map(OperatorDisplayFormat.identifier) ?? "none") · environment-revision=\(environmentRevisionID().map(OperatorDisplayFormat.identifier) ?? "none") · variables=\(variables) · host=local-development-host · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
+      "version=\(state.selectedVersionID.map(OperatorDisplayFormat.identifier) ?? "none") · environment-revision=\(environmentRevisionID().map(OperatorDisplayFormat.identifier) ?? "none") · variables=\(variables) · host=local-development-host · home=\(privateHome.state == .on ? "private" : "account") · tmp=private-per-run · tool-paths=\(toolPathsField.stringValue.isEmpty ? "standard" : toolPathsField.stringValue) · host-passthrough=\(passthroughField.stringValue.isEmpty ? "none" : passthroughField.stringValue) · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
   }
 
   private func prepareAndApprove(_ scope: ApprovalScope) {
@@ -2627,6 +2664,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     request([
       "type": "prepare_run", "version_id": versionID, "environment_revision_id": environmentID,
       "initial_cwd": cwdField.stringValue,
+      "private_home": privateHome.state == .on,
+      "tool_search_paths": toolPathsField.stringValue.split(whereSeparator: {
+        $0 == "," || $0.isNewline
+      }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
+      "host_passthrough_names": passthroughField.stringValue.split(whereSeparator: {
+        $0 == "," || $0.isNewline
+      }).map { $0.trimmingCharacters(in: .whitespaces) }.filter { !$0.isEmpty },
     ]) { [weak self] value in
       guard let self else { return }
       let run = dictionary(value)

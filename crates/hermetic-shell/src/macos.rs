@@ -13,7 +13,7 @@
 
 use serde::Serialize;
 use sha2::{Digest, Sha256};
-use std::ffi::CString;
+use std::ffi::{CStr, CString};
 use std::fs::{self, OpenOptions};
 use std::io::{self, Write};
 use std::os::fd::RawFd;
@@ -29,7 +29,7 @@ const CONTROL_FD: RawFd = 9;
 const MAX_CONTROL_HEADER: usize = 256;
 const MAX_CWD: usize = 16 * 1024;
 const MAX_HUMAN_WRITE: usize = 1024 * 1024;
-pub const HOST_PATH: &str = "/usr/bin:/bin";
+pub const HOST_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin";
 const BASELINE_NAMES: &[&str] = &[
     "HOME",
     "PATH",
@@ -38,7 +38,66 @@ const BASELINE_NAMES: &[&str] = &[
     "LC_ALL",
     "HISTFILE",
     "BASH_SILENCE_DEPRECATION_WARNING",
+    "USER",
+    "LOGNAME",
+    "SHELL",
+    "TMPDIR",
 ];
+
+struct AccountIdentity {
+    name: String,
+    home: PathBuf,
+}
+
+fn account_identity() -> io::Result<AccountIdentity> {
+    let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
+    let mut result = std::ptr::null_mut();
+    let mut buffer = vec![0_i8; 16 * 1024];
+    // SAFETY: all pointers reference writable storage for the duration of the reentrant lookup.
+    let status = unsafe {
+        libc::getpwuid_r(
+            libc::geteuid(),
+            entry.as_mut_ptr(),
+            buffer.as_mut_ptr(),
+            buffer.len(),
+            &mut result,
+        )
+    };
+    if status != 0 {
+        return Err(io::Error::from_raw_os_error(status));
+    }
+    if result.is_null() {
+        return Err(io::Error::new(
+            io::ErrorKind::NotFound,
+            "effective account is unavailable",
+        ));
+    }
+    // SAFETY: getpwuid_r succeeded and result points at the initialized entry.
+    let entry = unsafe { entry.assume_init() };
+    // SAFETY: a successful passwd entry contains NUL-terminated name and home strings.
+    let name = unsafe { CStr::from_ptr(entry.pw_name) }
+        .to_string_lossy()
+        .into_owned();
+    let home = unsafe { CStr::from_ptr(entry.pw_dir) }
+        .to_string_lossy()
+        .into_owned();
+    if name.is_empty() || home.is_empty() {
+        return Err(io::Error::new(
+            io::ErrorKind::InvalidData,
+            "effective account is incomplete",
+        ));
+    }
+    Ok(AccountIdentity {
+        name,
+        home: PathBuf::from(home),
+    })
+}
+
+#[derive(Clone, Debug, Default)]
+pub struct ShellContext {
+    pub private_home: bool,
+    pub tool_search_paths: Vec<PathBuf>,
+}
 
 #[derive(Debug, Clone, PartialEq, Eq, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
@@ -195,12 +254,34 @@ impl ShellController {
         initial_cwd: PathBuf,
         environment: Vec<(String, Vec<u8>)>,
     ) -> Result<Self, ControllerError> {
+        Self::spawn_in_with_context(
+            initial_cwd,
+            environment,
+            ShellContext {
+                private_home: true,
+                tool_search_paths: Vec::new(),
+            },
+        )
+    }
+
+    pub fn spawn_in_with_context(
+        initial_cwd: PathBuf,
+        environment: Vec<(String, Vec<u8>)>,
+        context: ShellContext,
+    ) -> Result<Self, ControllerError> {
         if !initial_cwd.is_absolute() || !initial_cwd.is_dir() {
             return Err(ControllerError::InvalidInput(
                 "initial working directory must be an existing absolute directory",
             ));
         }
         validate_environment(&environment)?;
+        for path in &context.tool_search_paths {
+            if !path.is_absolute() || !path.is_dir() {
+                return Err(ControllerError::InvalidInput(
+                    "tool search paths must be existing absolute directories",
+                ));
+            }
+        }
         let steps_dir = tempfile::Builder::new()
             .prefix("hermetic-shell-")
             .tempdir()?;
@@ -220,6 +301,8 @@ impl ShellController {
         let resume_for_worker = Arc::clone(&resume_required);
         let confirmed_for_worker = Arc::clone(&resume_confirmed);
         let child_home = steps_dir.path().to_path_buf();
+        let private_home = context.private_home;
+        let tool_search_paths = context.tool_search_paths;
         let worker = thread::Builder::new()
             .name("hermetic-shell-controller".into())
             .spawn(move || {
@@ -233,6 +316,8 @@ impl ShellController {
                     resume_for_worker,
                     confirmed_for_worker,
                     child_home,
+                    private_home,
+                    tool_search_paths,
                     initial_cwd,
                     environment,
                 )
@@ -413,9 +498,20 @@ struct ChildProcess {
 
 fn spawn_bash(
     home: &Path,
+    private_home: bool,
+    tool_search_paths: &[PathBuf],
     initial_cwd: &Path,
     environment: &[(String, Vec<u8>)],
 ) -> io::Result<ChildProcess> {
+    let account = account_identity()?;
+    let effective_home = if private_home {
+        home
+    } else {
+        account.home.as_path()
+    };
+    let temporary = home.join("tmp");
+    fs::create_dir_all(&temporary)?;
+    fs::set_permissions(&temporary, fs::Permissions::from_mode(0o700))?;
     let mut sockets = [-1; 2];
     // SAFETY: valid pointer to two descriptors and supported socket parameters.
     if unsafe { libc::socketpair(libc::AF_UNIX, libc::SOCK_STREAM, 0, sockets.as_mut_ptr()) } != 0 {
@@ -435,12 +531,21 @@ fn spawn_bash(
         argv_values[3].as_ptr(),
         std::ptr::null(),
     ];
-    let home_value = format!("HOME={}", home.display());
+    let home_value = format!("HOME={}", effective_home.display());
+    let mut path_value = HOST_PATH.to_string();
+    for path in tool_search_paths {
+        path_value.push(':');
+        path_value.push_str(&path.to_string_lossy());
+    }
     let initial_cwd = CString::new(initial_cwd.as_os_str().as_encoded_bytes())
         .map_err(|_| io::Error::new(io::ErrorKind::InvalidInput, "cwd contains NUL"))?;
     let mut env_values = vec![
         CString::new(home_value).unwrap(),
-        CString::new(format!("PATH={HOST_PATH}")).unwrap(),
+        CString::new(format!("PATH={path_value}")).unwrap(),
+        CString::new(format!("USER={}", account.name)).unwrap(),
+        CString::new(format!("LOGNAME={}", account.name)).unwrap(),
+        CString::new("SHELL=/bin/bash").unwrap(),
+        CString::new(format!("TMPDIR={}/", temporary.display())).unwrap(),
         CString::new("TERM=xterm-256color").unwrap(),
         CString::new("LANG=en_US.UTF-8").unwrap(),
         CString::new("LC_ALL=en_US.UTF-8").unwrap(),
@@ -516,10 +621,18 @@ fn worker_main(
     resume_required: Arc<AtomicBool>,
     resume_confirmed: Arc<AtomicBool>,
     home: PathBuf,
+    private_home: bool,
+    tool_search_paths: Vec<PathBuf>,
     initial_cwd: PathBuf,
     environment: Vec<(String, Vec<u8>)>,
 ) {
-    let child = match spawn_bash(&home, &initial_cwd, &environment) {
+    let child = match spawn_bash(
+        &home,
+        private_home,
+        &tool_search_paths,
+        &initial_cwd,
+        &environment,
+    ) {
         Ok(child) => child,
         Err(error) => {
             emit(

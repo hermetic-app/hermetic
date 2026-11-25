@@ -49,6 +49,51 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### ENV-UX-001 — 2026-11-25T01:29:20Z — adopt an accountability-oriented shell context
+
+Objective: make approved runbooks work in a normal macOS account context without describing the
+execution environment as an access-control boundary.
+
+Status: complete at 2026-11-25T01:34:44Z.
+
+Planned scope: use the account home by default with an optional private-home run setting; always
+provide a private per-run temporary directory and derived account identity; retain explicit
+`/bin/bash --noprofile --norc`; add validated operator-configured tool search paths and selected
+host-variable passthrough; persist names and effective settings with the immutable run; update UI,
+documentation, migrations, and real-shell security/compatibility tests.
+
+Actual changes and decisions:
+
+- Changed production runs to use the effective macOS account home by default while retaining an
+  explicit per-run **Use a private HOME** checkbox. Synthetic/test controllers retain private-home
+  defaults, and migrated historical runs preserve their prior private-home setting.
+- The shell baseline now derives `USER` and `LOGNAME` with `getpwuid_r`, declares
+  `SHELL=/bin/bash`, creates an owner-only per-run `TMPDIR`, and uses the explicit common macOS tool
+  path `/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin`.
+  Bash remains `/bin/bash --noprofile --norc -i`; no account startup files are sourced.
+- Added Settings › Execution for persisted additional absolute tool-search directories and selected
+  host-variable names. Paths must exist and be absolute; variable names must be valid, unique, and
+  cannot replace baseline or shell-startup controls. Only named variables are read from the bridge
+  environment, and present values join transcript masking; the parent environment is never copied
+  wholesale.
+- Added schema migration 8 and persisted private-home choice, tool paths, and passthrough names in
+  immutable run settings. All three participate in the approval settings digest and are displayed in
+  the exact execution-settings summary before approval.
+- Updated ADR 0005, README, and the operator guide to state the actual model: Hermetic provides
+  approval and evidence, not process isolation or access control.
+
+Verification:
+
+- Added a real-PTY account-home/tool-path test and expanded the explicit-environment test to require
+  derived `USER`/`LOGNAME`, fixed `SHELL`, and a private `TMPDIR`; all 16 real-PTY tests passed.
+- Schema-one-to-current migration and all 13 execution-engine tests passed; all 8 secure environment
+  and capture tests passed.
+- `cargo test --workspace --all-targets` passed. The one real Keychain test and two explicit Stage 08
+  performance measurements remained intentionally ignored by their existing test annotations.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed, rebuilding `.build/Hermetic.app`;
+  the foundation harness, operator bridge smoke, and all 23 native tests passed.
+- Rust formatting, strict Swift formatting, and `git diff --check` passed.
+
 ### DISC-UX-001 — 2026-11-22T05:26:16Z — make released snapshots discoverable
 
 Objective: complete the operator-to-agent disclosure handoff so a snapshot deliberately released to

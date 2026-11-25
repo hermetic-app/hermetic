@@ -185,9 +185,9 @@ impl EnvironmentService {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 7 {
+        if version != 8 {
             return Err(EnvironmentError::Invalid(format!(
-                "environment service requires schema version 7, found {version}"
+                "environment service requires schema version 8, found {version}"
             )));
         }
         let key = secrets.get(MASTER_KEY_ID)?;
