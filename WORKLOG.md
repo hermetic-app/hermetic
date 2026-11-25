@@ -49,6 +49,33 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### NAV-UX-001 — 2026-11-25T06:04:13Z — preserve sidebar outline selections
+
+Objective: keep selected Projects and Run History rows visibly highlighted across periodic data
+refreshes.
+
+Status: complete at 2026-11-25T06:04:51Z.
+
+Planned scope: capture selected stable node IDs before rebuilding navigation trees, restore matching
+rows after reload and expansion without replaying user-selection behavior, then format, build, and
+run native checks.
+
+Actual changes and decisions:
+
+- Confirmed periodic catalog and lifecycle refreshes recreate navigation nodes and call
+  `reloadData()`, which discarded AppKit's object-based row selection even though the controller's
+  selected project or run ID remained intact.
+- Captures the selected stable ID independently for each outline before rebuilding, recursively
+  resolves its replacement node, and restores the row highlight after expansion.
+- Suppresses outline selection callbacks during programmatic restoration so refreshes do not
+  replay project/run loading or deselect the other outline as if the operator clicked a row.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### MCP-UX-002 — 2026-11-25T05:45:33Z — keep Settings open after client dialogs
 
 Objective: preserve the visible Clients settings workflow after pairing or revocation dialogs close.

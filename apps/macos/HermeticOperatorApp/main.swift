@@ -434,6 +434,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let projectsOutline = NSOutlineView()
   private let historyOutline = NSOutlineView()
   private var navigationRoots: [NavigationNode] = []
+  private var restoringNavigationSelection = false
   private let reader = NSTextView()
   private let mode = NSSegmentedControl(
     labels: ["Source", "Full diff", "Command diff", "History"], trackingMode: .selectOne,
@@ -1218,6 +1219,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func rebuildNavigation() {
+    let selectedIDs = navigationOutlines.map { outline -> String? in
+      guard outline.selectedRow >= 0,
+        let node = outline.item(atRow: outline.selectedRow) as? NavigationNode
+      else { return nil }
+      return node.id
+    }
     let projectNodes = projects.map { project in
       let projectID = string(project, "id")
       let sessionNodes: [NavigationNode] =
@@ -1245,12 +1252,28 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       NavigationNode("Projects", kind: .section, children: projectNodes),
       NavigationNode("Run History", kind: .section, children: runNodes),
     ]
-    for outline in navigationOutlines {
+    restoringNavigationSelection = true
+    defer { restoringNavigationSelection = false }
+    for (index, outline) in navigationOutlines.enumerated() {
       outline.reloadData()
       if let root = navigationRoot(for: outline) {
         for child in root.children { outline.expandItem(child, expandChildren: true) }
+        if let selectedID = selectedIDs[index],
+          let selectedNode = navigationNode(withID: selectedID, in: root.children)
+        {
+          let row = outline.row(forItem: selectedNode)
+          if row >= 0 { outline.selectRowIndexes([row], byExtendingSelection: false) }
+        }
       }
     }
+  }
+
+  private func navigationNode(withID id: String, in nodes: [NavigationNode]) -> NavigationNode? {
+    for node in nodes {
+      if node.id == id { return node }
+      if let child = navigationNode(withID: id, in: node.children) { return child }
+    }
+    return nil
   }
 
   private var navigationOutlines: [NSOutlineView] {
@@ -1310,6 +1333,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   func outlineViewSelectionDidChange(_ notification: Notification) {
+    guard !restoringNavigationSelection else { return }
     guard let outline = notification.object as? NSOutlineView,
       outline.selectedRow >= 0,
       let node = outline.item(atRow: outline.selectedRow) as? NavigationNode
