@@ -14,7 +14,7 @@ The socket now has bounded `events_page` reads over durable per-run sequence num
 
 Still needed: a protocol handshake/capability response, paged project/version/run and full-detail queries, push or bounded long-poll delivery with backpressure, and terminal-state reconstruction or neutralization after reconnect. The live ring disappears on service restart or run completion; durable events and the retained masked transcript provide recovery context, not a replayable terminal stream. Raw transcript access and masked views remain distinct, and a lost observation must never imply a successful command.
 
-The Tauri prototype now consumes `run_snapshot` and paged events in a read-only run view. It polls on a per-window cursor, keeps at most 200 displayed events, marks a disconnected view as unconfirmed, and uses a Rust-only output-status adapter to detect ring gaps without sending terminal bytes into JavaScript. Two local Tauri processes were inspected against one supervised service; the view reloaded a durable recovery event after a forced helper restart. See [run-view validation](../validation/tauri-run-observations.md). This does not yet provide a safe terminal renderer or a production multi-window fairness guarantee.
+The Tauri prototype consumes `run_snapshot` and paged events in a read-only run view. It polls on a per-window cursor, keeps at most 200 displayed events, and marks a disconnected view as unconfirmed. Two local Tauri processes were inspected against one supervised service; the view reloaded a durable recovery event after a forced helper restart. See [run-view validation](../validation/tauri-run-observations.md). A later read-only xterm view now receives masked live bytes through a narrow typed adapter and clears its screen on an output gap. Production multi-window fairness and terminal hardening remain open.
 
 ## 3. Support concurrent frontends
 
@@ -26,7 +26,9 @@ Start with mark-reviewed and prepare/approve requests bound to the same immutabl
 
 ## 5. Add xterm.js to Tauri
 
-Connect xterm.js to the bounded live stream only after sequence/reconnect semantics exist. The Rust controller remains the sole PTY writer. Treat terminal bytes as untrusted, disable or mediate links and host integrations, and isolate the terminal scripting context. Route human keyboard/paste, protocol replies, and resize as distinct messages. Every human write must pass the controller's manual-input generation check; closing a view must not cancel a run or resume automation. Historical output should use a neutralized read-only presentation rather than replaying arbitrary saved control sequences into a live emulator.
+The prototype now has a read-only, lazily loaded xterm.js view over bounded live pages. It disables stdin and link activation, limits scrollback, and clears then resumes from the tail with a persistent partial-view warning after a gap or changed stream. The Rust controller remains the sole PTY writer. See [ADR 0013](../decisions/0013-tauri-read-only-terminal-recovery.md) and [validation](../validation/tauri-read-only-terminal.md).
+
+Before operator controls or release, review terminal scripting isolation and malicious control-sequence behavior, negotiate resize/rows/columns, provide a neutralized historical transcript view, and validate high-rate output/backpressure. Route human keyboard/paste, protocol replies, and resize as distinct messages. Every human write must pass the controller's manual-input generation check; closing a view must not cancel a run or resume automation.
 
 ## Port and release boundary
 

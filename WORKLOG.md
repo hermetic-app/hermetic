@@ -51,8 +51,47 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-02 | Bundle the shared Rust helper with Tauri and supervise it with an on-demand per-user macOS LaunchAgent. | Accepted for macOS prototype | [ADR 0011](docs/decisions/0011-macos-supervised-operator.md), SERVICE-002, and [supervision validation](docs/validation/tauri-macos-supervision.md). |
 | SERVICE-03 | Give operator clients independent durable event and bounded live-output cursors. | Accepted for service prototype | [ADR 0012](docs/decisions/0012-operator-observation-cursors.md), SERVICE-003, and [cursor validation](docs/validation/operator-observation-cursors.md). |
 | TAURI-02 | Show a reconnecting read-only run view with paged events, current attempts, and an explicit live-output gap state. | Accepted for macOS prototype | TAURI-002 and [run-view validation](docs/validation/tauri-run-observations.md). |
+| TAURI-03 | Render bounded masked live frames in a read-only xterm view and reset to a visibly partial state after an output gap. | Accepted for macOS prototype | [ADR 0013](docs/decisions/0013-tauri-read-only-terminal-recovery.md), TAURI-003, and [terminal validation](docs/validation/tauri-read-only-terminal.md). |
 
 ## Change entries
+
+### TAURI-003 — 2026-11-26T07:46:39Z — read-only terminal recovery slice
+
+Objective: define how a Tauri terminal view reacts to missing or changed live output, then render bounded masked frames without granting keyboard or process authority to JavaScript.
+
+Status: complete for the read-only macOS terminal prototype; terminal hardening and operator input remain open.
+
+Planned scope: add a read-only xterm.js view for active runs, a latest-sequence marker to support tail reset after a gap, explicit stream-change and reconnect behavior, a bounded write queue and scrollback, synthetic validation, and a decision record. Keep historical output as neutral text or unavailable and do not add input, resize, link activation, operator intents, or frontend-owned PTY state.
+
+Decisions and rationale:
+
+- [ADR 0013](docs/decisions/0013-tauri-read-only-terminal-recovery.md) defines a gap as lost terminal state. The renderer clears its screen, skips to the service's latest frame, and labels all later rendering partial. A temporary disconnect freezes the visible screen until contiguous same-stream frames can be read again. A changed stream or invalid frame also resets to the tail; a finished run removes the emulator.
+- Pin `@xterm/xterm` 6.0.0, lazy-load it only for an active run, disable stdin, use a no-op OSC 8 link handler, register no input or resize callback, and limit scrollback to 1000 lines. The Tauri Rust adapter remains a typed read-only client; the service and controller retain all PTY and run authority.
+- Wait for each xterm write callback before requesting more data. The service caps each page at 128 KiB and reports a sequence gap from its 8 MiB ring. Best-effort masked output is still sensitive operator data and does not become a released result snapshot.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/model.rs`, `observation.rs`, `operator_service.rs` | Added `latest_sequence` to bounded live-output pages. | Let a view reset and resume only from new tail output after a gap. |
+| `apps/tauri/src-tauri/src/main.rs` | Added a narrow `live_terminal_page` read mapping with protocol shape checks; removed the prior metadata-only output request. | Let xterm receive masked frames without exposing arbitrary service commands or credentials. |
+| `apps/tauri/src/terminal-view.tsx`, `terminal-recovery.ts`, terminal CSS, `main.tsx` | Added lazily loaded read-only xterm rendering, bounded sequential writes, independent cursor plan, partial-view warning, and terminal removal on run end. | Present live output while keeping uncertain screen history visibly uncertain. |
+| `apps/tauri/package.json`, `package-lock.json`, `scripts/test-tauri-terminal-recovery.mjs` | Pinned xterm.js and added focused cursor-decision tests. | Reproduce the dependency and verify gap/stream handling without a huge GUI fixture. |
+| `docs/decisions/0013-tauri-read-only-terminal-recovery.md`, `docs/validation/tauri-read-only-terminal.md`, Tauri/service/root READMEs and roadmap | Recorded contract, observed UI behavior, and remaining gates. | Keep prototype claims precise. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `node --experimental-strip-types --test scripts/test-tauri-terminal-recovery.mjs` | Node 24, macOS | Passed 3 cursor-plan tests | [Terminal validation](docs/validation/tauri-read-only-terminal.md). |
+| `npm run build` in `apps/tauri`; `cargo check -p hermetic-engine --locked`; `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked` | arm64 macOS | Passed | Same report. |
+| `cargo test -p hermetic-engine observation::tests::clients_read_independently_and_eviction_is_explicit --locked`; `cargo test -p hermetic-engine --test operator_socket --locked` | Synthetic service and ring | Passed | Same report. |
+| `./scripts/run-tauri-observation-fixture.sh`, macOS accessibility and screenshot | Disposable fake-secret LaunchAgent and unsigned Tauri bundle | Passed; terminal rendered synthetic `started`/`finished` output, ignored a harmless keyboard marker, and still rendered after cursor-plan refactor | Same report. |
+| Tauri Clippy with `-D warnings`; engine Clippy with recorded baseline allowances; `cargo fmt --all -- --check`; `git diff --check` | Modified Rust and documentation | Passed | Same report. |
+
+Limitations: the terminal view has no input, resize negotiation, historical transcript replay, or operator controls. A full 8 MiB gap and changed-stream path were tested by the cursor plan and ring tests, not by UI overflow. Full-screen terminal layout, malicious control sequences, masking effectiveness, high-rate output, production multi-window stress, signing, and clean-machine installation remain unvalidated. Only macOS was exercised; AppKit still uses stdio.
+
+Next action: harden terminal isolation and resize/neutralized history, then add operator actions in small typed authority groups only after concurrent-client request handling and idempotency are designed.
 
 ### TAURI-002 — 2026-11-26T07:30:53Z — reconnecting read-only run view
 

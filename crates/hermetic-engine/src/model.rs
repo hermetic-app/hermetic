@@ -215,6 +215,7 @@ pub struct LiveOutputPage {
     pub stream_id: String,
     pub first_available_sequence: u64,
     pub next_sequence: u64,
+    pub latest_sequence: u64,
     pub gap: bool,
     pub frames: Vec<LiveOutputFrame>,
 }

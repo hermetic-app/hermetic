@@ -18,7 +18,6 @@ type Attempt = { step_id: string; attempt_number: number; lifecycle: string; out
 type RunSnapshot = { run: Run; attempts: Attempt[] };
 type RunEvent = { sequence: number; kind: string; observed_at: string };
 type EventsPage = { run: Run; events: RunEvent[]; next_sequence: number; has_more: boolean };
-type OutputStatus = { stream_id: string; first_available_sequence: number; next_sequence: number; gap: boolean; frame_count: number };
 type ReadRequest =
   | { type: "projects" }
   | { type: "sessions"; project_id: string }
@@ -28,20 +27,18 @@ type ReadRequest =
   | { type: "compare"; before_id: string; after_id: string }
   | { type: "runs"; project_id: string; session_id: string | null }
   | { type: "run_snapshot"; run_id: string }
-  | { type: "events_page"; run_id: string; after_sequence: number; limit: number }
-  | { type: "live_output_status"; run_id: string; stream_id: string | null; after_sequence: number };
+  | { type: "events_page"; run_id: string; after_sequence: number; limit: number };
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
 const short = (id: string) => id.slice(0, 8).toUpperCase();
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+const TerminalView = React.lazy(() => import("./terminal-view").then(module => ({ default: module.TerminalView })));
 
 function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { runId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>> }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [connection, setConnection] = useState("Connecting to run observations…");
-  const [outputGap, setOutputGap] = useState(false);
-  const [outputNote, setOutputNote] = useState("");
   const [olderHidden, setOlderHidden] = useState(false);
 
   useEffect(() => {
@@ -49,13 +46,9 @@ function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { 
     let timer: number | undefined;
     let eventCursor = 0;
     let eventCount = 0;
-    let outputCursor = 0;
-    let streamId: string | null = null;
     setSnapshot(null);
     setEvents([]);
     setConnection("Connecting to run observations…");
-    setOutputGap(false);
-    setOutputNote("");
     setOlderHidden(false);
 
     async function poll() {
@@ -76,21 +69,6 @@ function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { 
             setEvents(current => [...current, ...page.events].slice(-200));
           }
           if (!page.has_more) break;
-        }
-        if (nextSnapshot.run.finished_at === null) {
-          try {
-            const output = await read<OutputStatus>({ type: "live_output_status", run_id: runId, stream_id: streamId, after_sequence: outputCursor });
-            if (!active) return;
-            streamId = output.stream_id;
-            outputCursor = output.next_sequence;
-            if (output.gap) setOutputGap(true);
-            setOutputNote("");
-          } catch (reason) {
-            if (!active) return;
-            setOutputNote(`Live output is unavailable: ${errorText(reason)}`);
-          }
-        } else {
-          setOutputNote("");
         }
         setConnection("");
         onConnectionChange(false);
@@ -113,8 +91,8 @@ function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { 
       <div className="attempts">{snapshot.attempts.map(item => <div key={`${item.step_id}-${item.attempt_number}`}><strong>{item.step_id}</strong><span>Attempt {item.attempt_number}</span><span>{item.outcome ?? item.lifecycle}</span><span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span></div>)}</div>
     </> : <p>Loading durable run state…</p>}
     {connection && <div className="observation-alert">{connection} Last displayed state is retained for inspection; run status is unconfirmed until reconnection.</div>}
-    {outputGap && <div className="observation-alert">Some live terminal bytes were evicted. Refresh the run state and inspect the retained transcript before interpreting later output.</div>}
-    {outputNote && <div className="observation-note">{outputNote}</div>}
+    {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} /></React.Suspense>}
+    {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Run events remain available; historical terminal bytes are not replayed into this view.</div>}
     <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
     {olderHidden && <div className="observation-note">Showing the latest 200 events in this window.</div>}
     {events.length ? <div className="event-list">{events.map(event => <div className="event-row" key={event.sequence}><span>#{event.sequence}</span><strong>{event.kind.replaceAll("_", " ")}</strong><time>{date(event.observed_at)}</time></div>)}</div> : <p>No events loaded yet.</p>}

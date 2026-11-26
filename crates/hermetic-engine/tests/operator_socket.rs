@@ -147,6 +147,10 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         output["data"]["frames"].as_array().unwrap().len() > 0,
         "{output}"
     );
+    assert!(
+        output["data"]["latest_sequence"].as_u64().unwrap()
+            >= output["data"]["next_sequence"].as_u64().unwrap()
+    );
     let second_client = call(
         &socket,
         &credential,

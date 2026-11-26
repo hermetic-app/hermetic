@@ -89,6 +89,7 @@ impl LiveOutputBuffer {
             stream_id: self.stream_id.clone(),
             first_available_sequence,
             next_sequence,
+            latest_sequence: self.latest_sequence,
             gap,
             frames,
         })
@@ -115,6 +116,7 @@ mod tests {
         assert_eq!(first.next_sequence, 1);
         let second_client = output.page(None, 0, 6).unwrap();
         assert_eq!(second_client.frames.len(), 2);
+        assert_eq!(second_client.latest_sequence, 2);
         let legacy = output.take_legacy();
         assert_eq!(legacy.bytes, b"onetwo");
         assert!(output.take_legacy().bytes.is_empty());
@@ -124,6 +126,7 @@ mod tests {
         let resumed = output.page(Some(&first.stream_id), 0, 6).unwrap();
         assert!(resumed.gap);
         assert_eq!(resumed.first_available_sequence, 2);
+        assert_eq!(resumed.latest_sequence, 3);
         assert_eq!(resumed.frames.len(), 2);
         output.append(b"tri");
         output.append(b"for");

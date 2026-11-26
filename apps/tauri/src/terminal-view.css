@@ -1,0 +1,7 @@
+.terminal-panel{margin-top:24px;border:1px solid #3b5140;border-radius:8px;overflow:hidden;background:#111b16}
+.terminal-heading{display:flex;justify-content:space-between;gap:14px;padding:11px 15px;background:#203027;border-bottom:1px solid #3b5140;color:#deeadc;font-size:12px}
+.terminal-heading span{color:#98b89e;font-size:11px}
+.terminal-warning{padding:10px 15px;background:#443428;color:#f4d1a8;border-bottom:1px solid #73583e;font-size:11px;line-height:1.45}
+.terminal-host{height:220px;overflow:hidden;padding:10px}
+.terminal-host .xterm{height:100%}
+.terminal-footnote{border-top:1px solid #304335;padding:9px 15px;color:#819a86;font-size:10px;line-height:1.4}

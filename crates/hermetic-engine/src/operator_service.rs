@@ -598,6 +598,7 @@ impl Bridge {
                     "stream_id": page.stream_id,
                     "first_available_sequence": page.first_available_sequence,
                     "next_sequence": page.next_sequence,
+                    "latest_sequence": page.latest_sequence,
                     "gap": page.gap,
                     "frames": page.frames.into_iter().map(|frame| json!({
                         "sequence": frame.sequence,
