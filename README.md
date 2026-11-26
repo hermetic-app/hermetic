@@ -162,6 +162,8 @@ For packaging inspection, target coverage, and known release blockers, use the [
 
 ## Future operator frontend
 
+An [operator socket prototype](docs/operator-service-prototype.md) now exposes the same Rust dispatcher through a versioned, authenticated local transport while preserving AppKit's existing stdio bridge. It is not yet supervised or used by the packaged app; [ADR 0010](docs/decisions/0010-shared-operator-service.md) records the shared Rust boundary for proposed Tauri and VS Code frontends.
+
 After the AppKit-first release is validated, the accepted roadmap includes a separate terminal-only `hermetic-tui` frontend over the same operator service and engine. It will preserve platform secure-store and process adapters, render parsed child-terminal state rather than forwarding raw PTY output by default, and keep human input, protocol replies, approvals, capture, and disclosure under the existing authority boundaries. This is post-release work and does not expand Stage 08. See [the Hermetic TUI future direction](docs/future/hermetic-tui.md).
 
 Run the paired agent checks independently:

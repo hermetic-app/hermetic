@@ -45,9 +45,46 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
 | RELEASE-01 | Produce a self-describing unsigned local candidate and keep signing, notarization, clean-target validation, and publication as separate explicit gates. | Accepted for Stage 08 | [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md) and [Stage 08 release report](docs/validation/stage-08-release-candidate.md). |
 | FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
-| FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; no implementation authorized | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md). |
+| FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; operator socket prototype begun | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md) and [ADR 0010](docs/decisions/0010-shared-operator-service.md). |
+| SERVICE-01 | Share the Rust operator dispatcher across frontend transports; preserve the existing AppKit bridge and add a versioned, authenticated local service prototype. | Accepted for first post-release slice | [ADR 0010](docs/decisions/0010-shared-operator-service.md) and SERVICE-001. |
 
 ## Change entries
+
+### SERVICE-001 — 2026-11-26T05:54:15Z — shared operator service boundary
+
+Objective: record the frontend-neutral service decision and implement a versioned local operator socket that can remain available when a frontend disconnects.
+
+Status: complete for the operator socket prototype; supervision and AppKit migration remain future work.
+
+Planned scope: extract the existing operator request dispatcher from the stdio binary into reusable Rust code; add an authenticated owner-only Unix socket transport with serialized engine access and idle polling; retain the AppKit stdio path; validate reconnect and service lifetime with synthetic fixtures. No Tauri or VS Code UI implementation in this increment.
+
+Decisions and rationale:
+
+- [ADR 0010](docs/decisions/0010-shared-operator-service.md) keeps one Rust dispatcher and two transports. The socket requires its own credential and protocol version 1; MCP credentials remain a distinct authority surface. The current AppKit child continues on stdio so the local unsigned candidate's behavior is preserved during the prototype.
+- The service process polls controller events while no frontend is connected. One request per socket connection keeps connection loss separate from run lifecycle. The prototype serializes requests and bounds request size and read time; concurrency and event replay need further design before frontend migration.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/operator_service.rs`, `src/lib.rs`, `src/bin/operator-bridge.rs` | Moved operator request handling into a reusable library module; retained stdio compatibility; added versioned socket requests, owner-only credential/socket checks, authentication, request limits, and idle run polling. | Let a separately started Rust process own runs across frontend disconnects while preserving the existing app path. |
+| `crates/hermetic-engine/tests/operator_socket.rs` | Starts a synthetic service, rejects an MCP-like credential and an unsupported protocol version, disconnects between calls, runs a one-second step without any connected frontend, and reconnects to inspect its completed attempt. | Exercise the new authority and lifecycle boundary with a real PTY. |
+| `docs/decisions/0010-shared-operator-service.md`, `docs/operator-service-prototype.md`, `README.md` | Recorded architecture, wire format, prototype invocation, limits, and migration prerequisites. | Keep the current release claims distinct from the service experiment. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo test -p hermetic-engine` | arm64 macOS 26.3.1 | Passed | New operator socket test, 26 other active engine/integration tests, and doc tests passed; Keychain and performance tests retain their existing explicit ignored status. |
+| `./scripts/build-macos.sh` | arm64 macOS app | Passed | Bundled app and bridge built after dispatcher extraction. |
+| `./scripts/smoke-macos.sh` | arm64 macOS app and stdio bridge | Passed | Foundation harness, 24 Swift native tests, and operator bridge smoke passed. |
+| `cargo clippy -p hermetic-engine --bin operator-bridge -- -D warnings -A clippy::collapsible_if -A clippy::needless_pass_by_value -A clippy::unused_self -A clippy::too_many_lines` | Rust workspace | Passed with explicit exemptions for pre-existing lint findings in core, agent, engine | The unmodified sources prevented an unqualified `-D warnings` pass; new operator module findings were corrected. |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations: this socket mode is not launched or supervised by the packaged app. AppKit still owns its stdio bridge; closing that app was not claimed to preserve its active child. The socket transport has no resumable event/output cursor, service credential provisioning UI, or production multi-client behavior. Only macOS was exercised. No implementation changes were made to platform shell adapters or to synced sources.
+
+Next action: add a supervised service lifecycle and reconnectable, bounded event/output protocol, then migrate AppKit to it before building Tauri or VS Code operator controls.
+
 
 ### EXEC-UX-002 — 2026-11-26T03:27:45Z — remove Environment execution-details disclosure
 

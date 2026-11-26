@@ -9,6 +9,8 @@ mod disclosure;
 mod environment;
 mod masking;
 mod model;
+#[cfg(target_os = "macos")]
+pub mod operator_service;
 mod secure_store;
 mod store;
 
