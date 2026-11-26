@@ -54,8 +54,18 @@ enum ReadRequest {
         project_id: String,
         session_id: Option<String>,
     },
-    RunDetail {
+    RunSnapshot {
         run_id: String,
+    },
+    EventsPage {
+        run_id: String,
+        after_sequence: u64,
+        limit: u32,
+    },
+    LiveOutputStatus {
+        run_id: String,
+        stream_id: Option<String>,
+        after_sequence: u64,
     },
 }
 
@@ -91,7 +101,12 @@ fn call_service(paths: &ServicePaths, request: ReadRequest) -> Result<Value, Str
     checked_socket(&paths.socket)?;
     let credential = private_file(&paths.credential)?;
     let request_id = uuid::Uuid::new_v4().to_string();
+    let output_status = matches!(&request, ReadRequest::LiveOutputStatus { .. });
     let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
+    if output_status {
+        message["type"] = json!("live_output_page");
+        message["max_bytes"] = json!(128 * 1024);
+    }
     message["request_id"] = json!(request_id);
     message["protocol_version"] = json!(PROTOCOL_VERSION);
     message["credential"] = json!(credential);
@@ -122,7 +137,32 @@ fn call_service(paths: &ServicePaths, request: ReadRequest) -> Result<Value, Str
         return Err("operator response did not match the request protocol".into());
     }
     if parsed["ok"] == true {
-        Ok(parsed["data"].clone())
+        if output_status {
+            let page = &parsed["data"];
+            let stream_id = page["stream_id"]
+                .as_str()
+                .ok_or("operator output stream ID is invalid")?;
+            let first_available_sequence = page["first_available_sequence"]
+                .as_u64()
+                .ok_or("operator output sequence is invalid")?;
+            let next_sequence = page["next_sequence"]
+                .as_u64()
+                .ok_or("operator output sequence is invalid")?;
+            let gap = page["gap"].as_bool().ok_or("operator output gap is invalid")?;
+            let frame_count = page["frames"]
+                .as_array()
+                .ok_or("operator output frames are invalid")?
+                .len();
+            Ok(json!({
+                "stream_id": stream_id,
+                "first_available_sequence": first_available_sequence,
+                "next_sequence": next_sequence,
+                "gap": gap,
+                "frame_count": frame_count,
+            }))
+        } else {
+            Ok(parsed["data"].clone())
+        }
     } else {
         Err(parsed["error"]
             .as_str()

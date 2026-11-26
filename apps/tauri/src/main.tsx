@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import "./run-observations.css";
 
 type Project = { id: string; name: string };
 type Session = { id: string; title: string };
@@ -14,7 +15,10 @@ type DiffLine = { kind: "equal" | "added" | "removed"; text: string };
 type Comparison = { source_diff: DiffLine[]; commands_changed: boolean; prose_only_change: boolean; steps: { step_id: string; presence: string; execution_changed: boolean }[] };
 type Run = { id: string; version_id: string; lifecycle: string; advancement: string; created_at: string; finished_at: string | null; capture_state: string };
 type Attempt = { step_id: string; attempt_number: number; lifecycle: string; outcome: string | null; reported_status: number | null };
-type RunDetail = { run: Run; attempts: Attempt[]; events: { sequence: number; kind: string; observed_at: string }[] };
+type RunSnapshot = { run: Run; attempts: Attempt[] };
+type RunEvent = { sequence: number; kind: string; observed_at: string };
+type EventsPage = { run: Run; events: RunEvent[]; next_sequence: number; has_more: boolean };
+type OutputStatus = { stream_id: string; first_available_sequence: number; next_sequence: number; gap: boolean; frame_count: number };
 type ReadRequest =
   | { type: "projects" }
   | { type: "sessions"; project_id: string }
@@ -23,12 +27,99 @@ type ReadRequest =
   | { type: "version"; version_id: string }
   | { type: "compare"; before_id: string; after_id: string }
   | { type: "runs"; project_id: string; session_id: string | null }
-  | { type: "run_detail"; run_id: string };
+  | { type: "run_snapshot"; run_id: string }
+  | { type: "events_page"; run_id: string; after_sequence: number; limit: number }
+  | { type: "live_output_status"; run_id: string; stream_id: string | null; after_sequence: number };
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
 const short = (id: string) => id.slice(0, 8).toUpperCase();
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
+
+function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { runId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>> }) {
+  const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
+  const [events, setEvents] = useState<RunEvent[]>([]);
+  const [connection, setConnection] = useState("Connecting to run observations…");
+  const [outputGap, setOutputGap] = useState(false);
+  const [outputNote, setOutputNote] = useState("");
+  const [olderHidden, setOlderHidden] = useState(false);
+
+  useEffect(() => {
+    let active = true;
+    let timer: number | undefined;
+    let eventCursor = 0;
+    let eventCount = 0;
+    let outputCursor = 0;
+    let streamId: string | null = null;
+    setSnapshot(null);
+    setEvents([]);
+    setConnection("Connecting to run observations…");
+    setOutputGap(false);
+    setOutputNote("");
+    setOlderHidden(false);
+
+    async function poll() {
+      try {
+        const nextSnapshot = await read<RunSnapshot>({ type: "run_snapshot", run_id: runId });
+        if (!active) return;
+        setSnapshot(nextSnapshot);
+        onRunUpdate(current => current.map(run => run.id === runId ? nextSnapshot.run : run));
+        for (let pageCount = 0; pageCount < 5; pageCount++) {
+          const page = await read<EventsPage>({ type: "events_page", run_id: runId, after_sequence: eventCursor, limit: 100 });
+          if (!active) return;
+          eventCursor = page.next_sequence;
+          setSnapshot(current => current ? { ...current, run: page.run } : nextSnapshot);
+          onRunUpdate(current => current.map(run => run.id === runId ? page.run : run));
+          if (page.events.length) {
+            eventCount += page.events.length;
+            if (eventCount > 200) setOlderHidden(true);
+            setEvents(current => [...current, ...page.events].slice(-200));
+          }
+          if (!page.has_more) break;
+        }
+        if (nextSnapshot.run.finished_at === null) {
+          try {
+            const output = await read<OutputStatus>({ type: "live_output_status", run_id: runId, stream_id: streamId, after_sequence: outputCursor });
+            if (!active) return;
+            streamId = output.stream_id;
+            outputCursor = output.next_sequence;
+            if (output.gap) setOutputGap(true);
+            setOutputNote("");
+          } catch (reason) {
+            if (!active) return;
+            setOutputNote(`Live output is unavailable: ${errorText(reason)}`);
+          }
+        } else {
+          setOutputNote("");
+        }
+        setConnection("");
+        onConnectionChange(false);
+      } catch (reason) {
+        if (active) {
+          setConnection(`Service connection lost. Retrying… ${errorText(reason)}`);
+          onConnectionChange(true);
+        }
+      } finally {
+        if (active) timer = window.setTimeout(poll, 1500);
+      }
+    }
+    void poll();
+    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); onConnectionChange(false); };
+  }, [runId, refresh, onConnectionChange, onRunUpdate]);
+
+  return <div className="run-detail">
+    <div className="eyebrow">RUN {short(runId)} · READ ONLY</div>
+    {snapshot ? <><h3>{snapshot.run.lifecycle}</h3><p>Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} · Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}</p>
+      <div className="attempts">{snapshot.attempts.map(item => <div key={`${item.step_id}-${item.attempt_number}`}><strong>{item.step_id}</strong><span>Attempt {item.attempt_number}</span><span>{item.outcome ?? item.lifecycle}</span><span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span></div>)}</div>
+    </> : <p>Loading durable run state…</p>}
+    {connection && <div className="observation-alert">{connection} Last displayed state is retained for inspection; run status is unconfirmed until reconnection.</div>}
+    {outputGap && <div className="observation-alert">Some live terminal bytes were evicted. Refresh the run state and inspect the retained transcript before interpreting later output.</div>}
+    {outputNote && <div className="observation-note">{outputNote}</div>}
+    <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
+    {olderHidden && <div className="observation-note">Showing the latest 200 events in this window.</div>}
+    {events.length ? <div className="event-list">{events.map(event => <div className="event-row" key={event.sequence}><span>#{event.sequence}</span><strong>{event.kind.replaceAll("_", " ")}</strong><time>{date(event.observed_at)}</time></div>)}</div> : <p>No events loaded yet.</p>}
+  </div>;
+}
 
 function App() {
   const [refresh, setRefresh] = useState(0);
@@ -45,7 +136,7 @@ function App() {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
-  const [runDetail, setRunDetail] = useState<RunDetail | null>(null);
+  const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<"source" | "changes" | "steps" | "runs">("source");
 
   useEffect(() => {
@@ -113,15 +204,6 @@ function App() {
     return () => { active = false; };
   }, [versionId, refresh]);
 
-  useEffect(() => {
-    if (!runId) { setRunDetail(null); return; }
-    let active = true;
-    read<RunDetail>({ type: "run_detail", run_id: runId }).then(item => {
-      if (active) setRunDetail(item);
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
-  }, [runId, refresh]);
-
   const selectedProject = projects.find(item => item.id === projectId);
   const selectedSession = sessions.find(item => item.id === sessionId);
   const selectedRunbook = runbooks.find(item => item.id === runbookId);
@@ -141,7 +223,7 @@ function App() {
       <div className="sidebar-section grow"><div className="section-heading">RUNBOOKS <span>{runbooks.length}</span></div>
         {runbooks.map(item => <button key={item.id} className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`} onClick={() => { setRunbookId(item.id); setVersionId(""); setRunId(""); setTab("source"); }}><span className="nav-symbol">▤</span><span>{item.title}</span></button>)}
       </div>
-      <div className="sidebar-footer"><span className={`status-dot ${error ? "offline" : ""}`} />{error ? "Service unavailable" : "Local service connected"}</div>
+      <div className="sidebar-footer"><span className={`status-dot ${error || runOffline ? "offline" : ""}`} />{error || runOffline ? "Service unavailable" : "Local service connected"}</div>
     </aside>
 
     <main className="main">
@@ -155,7 +237,7 @@ function App() {
           <div className="reader-body">{tab === "source" && <><div className="content-note">Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…</div><pre className="source">{version.source}</pre></>}
             {tab === "changes" && <>{comparison ? <><div className="content-note">Compared with parent version {short(version.parent_version_id ?? "")} · {comparison.commands_changed ? "Executable commands changed" : comparison.prose_only_change ? "Prose changed only" : "No command change"}</div><div className="diff">{comparison.source_diff.map((line, index) => <div key={index} className={`diff-line ${line.kind}`}><span>{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span><code>{line.text || " "}</code></div>)}</div></> : <div className="empty-panel">{version.parent_version_id ? "Loading comparison…" : "This is the first version of the runbook."}</div>}</>}
             {tab === "steps" && <>{version.steps.length ? version.steps.map(step => <article className="step-card" key={step.step_id}><div className="step-heading"><span className="step-index">{String(step.ordinal + 1).padStart(2, "0")}</span><strong>{step.step_id}</strong><span>BASH</span></div><pre>{step.execution_text}</pre><footer>Execution SHA-256 {step.execution_sha256.slice(0, 20)}…</footer></article>) : <div className="empty-panel">No executable steps in this version.</div>}{version.findings.map((finding, index) => <div className={`finding ${finding.severity}`} key={index}>{finding.severity}: {finding.message}</div>)}</>}
-            {tab === "runs" && <>{runbookRuns.length ? <div className="run-list">{runbookRuns.map(run => <button key={run.id} className={`run-row ${run.id === runId ? "active" : ""}`} onClick={() => setRunId(run.id)}><span className="run-id">{short(run.id)}</span><span>{run.lifecycle}</span><small>{date(run.created_at)}</small><span>›</span></button>)}</div> : <div className="empty-panel">No runs recorded for this runbook.</div>}{runDetail && <div className="run-detail"><div className="eyebrow">RUN {short(runDetail.run.id)}</div><h3>{runDetail.run.lifecycle}</h3><p>Version {short(runDetail.run.version_id)} · Started {date(runDetail.run.created_at)} · Finished {date(runDetail.run.finished_at)}</p><div className="attempts">{runDetail.attempts.map(item => <div key={`${item.step_id}-${item.attempt_number}`}><strong>{item.step_id}</strong><span>Attempt {item.attempt_number}</span><span>{item.outcome ?? item.lifecycle}</span><span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span></div>)}</div></div>}</>}
+            {tab === "runs" && <>{runbookRuns.length ? <div className="run-list">{runbookRuns.map(run => <button key={run.id} className={`run-row ${run.id === runId ? "active" : ""}`} onClick={() => setRunId(run.id)}><span className="run-id">{short(run.id)}</span><span>{run.lifecycle}</span><small>{date(run.created_at)}</small><span>›</span></button>)}</div> : <div className="empty-panel">No runs recorded for this runbook.</div>}{runId && <RunObservations key={runId} runId={runId} refresh={refresh} onConnectionChange={setRunOffline} onRunUpdate={setRuns} />}</>}
           </div></>}
           {!version && !error && <div className="empty-panel large">{runbookId ? "Loading immutable version…" : "Select a runbook from the sidebar."}</div>}
         </section>

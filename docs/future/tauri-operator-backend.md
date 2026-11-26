@@ -14,6 +14,8 @@ The socket now has bounded `events_page` reads over durable per-run sequence num
 
 Still needed: a protocol handshake/capability response, paged project/version/run and full-detail queries, push or bounded long-poll delivery with backpressure, and terminal-state reconstruction or neutralization after reconnect. The live ring disappears on service restart or run completion; durable events and the retained masked transcript provide recovery context, not a replayable terminal stream. Raw transcript access and masked views remain distinct, and a lost observation must never imply a successful command.
 
+The Tauri prototype now consumes `run_snapshot` and paged events in a read-only run view. It polls on a per-window cursor, keeps at most 200 displayed events, marks a disconnected view as unconfirmed, and uses a Rust-only output-status adapter to detect ring gaps without sending terminal bytes into JavaScript. Two local Tauri processes were inspected against one supervised service; the view reloaded a durable recovery event after a forced helper restart. See [run-view validation](../validation/tauri-run-observations.md). This does not yet provide a safe terminal renderer or a production multi-window fairness guarantee.
+
 ## 3. Support concurrent frontends
 
 Move socket reads off the serialized controller loop while keeping exactly one metadata writer and per-run intent order. Authenticate each connection, bound requests and queued responses, reject stale revisions, and use idempotency keys for effects. Test two Tauri windows and AppKit together against approval, manual-input, disclosure, and cleanup races. A request timeout or disconnect must not cause a frontend to retry an unknown effect automatically.

@@ -50,8 +50,45 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-01 | Prototype a macOS read-only React/Tauri frontend over the shared operator socket; keep credentials and an explicit read-request allowlist in Rust. | Accepted for first Tauri slice | TAURI-001 and [Tauri prototype validation](docs/validation/tauri-macos-prototype.md). |
 | SERVICE-02 | Bundle the shared Rust helper with Tauri and supervise it with an on-demand per-user macOS LaunchAgent. | Accepted for macOS prototype | [ADR 0011](docs/decisions/0011-macos-supervised-operator.md), SERVICE-002, and [supervision validation](docs/validation/tauri-macos-supervision.md). |
 | SERVICE-03 | Give operator clients independent durable event and bounded live-output cursors. | Accepted for service prototype | [ADR 0012](docs/decisions/0012-operator-observation-cursors.md), SERVICE-003, and [cursor validation](docs/validation/operator-observation-cursors.md). |
+| TAURI-02 | Show a reconnecting read-only run view with paged events, current attempts, and an explicit live-output gap state. | Accepted for macOS prototype | TAURI-002 and [run-view validation](docs/validation/tauri-run-observations.md). |
 
 ## Change entries
+
+### TAURI-002 — 2026-11-26T07:30:53Z — reconnecting read-only run view
+
+Objective: consume the new durable event cursor from Tauri, present run state and an event timeline, and distinguish service disconnection from run completion.
+
+Status: complete for the read-only macOS run-observation prototype.
+
+Planned scope: add narrow typed Rust read requests for event and live-output page metadata, poll selected-run observations with bounded UI state, surface reconnect and output-gap states, and validate against a synthetic supervised run in two windows and after service restart. No operator actions, terminal emulator, or raw output rendering.
+
+Decisions and rationale:
+
+- Add `run_snapshot` to the service so Tauri can refresh run, attempt, manual-interval, and annotation state without fetching the legacy unbounded event list. Use `events_page` for durable event history. A selected window carries its own cursor and retries after connection loss.
+- The Tauri Rust adapter exposes a typed `live_output_status` request that strips all terminal frames before returning stream sequence and gap metadata to JavaScript. No output bytes or generic operator command route were added to the webview.
+- Keep the visible timeline to the latest 200 records while fetching at most five 100-event pages per poll. Reconcile the run-list row from the same refreshed snapshot. Show a disconnected view as unconfirmed and preserve its last displayed state until a successful read.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/operator_service.rs` | Added the read-only `run_snapshot` command without the unbounded event array. | Support frequent frontend refresh while preserving legacy `run_detail`. |
+| `apps/tauri/src-tauri/src/main.rs` | Added typed snapshot/event/output-status reads and removed `run_detail` from the webview allowlist; output bytes are discarded in Rust. | Preserve the service authority boundary and keep terminal content out of JavaScript. |
+| `apps/tauri/src/main.tsx`, `src/run-observations.css` | Added per-run polling, numbered event timeline, attempt/current-state display, retry and gap messages, bounded display, and run-list synchronization. | Give each window a reconnecting read-only observation view. |
+| `scripts/run-tauri-observation-fixture.sh`, socket test, Tauri README and roadmap, `docs/validation/tauri-run-observations.md` | Added a disposable two-process synthetic run fixture and documented manual validation and limits. | Test the actual bundle against one supervised helper. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `npm run build` in `apps/tauri`; `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`; `cargo check -p hermetic-engine --locked` | arm64 macOS | Passed | [Run-view validation](docs/validation/tauri-run-observations.md). |
+| `cargo test -p hermetic-engine --test operator_socket --locked` | Synthetic local service | Passed, including `run_snapshot` without events | Same report. |
+| `cargo clippy --manifest-path apps/tauri/src-tauri/Cargo.toml --locked -- -D warnings`; shell syntax check | Tauri Rust shell and fixture script | Passed | Same report. |
+| `./scripts/run-tauri-observation-fixture.sh`, macOS accessibility and screenshot, forced helper crash | Two local Tauri processes and one fake-secret LaunchAgent | Passed; independent timeline loading, durable recovery event, and synchronized interrupted row/detail | Same report. |
+
+Limitations: the run view is read-only and does not render terminal bytes. The UI displays at most the latest 200 events and polls rather than subscribing. The visible output-gap banner was not exercised with an 8 MiB overflow; the service unit test covers that condition. Two windows were inspected in turn, not in one accessibility snapshot. AppKit still uses stdio, and service upgrade, signing, clean-machine validation, terminal reconstruction, multi-client fairness, and operator actions remain open.
+
+Next action: define a terminal reset/neutralization contract for output gaps and reconnect, then add a bounded xterm.js view behind the existing Rust-only input authority boundary.
 
 ### SERVICE-003 — 2026-11-26T07:18:22Z — reconnectable run observations
 

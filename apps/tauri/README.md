@@ -1,6 +1,6 @@
 # Hermetic Tauri macOS prototype
 
-This is a read-only React/Tauri operator frontend over the shared Rust operator service. It shows projects, sessions, runbooks, immutable source and diffs, extracted steps, version metadata, and run history. The Tauri Rust layer keeps the operator credential out of the webview and exposes only eight read requests. It does not approve or execute runs, edit environments, disclose results, send terminal input, or render live output.
+This is a read-only React/Tauri operator frontend over the shared Rust operator service. It shows projects, sessions, runbooks, immutable source and diffs, extracted steps, version metadata, and a reconnecting run view with paged events. The Tauri Rust layer keeps the operator credential and live terminal bytes out of the webview and exposes only typed read requests. It does not approve or execute runs, edit environments, disclose results, send terminal input, or render live output.
 
 ## Local synthetic fixture
 
@@ -20,6 +20,8 @@ For an unsigned local `.app` instead of the development window, use `./scripts/r
 To exercise the supervised service with a disposable synthetic fixture, use `./scripts/run-tauri-prototype.sh --supervised`. This builds a bundle containing `operator-bridge`; the Tauri Rust layer registers an on-demand per-user LaunchAgent under the temporary runtime root on first read. The service survives window exit, and the launcher removes this test agent and fixture when it stops. `./scripts/test-tauri-supervision.sh` checks run completion after frontend exit, launchd restart after a forced helper crash, and rejection of an insecure agent configuration.
 
 A bundle launched without fixture environment variables uses its app-local data directory, starts or attaches to the same per-user helper, and uses the normal macOS secure store. This normal installation path has not been validated on a clean machine. The development launcher above still uses its independently started fixture service.
+
+For a populated run-history fixture in two windows, run `./scripts/run-tauri-observation-fixture.sh` from the repository root after `npm ci`. It builds the unsigned app, creates a disposable synthetic run, opens two Tauri processes against one supervised helper, and removes the temporary service after both windows close. Select **Run history** and then the run to inspect its current state, attempts, and numbered events. The view polls for new events, retries a lost connection, and marks a live-output gap when the bounded service ring has evicted bytes. It never renders terminal bytes. See [run-view validation](../../docs/validation/tauri-run-observations.md).
 
 For an independently started service, set `HERMETIC_OPERATOR_SOCKET` and `HERMETIC_OPERATOR_CREDENTIAL_FILE` to owner-only local paths before `npm run tauri dev`. The operator credential must remain in the Rust process environment and private file; the frontend receives only results from the read-only command allowlist. See [the socket protocol](../../docs/operator-service-prototype.md).
 

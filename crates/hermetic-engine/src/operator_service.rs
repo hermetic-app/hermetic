@@ -150,6 +150,9 @@ enum Command {
     RunDetail {
         run_id: String,
     },
+    RunSnapshot {
+        run_id: String,
+    },
     EventsPage {
         run_id: String,
         #[serde(default)]
@@ -532,6 +535,12 @@ impl Bridge {
                 "run": self.engine.get_run(&run_id).map_err(display)?,
                 "attempts": self.engine.list_attempts(&run_id).map_err(display)?,
                 "events": self.engine.list_events(&run_id).map_err(display)?,
+                "manual_intervals": self.engine.list_manual_intervals(&run_id).map_err(display)?,
+                "annotations": self.engine.list_annotations(&run_id).map_err(display)?,
+            })),
+            Command::RunSnapshot { run_id } => Ok(json!({
+                "run": self.engine.get_run(&run_id).map_err(display)?,
+                "attempts": self.engine.list_attempts(&run_id).map_err(display)?,
                 "manual_intervals": self.engine.list_manual_intervals(&run_id).map_err(display)?,
                 "annotations": self.engine.list_annotations(&run_id).map_err(display)?,
             })),

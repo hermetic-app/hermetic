@@ -190,6 +190,15 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         json!({"type": "run_detail", "run_id": run_id}),
     );
     assert_eq!(detail["ok"], true, "{detail}");
+    let snapshot = call(
+        &socket,
+        &credential,
+        json!({"type": "run_snapshot", "run_id": run_id}),
+    );
+    assert_eq!(snapshot["ok"], true, "{snapshot}");
+    assert_eq!(snapshot["data"]["run"], detail["data"]["run"]);
+    assert_eq!(snapshot["data"]["attempts"], detail["data"]["attempts"]);
+    assert!(snapshot["data"].get("events").is_none());
     assert_eq!(
         detail["data"]["attempts"][0]["reported_status"], 0,
         "{detail}"
