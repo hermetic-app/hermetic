@@ -4,9 +4,9 @@
   "version": "0.1.0",
   "identifier": "com.hermetic.operator.prototype",
   "build": {
-    "beforeDevCommand": "npm run dev",
+    "beforeDevCommand": "npm run dev:with-helper",
     "devUrl": "http://127.0.0.1:1420",
-    "beforeBuildCommand": "npm run build",
+    "beforeBuildCommand": "npm run build:with-helper",
     "frontendDist": "../dist"
   },
   "app": {
@@ -17,5 +17,5 @@
       "csp": "default-src 'self'; img-src 'self' data:; style-src 'self' 'unsafe-inline'; script-src 'self'; connect-src ipc: http://ipc.localhost ws://127.0.0.1:1420"
     }
   },
-  "bundle": { "active": false }
+  "bundle": { "active": false, "externalBin": ["binaries/operator-bridge"] }
 }

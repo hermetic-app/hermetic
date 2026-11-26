@@ -1,5 +1,7 @@
 #![cfg(target_os = "macos")]
 
+mod service_lifecycle;
+
 use std::fs;
 use std::io::{BufRead, BufReader, Read, Write};
 use std::os::unix::fs::{FileTypeExt, MetadataExt, PermissionsExt};
@@ -9,6 +11,9 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tauri::Manager;
+
+use service_lifecycle::ServicePaths;
 
 const PROTOCOL_VERSION: u32 = 1;
 const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
@@ -82,21 +87,16 @@ fn checked_socket(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn call_service(request: ReadRequest) -> Result<Value, String> {
-    let socket_path = std::env::var_os("HERMETIC_OPERATOR_SOCKET")
-        .ok_or("Set HERMETIC_OPERATOR_SOCKET to the running prototype service socket")?;
-    let credential_path = std::env::var_os("HERMETIC_OPERATOR_CREDENTIAL_FILE")
-        .ok_or("Set HERMETIC_OPERATOR_CREDENTIAL_FILE to the operator credential file")?;
-    let socket_path = Path::new(&socket_path);
-    checked_socket(socket_path)?;
-    let credential = private_file(Path::new(&credential_path))?;
+fn call_service(paths: &ServicePaths, request: ReadRequest) -> Result<Value, String> {
+    checked_socket(&paths.socket)?;
+    let credential = private_file(&paths.credential)?;
     let request_id = uuid::Uuid::new_v4().to_string();
     let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
     message["request_id"] = json!(request_id);
     message["protocol_version"] = json!(PROTOCOL_VERSION);
     message["credential"] = json!(credential);
     let mut stream =
-        UnixStream::connect(socket_path).map_err(|_| "operator service is unavailable")?;
+        UnixStream::connect(&paths.socket).map_err(|_| "operator service is unavailable")?;
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| "operator socket could not set read timeout")?;
@@ -132,13 +132,43 @@ fn call_service(request: ReadRequest) -> Result<Value, String> {
 }
 
 #[tauri::command]
-async fn operator_read(request: ReadRequest) -> Result<Value, String> {
-    tauri::async_runtime::spawn_blocking(move || call_service(request))
-        .await
-        .map_err(|_| "operator request worker failed".to_string())?
+async fn operator_read(app: tauri::AppHandle, request: ReadRequest) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = match service_lifecycle::override_paths()? {
+            Some(paths) => paths,
+            None => {
+                let root = match service_lifecycle::test_runtime_root() {
+                    Some(root) => root,
+                    None => app
+                        .path()
+                        .app_local_data_dir()
+                        .map_err(|_| "operator data directory is unavailable")?,
+                };
+                service_lifecycle::ensure_service(
+                    &root,
+                    service_lifecycle::fake_secrets_requested(),
+                )?
+            }
+        };
+        call_service(&paths, request)
+    })
+    .await
+    .map_err(|_| "operator request worker failed".to_string())?
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--ensure-service") {
+        let root = service_lifecycle::test_runtime_root()
+            .expect("--ensure-service requires HERMETIC_OPERATOR_RUNTIME_ROOT");
+        if let Err(error) =
+            service_lifecycle::ensure_service(&root, service_lifecycle::fake_secrets_requested())
+        {
+            eprintln!("operator service: {error}");
+            std::process::exit(1);
+        }
+        println!("operator service ready");
+        return;
+    }
     tauri::Builder::default()
         .invoke_handler(tauri::generate_handler![operator_read])
         .run(tauri::generate_context!())

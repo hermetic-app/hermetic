@@ -6,6 +6,8 @@
   "scripts": {
     "dev": "vite --host 127.0.0.1 --port 1420 --strictPort",
     "build": "tsc --noEmit && vite build",
+    "dev:with-helper": "../../scripts/prepare-tauri-helper.sh && npm run dev",
+    "build:with-helper": "npm run build && ../../scripts/prepare-tauri-helper.sh",
     "tauri": "tauri"
   },
   "dependencies": {

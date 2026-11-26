@@ -1260,8 +1260,10 @@ name = "hermetic-tauri-prototype"
 version = "0.1.0"
 dependencies = [
  "libc",
+ "plist",
  "serde",
  "serde_json",
+ "sha2 0.11.2",
  "tauri",
  "tauri-build",
  "uuid",

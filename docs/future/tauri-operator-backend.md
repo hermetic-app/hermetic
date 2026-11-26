@@ -1,10 +1,12 @@
 # Backend work after the first Tauri prototype
 
-Status: next implementation slices; not yet completed or validated for a Tauri release. The initial macOS prototype is a read-only React interface over the version 1 operator socket. It does not own the Rust engine, the PTY, or credentials in JavaScript.
+Status: next implementation slices; not yet completed or validated for a Tauri release. The macOS prototype is a read-only React interface over the version 1 operator socket. It does not own the Rust engine, the PTY, or credentials in JavaScript.
 
 ## 1. Supervise the service
 
-Choose and test one installed, per-user macOS service mechanism. Define startup, upgrade, shutdown, stale-socket recovery, crash recovery, and credential provisioning independently of a Tauri or AppKit window. Confirm a live run continues or transitions honestly when either frontend exits, and that the service reconnects after its own restart without replaying an uncertain step. Keep MCP and operator credentials separate. Migrate AppKit only after its existing approval and terminal tests pass over the same service.
+The prototype now bundles the helper and bootstraps a per-user LaunchAgent on first Tauri read. A disposable fake-secret test confirmed that a run completes after the frontend exits, launchd restarts a crashed helper, and an insecure agent configuration is rejected. The service owns its socket credential and keeps it separate from MCP credentials. See [ADR 0011](../decisions/0011-macos-supervised-operator.md) and [validation](../validation/tauri-macos-supervision.md).
+
+Before production use, define a deliberate helper upgrade and shutdown procedure, login persistence if desired, stale-socket recovery, and clean-install credential provisioning. Validate the real app-local data and Keychain path on a clean signed installation. Migrate AppKit only after its approval and terminal tests pass over the same service; verify its exit during a live run. Reconnect after a service crash must report durable run state without replaying an uncertain step.
 
 ## 2. Make observations resumable and bounded
 

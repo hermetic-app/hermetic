@@ -48,8 +48,46 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; operator socket prototype begun | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md) and [ADR 0010](docs/decisions/0010-shared-operator-service.md). |
 | SERVICE-01 | Share the Rust operator dispatcher across frontend transports; preserve the existing AppKit bridge and add a versioned, authenticated local service prototype. | Accepted for first post-release slice | [ADR 0010](docs/decisions/0010-shared-operator-service.md) and SERVICE-001. |
 | TAURI-01 | Prototype a macOS read-only React/Tauri frontend over the shared operator socket; keep credentials and an explicit read-request allowlist in Rust. | Accepted for first Tauri slice | TAURI-001 and [Tauri prototype validation](docs/validation/tauri-macos-prototype.md). |
+| SERVICE-02 | Bundle the shared Rust helper with Tauri and supervise it with an on-demand per-user macOS LaunchAgent. | Accepted for macOS prototype | [ADR 0011](docs/decisions/0011-macos-supervised-operator.md), SERVICE-002, and [supervision validation](docs/validation/tauri-macos-supervision.md). |
 
 ## Change entries
+
+### SERVICE-002 — 2026-11-26T07:00:14Z — macOS per-user operator supervision
+
+Objective: make the Tauri prototype attach to or start a per-user supervised Rust operator service that outlives its window, while preserving the existing AppKit bridge path.
+
+Status: complete for the disposable macOS supervision prototype; production upgrade and installation remain open.
+
+Planned scope: bundle the Rust operator helper with Tauri, add a private runtime directory and deterministic LaunchAgent configuration, start/attach without passing operator credentials to JavaScript, test with a disposable fake-secret fixture, document lifecycle and remaining reconnect/output work. Do not install an agent into the user's normal Library during tests or migrate AppKit in this slice.
+
+Decisions and rationale:
+
+- [ADR 0011](docs/decisions/0011-macos-supervised-operator.md) selects an on-demand per-user LaunchAgent for the macOS prototype. Tauri attaches or bootstraps it on a read; the service continues to own the engine, PTY, socket credential, and all effects. No JavaScript command or credential surface was added.
+- Copy the bundled helper to a digest-named private path before bootstrap. The loaded agent retains a stable executable across bundle replacement. Reject a changed or insecure plist rather than silently upgrading or killing a running service. A deliberate upgrade policy remains a release prerequisite.
+- Keep fixture fake secrets scoped to an explicit temporary runtime-root override. The normal app-local data path does not request fake secrets. AppKit's existing stdio bridge and all engine crates remain unchanged.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `scripts/prepare-tauri-helper.sh`, `apps/tauri/package.json`, `src-tauri/tauri.conf.json`, `.gitignore` | Build and bundle the existing release `operator-bridge` sidecar for the macOS target. | Ship one shared Rust authority implementation with the Tauri prototype. |
+| `apps/tauri/src-tauri/src/service_lifecycle.rs`, `main.rs`, Rust manifest/lockfile | Add private runtime and helper checks, a deterministic owner-only LaunchAgent, attach/bootstrap and readiness checks, and a temporary CLI test entry point. | Keep the service alive independently of Tauri without moving authority into the webview. |
+| `scripts/test-tauri-supervision.sh`, `scripts/run-tauri-prototype.sh` | Add disposable supervised fixtures and test frontend exit, run completion, forced crash restart, and insecure configuration rejection. | Exercise the lifecycle without installing into the user's normal Library or using real secrets. |
+| `docs/decisions/0011-macos-supervised-operator.md`, `docs/validation/tauri-macos-supervision.md`, roadmap, service/Tauri/root READMEs | Record the implemented boundary, checks, and remaining production work. | Keep prototype claims precise. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `npm run tauri build -- --bundles app` | arm64 macOS unsigned bundle | Passed; helper included, 14.72 MiB app | [Supervision validation](docs/validation/tauri-macos-supervision.md). |
+| `./scripts/test-tauri-supervision.sh` | Disposable fake-secret LaunchAgent | Passed: run after frontend exit, restart after SIGKILL, insecure plist rejection | Same report. |
+| `./scripts/run-tauri-prototype.sh --supervised`, accessibility inspection | Disposable fake-secret bundled window | Passed: connected project, session, versions, stored Markdown; temporary agent cleaned up | Same report. |
+| `cargo clippy --manifest-path apps/tauri/src-tauri/Cargo.toml --locked -- -D warnings`, `cargo fmt --manifest-path apps/tauri/src-tauri/Cargo.toml -- --check`, shell syntax checks, `git diff --check` | Modified Tauri and scripts | Passed | Same report. |
+
+Limitations: tests used a temporary runtime root and fake secrets. Normal app-local data/Keychain, login persistence, clean-machine install, service upgrade, signing, and notarization remain unvalidated or unimplemented. The Tauri UI remains read-only; AppKit still uses stdio. There are no bounded event/output cursors or concurrent-client guarantees.
+
+Next action: add a resumable, bounded observation protocol with durable event cursors and explicit output gaps, then validate two clients and Tauri reconnect before adding live xterm.js or operator actions.
+
 
 ### TAURI-001 — 2026-11-26T06:33:23Z — macOS Tauri operator prototype
 
