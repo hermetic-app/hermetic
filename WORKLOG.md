@@ -49,6 +49,34 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### EXEC-UX-002 — 2026-11-26T03:27:45Z — remove Environment execution-details disclosure
+
+Objective: remove the disclosure triangle and verbose run-information block below the initial
+working-directory source label.
+
+Status: complete at 2026-11-26T03:29:03Z.
+
+Planned scope: remove the Environment section control, its hidden label and now-unused presentation
+state without changing run preparation or approval behavior; then format, build, and run native
+checks.
+
+Actual changes and decisions:
+
+- Removed the **Execution Details** disclosure button and its verbose hidden label from the
+  Environment inspector section.
+- Removed the label's formatting, toggle action, update calls, rendered settings-string builder, and
+  presentation-only cwd/shell caches; environment selection, cwd-source indication, approval
+  snapshots, run preparation fields, and engine behavior are unchanged.
+- The first build found two remaining label-styling references; removing them completed the cleanup
+  before final validation.
+
+Verification:
+
+- Confirmed no removed disclosure/settings symbols remain; strict Swift formatting and
+  `git diff --check` passed.
+- Final `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness,
+  operator bridge smoke, and all 24 native tests passed.
+
 ### NAV-UX-004 — 2026-11-26T03:14:34Z — complete history mode transition on run selection
 
 Objective: show the run summary and History action bar whenever a retained run is selected,

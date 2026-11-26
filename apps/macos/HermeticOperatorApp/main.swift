@@ -441,7 +441,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let mode = NSSegmentedControl(
     labels: ["Source", "Full diff", "Command diff", "History"], trackingMode: .selectOne,
     target: nil, action: nil)
-  private let settings = NSTextField(wrappingLabelWithString: "No execution settings prepared")
   private let findings = NSTextField(wrappingLabelWithString: "No version selected")
   private let status = NSTextField(wrappingLabelWithString: "Starting local operator service…")
   private let terminal = TerminalView(frame: .zero)
@@ -468,8 +467,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let terminalDiscloseButton = NSButton(title: "Disclose…", target: nil, action: nil)
   private let secondaryRunActions = NSStackView()
   private let moreRunActions = NSPopUpButton()
-  private let executionDetailsToggle = NSButton(
-    title: "Execution Details", target: nil, action: nil)
   private let clientNameField = NSTextField(string: "")
   private let clientPairProjectPopup = NSPopUpButton()
   private let pairedClientPopup = NSPopUpButton()
@@ -504,8 +501,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var selectedHistoryRunID: String?
   private var activeRunIsLive = false
   private var terminalAutoRevealState = TerminalAutoRevealState()
-  private var currentCWD = "unknown"
-  private var shellVersion = "detect at prepare"
   private var clientSuggestedCWD: String?
   private var timer: Timer?
   private var appClipboard: Data?
@@ -999,20 +994,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     cwdField.widthAnchor.constraint(greaterThanOrEqualToConstant: 250).isActive = true
     let approvalRow = NSStackView(views: [approvalScopePopup, approveButton])
     approvalRow.spacing = 6
-    settings.font = .monospacedSystemFont(ofSize: 11, weight: .regular)
-    settings.setAccessibilityLabel("Exact execution settings and approval scope")
-    settings.isHidden = true
-    executionDetailsToggle.bezelStyle = .disclosure
-    executionDetailsToggle.target = self
-    executionDetailsToggle.action = #selector(toggleExecutionDetails)
-    executionDetailsToggle.setAccessibilityLabel("Show or hide exact execution details")
     let stepSection = inspectorSection(title: "Step", views: [stepsPane, approvalRow])
     let environmentSection = inspectorSection(
       title: "Environment",
       views: [
         environmentRow, button("Manage Environments…", #selector(manageEnvironments)), privateHome,
         cwdStack,
-        executionDetailsToggle, settings,
       ])
     let splitController = inspectorSplitController
     splitController.splitView.isVertical = false
@@ -1156,11 +1143,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     scroll.hasVerticalScroller = true
     scroll.documentView = stack
     return scroll
-  }
-
-  @objc private func toggleExecutionDetails() {
-    settings.isHidden.toggle()
-    executionDetailsToggle.state = settings.isHidden ? .off : .on
   }
 
   private func button(_ title: String, _ action: Selector) -> NSButton {
@@ -2032,7 +2014,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     stepsTable.reloadData()
     reader.string = ""
     findings.stringValue = "No version selected"
-    settings.stringValue = "No execution settings prepared"
     updateMarkReviewedButton()
   }
 
@@ -2057,7 +2038,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       readerModeChanged()
       renderFindings()
       loadComparison()
-      updateSettings(scope: "Not yet approved")
     }
   }
 
@@ -3244,13 +3224,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   @objc private func environmentChanged() {
-    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
     updateApprovalControls()
   }
 
   @objc private func initialCWDChanged() {
     updateCWDSourceLabel()
-    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
   }
 
   func controlTextDidChange(_ notification: Notification) {
@@ -3272,24 +3250,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       "current_revision_id")
   }
 
-  private func updateSettings(scope: String) {
-    let variables: String
-    if environmentPopup.indexOfSelectedItem >= 0
-      && environmentPopup.indexOfSelectedItem < environments.count
-    {
-      variables = dictionaries(
-        environments[environmentPopup.indexOfSelectedItem]["variables"] as Any
-      )
-      .map {
-        "\(string($0, "name"))\(($0["secret_backed"] as? Bool) == true ? " (Keychain)" : " (literal)")"
-      }.joined(separator: ", ")
-    } else {
-      variables = "none"
-    }
-    settings.stringValue =
-      "version=\(state.selectedVersionID.map(OperatorDisplayFormat.identifier) ?? "none") · environment-revision=\(environmentRevisionID().map(OperatorDisplayFormat.identifier) ?? "none") · variables=\(variables) · host=local-development-host · home=\(privateHome.state == .on ? "private" : "account") · tmp=private-per-run · tool-paths=\(toolPathsField.stringValue.isEmpty ? "standard" : toolPathsField.stringValue) · host-passthrough=\(passthroughField.stringValue.isEmpty ? "none" : passthroughField.stringValue) · shell=/bin/bash --noprofile --norc -i (\(shellVersion)) · initial-cwd=\(cwdField.stringValue) · cwd-source=\(InitialCWDSource.label(value: cwdField.stringValue, clientSuggestion: clientSuggestedCWD).lowercased()) · current-cwd=\(currentCWD) · timeout=none · approval=\(scope)"
-  }
-
   private func prepareAndApprove(_ scope: ApprovalScope) {
     guard let versionID = state.selectedVersionID, let environmentID = environmentRevisionID()
     else {
@@ -3305,7 +3265,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     manual.state = .off
     manual.setAccessibilityValue(state.manualAccessibilityLabel)
     resume.isEnabled = false
-    updateSettings(scope: scope.label)
     request([
       "type": "prepare_run", "version_id": versionID, "environment_revision_id": environmentID,
       "initial_cwd": cwdField.stringValue,
@@ -3323,7 +3282,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       showLiveTerminal()
       selectedHistoryRunID = activeRunID
       activeRunIsLive = true
-      currentCWD = cwdField.stringValue
       terminal.feed(
         text:
           "\r\n--- run \(activeRunID.map(OperatorDisplayFormat.identifier) ?? "") prepared; waiting for exact approval ---\r\n"
@@ -3570,8 +3528,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     state.setCaptureState(capture, incomplete: incomplete)
     historyLabel.stringValue =
       "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(lifecycle)/\(advancement) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(state.captureLabel)"
-    currentCWD = attempts.last.flatMap { $0["cwd_at_start"] as? String } ?? cwdField.stringValue
-    shellVersion = string(dictionary(run["settings"] as Any), "shell_version")
     activeRunIsLive = lifecycle != "finished" && lifecycle != "interrupted"
     let readiness = string(run, "controller_readiness")
     let attemptRunning = attempts.contains { string($0, "lifecycle") == "running" }
@@ -3591,7 +3547,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     {
       showTerminalRestoringSize()
     }
-    updateSettings(scope: state.approval?.scope.label ?? "Not yet approved")
   }
 
   @objc private func addAnnotation() {
