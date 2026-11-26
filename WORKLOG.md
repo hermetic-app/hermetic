@@ -49,6 +49,37 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### DISC-UX-009 — 2026-11-26T02:47:56Z — disclose from finished terminal toolbar
+
+Objective: let the operator disclose a just-finished run directly from the Live Terminal toolbar
+without first navigating to retained history.
+
+Status: complete at 2026-11-26T02:49:44Z.
+
+Planned scope: show a contextual Disclose action when the Finish Run action disappears, bind it
+explicitly to the terminal's active run, reuse the existing disclosure selection/preview/release
+workflow, cover finished/interrupted availability, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Added a hidden-by-default **Disclose…** button to the Live Terminal action group. Finished runs
+  expose it when **Finish Run** is no longer available; interrupted runs do not.
+- Bound the terminal action explicitly to `activeRunID`, so an unrelated retained History selection
+  cannot redirect disclosure. History and terminal entry points now share one internal
+  client/scope/preview/release implementation.
+- Hides any prior disclosure action immediately when preparing a new run, before the first run-state
+  poll arrives.
+- Added state-model coverage for finished versus interrupted disclosure availability and updated the
+  operator guide with both disclosure entry points.
+- The first build found an Objective-C selector ambiguity from an overloaded helper name; renaming
+  the internal helper resolved it before final validation.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- Final `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness,
+  operator bridge smoke, and all 23 native tests passed.
+
 ### NAV-UX-003 — 2026-11-26T02:40:53Z — update summary for selected history run
 
 Objective: keep the central run summary synchronized with the retained run selected in either

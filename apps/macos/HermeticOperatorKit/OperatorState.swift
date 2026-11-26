@@ -128,11 +128,13 @@ public struct RunActionAvailability: Equatable, Sendable {
   public let secondary: [RunAction]
   public let overflow: [RunAction]
   public let status: String
+  public let disclosureAvailable: Bool
 
   public init(
     lifecycle: String, advancement: String, readiness: String, attemptRunning: Bool,
     manualEnabled: Bool
   ) {
+    disclosureAvailable = lifecycle == "finished"
     if lifecycle == "finished" || lifecycle == "interrupted" {
       primary = nil
       secondary = []

@@ -164,6 +164,11 @@ final class OperatorStateTests: XCTestCase {
     XCTAssertNil(finished.primary)
     XCTAssertTrue(finished.secondary.isEmpty)
     XCTAssertTrue(finished.overflow.isEmpty)
+    XCTAssertTrue(finished.disclosureAvailable)
+    let interrupted = RunActionAvailability(
+      lifecycle: "interrupted", advancement: "paused_unknown", readiness: "exited",
+      attemptRunning: false, manualEnabled: false)
+    XCTAssertFalse(interrupted.disclosureAvailable)
   }
 
   func testClientCWDIsSuggestedButRemainsOverridable() {

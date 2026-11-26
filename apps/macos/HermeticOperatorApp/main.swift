@@ -462,6 +462,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let approvalScopePopup = NSPopUpButton()
   private let approveButton = NSButton(title: "Approve", target: nil, action: nil)
   private let primaryRunAction = NSButton(title: "", target: nil, action: nil)
+  private let terminalDiscloseButton = NSButton(title: "Disclose…", target: nil, action: nil)
   private let secondaryRunActions = NSStackView()
   private let moreRunActions = NSPopUpButton()
   private let executionDetailsToggle = NSButton(
@@ -1001,6 +1002,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     primaryRunAction.bezelStyle = .rounded
     primaryRunAction.controlSize = .small
     primaryRunAction.isHidden = true
+    terminalDiscloseButton.target = self
+    terminalDiscloseButton.action = #selector(discloseActiveRun)
+    terminalDiscloseButton.bezelStyle = .rounded
+    terminalDiscloseButton.controlSize = .small
+    terminalDiscloseButton.isHidden = true
     secondaryRunActions.orientation = .horizontal
     secondaryRunActions.spacing = 6
     moreRunActions.pullsDown = true
@@ -1013,7 +1019,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     runStateLabel.alignment = .right
     runStateLabel.setContentCompressionResistancePriority(.defaultLow, for: .horizontal)
 
-    let runActions = NSStackView(views: [primaryRunAction, secondaryRunActions, moreRunActions])
+    let runActions = NSStackView(views: [
+      primaryRunAction, terminalDiscloseButton, secondaryRunActions, moreRunActions,
+    ])
     runActions.spacing = 8
     runActions.alignment = .centerY
     let headerSpacer = NSView()
@@ -2487,6 +2495,18 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       status.stringValue = "Select a retained run before releasing results"
       return
     }
+    beginDisclosure(for: runID)
+  }
+
+  @objc private func discloseActiveRun() {
+    guard let runID = activeRunID else {
+      status.stringValue = "No finished terminal run is available to disclose"
+      return
+    }
+    beginDisclosure(for: runID)
+  }
+
+  private func beginDisclosure(for runID: String) {
     request(["type": "clients"]) { [weak self] clientValue in
       guard let self else { return }
       let clients = dictionaries(clientValue).filter { $0["revoked"] as? Bool != true }
@@ -3175,6 +3195,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       shell: "/bin/bash --noprofile --norc -i", scope: scope)
     state.recordApproval(snapshot)
     state.startRun()
+    terminalDiscloseButton.isHidden = true
     manual.state = .off
     manual.setAccessibilityValue(state.manualAccessibilityLabel)
     resume.isEnabled = false
@@ -3335,6 +3356,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     primaryRunAction.isHidden = !primaryPresentation.isVisible
     primaryRunAction.isEnabled = primaryPresentation.isEnabled
+    terminalDiscloseButton.isHidden = !availability.disclosureAvailable
+    terminalDiscloseButton.isEnabled = availability.disclosureAvailable && activeRunID != nil
     for view in secondaryRunActions.arrangedSubviews {
       secondaryRunActions.removeArrangedSubview(view)
       view.removeFromSuperview()

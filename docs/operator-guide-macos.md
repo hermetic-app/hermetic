@@ -169,7 +169,9 @@ Watch the terminal and status line. The terminal is a live, best-effort masked v
 - **Skip** marks a selected queued step skipped; **Continue** separately resumes advancement.
 - **Restart run** creates a new run and fresh shell using the last approval scope. It does not roll back filesystem, network, or other external effects.
 - **Cancel** requests interruption of current work. **Terminate** and **Force kill** are escalating explicit process actions; none is reported as success.
-- **Finish** closes the run without disclosing results.
+- **Finish Run** closes the run without disclosing results. Once finished, **Disclose…** replaces it
+  in the Live Terminal toolbar so the fixed-snapshot workflow can start without navigating to
+  History.
 
 After a crash, lost completion channel, shell exit, or unconfirmed interruption, inspect **History** and external side effects. Hermetic records an unknown/incomplete outcome and does not rerun commands automatically.
 
@@ -197,7 +199,8 @@ Results remain operator-only unless you take a separate action.
 
 ### Release a fixed snapshot to MCP
 
-1. Select the retained run and choose **Disclose…**.
+1. For a just-finished run, choose **Disclose…** in the Live Terminal toolbar. Alternatively,
+   select any retained run in History and choose **Disclose…** there.
 2. Select the exact paired client.
 3. Select one completed attempt or **Bundle all completed attempts**.
 4. Inspect the complete sanitized preview and SHA-256.
