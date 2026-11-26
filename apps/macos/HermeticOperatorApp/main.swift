@@ -409,7 +409,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
 @MainActor
 final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSource,
   NSTableViewDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate, NSToolbarDelegate,
-  NSTextFieldDelegate, TerminalViewDelegate
+  NSTextFieldDelegate, NSTabViewDelegate, TerminalViewDelegate
 {
   private let bridge = BridgeClient()
   private let window = NSWindow(
@@ -433,6 +433,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let stepsTable = NSTableView()
   private let projectsOutline = NSOutlineView()
   private let historyOutline = NSOutlineView()
+  private let allHistoryOutline = NSOutlineView()
+  private let historyTabView = NSTabView()
   private var navigationRoots: [NavigationNode] = []
   private var restoringNavigationSelection = false
   private let reader = NSTextView()
@@ -488,6 +490,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var versions: [[String: Any]] = []
   private var environments: [[String: Any]] = []
   private var runs: [[String: Any]] = []
+  private var sessionRuns: [[String: Any]] = []
   private var steps: [[String: Any]] = []
   private var selectedVersion: [String: Any] = [:]
   private var comparison: [String: Any] = [:]
@@ -754,18 +757,16 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     splitController.splitView.isVertical = false
     splitController.splitView.dividerStyle = .thin
     splitController.splitView.autosaveName = OperatorLayoutContract.navigationAutosaveName
-    let sections: [(title: String, outline: NSOutlineView, minimum: CGFloat, fraction: CGFloat)] = [
-      ("Projects", projectsOutline, 180, 0.55),
-      ("Run History", historyOutline, 150, 0.45),
-    ]
-    for section in sections {
-      let item = NSSplitViewItem(
-        viewController: viewController(
-          navigationSection(title: section.title, outline: section.outline)))
-      item.minimumThickness = section.minimum
-      item.preferredThicknessFraction = section.fraction
-      splitController.addSplitViewItem(item)
-    }
+    let projectsItem = NSSplitViewItem(
+      viewController: viewController(navigationSection(title: "Projects", outline: projectsOutline))
+    )
+    projectsItem.minimumThickness = 180
+    projectsItem.preferredThicknessFraction = 0.55
+    splitController.addSplitViewItem(projectsItem)
+    let historyItem = NSSplitViewItem(viewController: viewController(historyNavigationSection()))
+    historyItem.minimumThickness = 150
+    historyItem.preferredThicknessFraction = 0.45
+    splitController.addSplitViewItem(historyItem)
     return splitController.view
   }
 
@@ -782,6 +783,32 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     scroll.hasVerticalScroller = true
     scroll.documentView = outline
     return labeledPane(title: title, content: scroll, titleFontSize: 13)
+  }
+
+  private func historyNavigationSection() -> NSView {
+    historyTabView.delegate = self
+    historyTabView.tabViewType = .topTabsBezelBorder
+    for (title, outline) in [
+      ("Session History", historyOutline), ("All History", allHistoryOutline),
+    ] {
+      let column = NSTableColumn(identifier: NSUserInterfaceItemIdentifier("navigation-\(title)"))
+      outline.addTableColumn(column)
+      outline.outlineTableColumn = column
+      outline.headerView = nil
+      outline.delegate = self
+      outline.dataSource = self
+      outline.style = .sourceList
+      outline.setAccessibilityLabel("\(title) navigation")
+      let scroll = NSScrollView()
+      scroll.hasVerticalScroller = true
+      scroll.documentView = outline
+      let item = NSTabViewItem(identifier: title)
+      item.label = title
+      item.view = scroll
+      historyTabView.addTabViewItem(item)
+    }
+    historyTabView.selectTabViewItem(at: 0)
+    return labeledPane(title: "Run History", content: historyTabView, titleFontSize: 13)
   }
 
   private func readerPane() -> NSView {
@@ -1219,11 +1246,19 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func rebuildNavigation() {
-    let selectedIDs = navigationOutlines.map { outline -> String? in
+    var selectedIDs = navigationOutlines.map { outline -> String? in
       guard outline.selectedRow >= 0,
         let node = outline.item(atRow: outline.selectedRow) as? NavigationNode
       else { return nil }
       return node.id
+    }
+    if let selectedHistoryRunID {
+      selectedIDs[1] =
+        sessionRuns.contains(where: { string($0, "id") == selectedHistoryRunID })
+        ? selectedHistoryRunID : nil
+      selectedIDs[2] =
+        runs.contains(where: { string($0, "id") == selectedHistoryRunID })
+        ? selectedHistoryRunID : nil
     }
     let projectNodes = projects.map { project in
       let projectID = string(project, "id")
@@ -1242,7 +1277,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       return NavigationNode(
         string(project, "name"), kind: .project, id: projectID, children: sessionNodes)
     }
-    let runNodes = runs.prefix(12).map {
+    let sessionRunNodes = sessionRuns.prefix(12).map {
+      NavigationNode(
+        "\(OperatorDisplayFormat.identifier(string($0, "id")).prefix(8)) · \(string($0, "lifecycle"))",
+        kind: .run,
+        id: string($0, "id"))
+    }
+    let allRunNodes = runs.prefix(12).map {
       NavigationNode(
         "\(OperatorDisplayFormat.identifier(string($0, "id")).prefix(8)) · \(string($0, "lifecycle"))",
         kind: .run,
@@ -1250,7 +1291,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     navigationRoots = [
       NavigationNode("Projects", kind: .section, children: projectNodes),
-      NavigationNode("Run History", kind: .section, children: runNodes),
+      NavigationNode("Session History", kind: .section, children: sessionRunNodes),
+      NavigationNode("All History", kind: .section, children: allRunNodes),
     ]
     restoringNavigationSelection = true
     defer { restoringNavigationSelection = false }
@@ -1277,7 +1319,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private var navigationOutlines: [NSOutlineView] {
-    [projectsOutline, historyOutline]
+    [projectsOutline, historyOutline, allHistoryOutline]
   }
 
   private func navigationRoot(for outline: NSOutlineView) -> NavigationNode? {
@@ -1357,6 +1399,21 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       loadHistory()
     default: break
     }
+  }
+
+  func tabView(_ tabView: NSTabView, didSelect tabViewItem: NSTabViewItem?) {
+    guard tabView === historyTabView else { return }
+    reconcileHistorySelection(with: visibleHistoryRuns)
+    rebuildNavigation()
+  }
+
+  private var visibleHistoryRuns: [[String: Any]] {
+    selectedHistoryTabIndex == 0 ? sessionRuns : runs
+  }
+
+  private var selectedHistoryTabIndex: Int {
+    guard let selected = historyTabView.selectedTabViewItem else { return 0 }
+    return historyTabView.indexOfTabViewItem(selected)
   }
 
   func showSettings() {
@@ -1788,6 +1845,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let projectID = string(projects[projectPopup.indexOfSelectedItem], "id")
     selectedHistoryRunID = nil
     runs = []
+    sessionRuns = []
     runHistoryPopup.removeAllItems()
     rebuildNavigation()
     refreshClientProjectChoices()
@@ -1808,6 +1866,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       clearSessionDependents()
       return
     }
+    loadSessionRuns()
     request([
       "type": "runbooks", "session_id": string(sessions[sessionPopup.indexOfSelectedItem], "id"),
     ]) { [weak self] value in
@@ -1849,6 +1908,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func clearSessionDependents() {
+    sessionRuns = []
+    if selectedHistoryTabIndex == 0 {
+      reconcileHistorySelection(with: sessionRuns)
+    }
     runbooks = []
     runbookPopup.removeAllItems()
     clearRunbookDependents()
@@ -2107,6 +2170,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     guard let projectID = selectedID(projectPopup, in: projects) else {
       selectedHistoryRunID = nil
       runs = []
+      sessionRuns = []
       runHistoryPopup.removeAllItems()
       rebuildNavigation()
       return
@@ -2122,30 +2186,76 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       for run in runs {
         runHistoryPopup.addItem(withTitle: runHistoryTitle(run))
       }
-      let preferred = selectedHistoryRunID ?? activeRunID
-      if let index = runs.firstIndex(where: { string($0, "id") == preferred }) {
+      if selectedHistoryTabIndex == 1 {
+        reconcileHistorySelection(with: runs)
+      } else if let selectedHistoryRunID,
+        let index = runs.firstIndex(where: { string($0, "id") == selectedHistoryRunID })
+      {
         runHistoryPopup.selectItem(at: index)
       }
-      if runs.isEmpty {
-        selectedHistoryRunID = nil
-        if mode.selectedSegment == 3 { loadHistory() }
-      } else {
-        let selectedIndex = max(0, runHistoryPopup.indexOfSelectedItem)
-        selectedHistoryRunID = string(runs[selectedIndex], "id")
-        let selectedLifecycleChanged =
-          selectedHistoryRunID.flatMap { id in
-            runs.first(where: { string($0, "id") == id }).map {
-              previousLifecycles[id] != string($0, "lifecycle")
-            }
-          } ?? false
-        if mode.selectedSegment == 3
-          && (previousSelection != selectedHistoryRunID || selectedLifecycleChanged)
-        {
-          loadHistory()
-        }
+      let selectedLifecycleChanged =
+        selectedHistoryRunID.flatMap { id in
+          runs.first(where: { string($0, "id") == id }).map {
+            previousLifecycles[id] != string($0, "lifecycle")
+          }
+        } ?? false
+      if mode.selectedSegment == 3
+        && (previousSelection != selectedHistoryRunID || selectedLifecycleChanged)
+      {
+        loadHistory()
+      }
+      rebuildNavigation()
+      loadSessionRuns()
+    }
+  }
+
+  private func loadSessionRuns() {
+    guard let projectID = selectedID(projectPopup, in: projects),
+      let sessionID = selectedID(sessionPopup, in: sessions)
+    else {
+      sessionRuns = []
+      if selectedHistoryTabIndex == 0 {
+        reconcileHistorySelection(with: sessionRuns)
+      }
+      rebuildNavigation()
+      return
+    }
+    request(
+      [
+        "type": "runs", "project_id": projectID, "session_id": sessionID,
+      ], reportErrors: false
+    ) { [weak self] value in
+      guard let self,
+        selectedID(projectPopup, in: projects) == projectID,
+        selectedID(sessionPopup, in: sessions) == sessionID
+      else { return }
+      sessionRuns = dictionaries(value)
+      if selectedHistoryTabIndex == 0 {
+        reconcileHistorySelection(with: sessionRuns)
       }
       rebuildNavigation()
     }
+  }
+
+  private func reconcileHistorySelection(with visibleRuns: [[String: Any]]) {
+    let previousSelection = selectedHistoryRunID
+    if let selectedHistoryRunID,
+      visibleRuns.contains(where: { string($0, "id") == selectedHistoryRunID })
+    {
+      // Preserve the current selection when it remains within the visible history scope.
+    } else if previousSelection == nil, let first = visibleRuns.first {
+      selectedHistoryRunID = string(first, "id")
+    } else {
+      selectedHistoryRunID = nil
+    }
+    if let selectedHistoryRunID,
+      let index = runs.firstIndex(where: { string($0, "id") == selectedHistoryRunID })
+    {
+      runHistoryPopup.selectItem(at: index)
+    } else {
+      runHistoryPopup.select(nil)
+    }
+    if mode.selectedSegment == 3, previousSelection != selectedHistoryRunID { loadHistory() }
   }
 
   private func runHistoryTitle(_ run: [String: Any]) -> String {
@@ -2157,6 +2267,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       string(runs[index], "lifecycle") != lifecycle
     else { return }
     runs[index]["lifecycle"] = lifecycle
+    if let sessionIndex = sessionRuns.firstIndex(where: { string($0, "id") == runID }) {
+      sessionRuns[sessionIndex]["lifecycle"] = lifecycle
+    }
     if runHistoryPopup.itemArray.indices.contains(index) {
       runHistoryPopup.item(at: index)?.title = runHistoryTitle(runs[index])
     }

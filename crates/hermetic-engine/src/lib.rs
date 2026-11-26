@@ -687,6 +687,13 @@ mod macos {
             Ok(self.store.list_runs_for_project(project_id)?)
         }
 
+        pub fn list_runs_for_session(
+            &self,
+            session_id: &str,
+        ) -> Result<Vec<RunRecord>, EngineError> {
+            Ok(self.store.list_runs_for_session(session_id)?)
+        }
+
         pub fn mark_reviewed(
             &mut self,
             version_id: &str,

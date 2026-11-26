@@ -49,6 +49,44 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### NAV-UX-002 — 2026-11-26T02:23:25Z — split session and project run history
+
+Objective: make session-relative run evidence the default while retaining an explicit project-wide
+history view.
+
+Status: complete at 2026-11-26T02:27:31Z.
+
+Planned scope: add Session History and All History tabs to the sidebar, add a bounded operator query
+for runs belonging to one session, keep stable selection behavior within the visible scope, clear
+out-of-scope selections on session/tab changes, update documentation, then format, build, and run
+native checks.
+
+Actual changes and decisions:
+
+- Replaced the single Run History outline with native **Session History** and **All History** tabs;
+  Session History is selected by default, while All History retains the selected project's complete
+  retained-run view.
+- Added a session-scoped run query through the existing operator-only bridge and engine/store
+  boundary. The SQL joins immutable versions and runbooks to the selected session rather than
+  inferring membership from whichever runbooks happen to be loaded in the UI.
+- Refreshes session history when the session changes, after project-wide run refreshes, and after
+  new run activity. Switching scopes preserves a visible run selection when valid and clears an
+  out-of-scope selection rather than leaving misleading evidence displayed.
+- Extended stable-ID navigation restoration to both history outlines and kept lifecycle labels
+  synchronized in both collections.
+- Added engine coverage proving project and session run queries isolate their respective runs, and
+  updated the macOS operator guide with the two history scopes.
+- The first native build exposed an incorrect use of AppKit's tab-index API; a centralized selected
+  item lookup corrected the compile-time issue before final validation.
+
+Verification:
+
+- `cargo test -p hermetic-engine project_run_history_excludes_runs_from_other_projects` passed,
+  including the new session-isolation assertions.
+- Rust formatting, strict Swift formatting, and `git diff --check` passed.
+- Final `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness,
+  operator bridge smoke, and all 23 native tests passed.
+
 ### NAV-UX-001 — 2026-11-25T06:04:13Z — preserve sidebar outline selections
 
 Objective: keep selected Projects and Run History rows visibly highlighted across periodic data

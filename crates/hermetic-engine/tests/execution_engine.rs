@@ -96,7 +96,7 @@ fn project_run_history_excludes_runs_from_other_projects() {
     let other_version = repository
         .submit_version(&SubmitVersionRequest {
             project_id: other_project.id.clone(),
-            session_id: other_session.id,
+            session_id: other_session.id.clone(),
             target: SubmissionTarget::New {
                 title: "Other Runbook".into(),
             },
@@ -130,12 +130,30 @@ fn project_run_history_excludes_runs_from_other_projects() {
             .into_iter()
             .map(|run| run.id)
             .collect::<Vec<_>>(),
-        vec![first_run.id]
+        vec![first_run.id.clone()]
     );
     assert_eq!(
         engine
             .list_runs_for_project(&other_project.id)
             .expect("other project runs")
+            .into_iter()
+            .map(|run| run.id)
+            .collect::<Vec<_>>(),
+        vec![other_run.id.clone()]
+    );
+    assert_eq!(
+        engine
+            .list_runs_for_session(&fixture.session_id)
+            .expect("first session runs")
+            .into_iter()
+            .map(|run| run.id)
+            .collect::<Vec<_>>(),
+        vec![first_run.id]
+    );
+    assert_eq!(
+        engine
+            .list_runs_for_session(&other_session.id)
+            .expect("other session runs")
             .into_iter()
             .map(|run| run.id)
             .collect::<Vec<_>>(),

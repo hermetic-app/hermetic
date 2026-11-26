@@ -187,7 +187,7 @@ Disabling the checkbox does not undo anything entered. Password keystrokes are n
 
 ## Inspect history and add notes
 
-Choose a run from **History run**, then select the **History** reader mode. Hermetic shows retained run/attempt/event evidence followed by a best-effort masked transcript. The viewer is bounded at 2 MiB; the underlying retained evidence is not truncated by that display limit.
+Use **Session History** in the Run History sidebar to inspect runs belonging to the currently selected session, or switch to **All History** for every retained run in the selected project. Choose a run, then select the **History** reader mode. Hermetic shows retained run/attempt/event evidence followed by a best-effort masked transcript. The viewer is bounded at 2 MiB; the underlying retained evidence is not truncated by that display limit.
 
 Enter a note in **Annotation** and choose **Add** to attach operator context to the run history. Notes are operator evidence; they do not change source, approval, or agent-visible public status.
 

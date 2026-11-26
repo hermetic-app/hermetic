@@ -135,6 +135,7 @@ enum Command {
     },
     Runs {
         project_id: String,
+        session_id: Option<String>,
     },
     RunDetail {
         run_id: String,
@@ -497,7 +498,13 @@ impl Bridge {
                 self.engine
                     .poll(Duration::from_millis(milliseconds.min(100))),
             ),
-            Command::Runs { project_id } => value(self.engine.list_runs_for_project(&project_id)),
+            Command::Runs {
+                project_id,
+                session_id,
+            } => match session_id {
+                Some(session_id) => value(self.engine.list_runs_for_session(&session_id)),
+                None => value(self.engine.list_runs_for_project(&project_id)),
+            },
             Command::RunDetail { run_id } => Ok(json!({
                 "run": self.engine.get_run(&run_id).map_err(display)?,
                 "attempts": self.engine.list_attempts(&run_id).map_err(display)?,
