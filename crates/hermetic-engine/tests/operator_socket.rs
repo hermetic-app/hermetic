@@ -79,8 +79,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
-    let markdown =
-        "# Service lifetime\n\n```bash hermetic:step id=wait\nsleep 1\nprintf 'finished\\n'\n```\n";
+    let markdown = "# Service lifetime\n\n```bash hermetic:step id=wait\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n";
     let version = call(
         &socket,
         &credential,
@@ -124,6 +123,61 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         }),
     );
     assert_eq!(approved["ok"], true, "{approved}");
+    let invalid_page = call(
+        &socket,
+        &credential,
+        json!({"type": "events_page", "run_id": run_id, "limit": 0}),
+    );
+    assert_eq!(invalid_page["ok"], false);
+    let mut output = Value::Null;
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        output = call(
+            &socket,
+            &credential,
+            json!({"type": "live_output_page", "run_id": run_id, "after_sequence": 0, "max_bytes": 16384}),
+        );
+        assert_eq!(output["ok"], true, "{output}");
+        if output["data"]["frames"].as_array().unwrap().len() > 0 {
+            break;
+        }
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(
+        output["data"]["frames"].as_array().unwrap().len() > 0,
+        "{output}"
+    );
+    let second_client = call(
+        &socket,
+        &credential,
+        json!({"type": "live_output_page", "run_id": run_id, "after_sequence": 0, "max_bytes": 16384}),
+    );
+    assert_eq!(second_client["ok"], true, "{second_client}");
+    assert_eq!(
+        second_client["data"]["frames"][0],
+        output["data"]["frames"][0]
+    );
+    let bad_stream = call(
+        &socket,
+        &credential,
+        json!({"type": "live_output_page", "run_id": run_id, "stream_id": "stale", "after_sequence": 0, "max_bytes": 16384}),
+    );
+    assert_eq!(bad_stream["ok"], false);
+    let legacy = call(
+        &socket,
+        &credential,
+        json!({"type": "live_output", "run_id": run_id}),
+    );
+    assert_eq!(legacy["ok"], true, "{legacy}");
+    let independent = call(
+        &socket,
+        &credential,
+        json!({"type": "live_output_page", "run_id": run_id, "after_sequence": 0, "max_bytes": 16384}),
+    );
+    assert_eq!(
+        independent["data"]["frames"][0],
+        output["data"]["frames"][0]
+    );
     // Every call used a new connection. No frontend remains connected while the command runs.
     thread::sleep(Duration::from_secs(2));
     assert!(
@@ -139,5 +193,58 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     assert_eq!(
         detail["data"]["attempts"][0]["reported_status"], 0,
         "{detail}"
+    );
+    let mut cursor = 0;
+    let mut received = Vec::new();
+    loop {
+        let page = call(
+            &socket,
+            &credential,
+            json!({"type": "events_page", "run_id": run_id, "after_sequence": cursor, "limit": 2}),
+        );
+        assert_eq!(page["ok"], true, "{page}");
+        assert_eq!(page["data"]["run"]["id"], run_id);
+        received.extend(page["data"]["events"].as_array().unwrap().iter().cloned());
+        cursor = page["data"]["next_sequence"].as_u64().unwrap();
+        if page["data"]["has_more"] == false {
+            break;
+        }
+    }
+    assert_eq!(received, *detail["data"]["events"].as_array().unwrap());
+
+    service.0.kill().unwrap();
+    service.0.wait().unwrap();
+    service.0 = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
+        .arg(temporary.path().join("hermetic.sqlite3"))
+        .arg(temporary.path().join("captures"))
+        .arg("--fake-secrets")
+        .arg("--operator-socket")
+        .arg(&socket)
+        .arg("--operator-credential-file")
+        .arg(&credential_file)
+        .stdout(Stdio::null())
+        .stderr(Stdio::piped())
+        .spawn()
+        .unwrap();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    let restarted = loop {
+        if let Ok(stream) = UnixStream::connect(&socket) {
+            drop(stream);
+            break call(
+                &socket,
+                &credential,
+                json!({"type": "events_page", "run_id": run_id, "after_sequence": 0, "limit": 100}),
+            );
+        }
+        assert!(Instant::now() < deadline, "service did not restart");
+        thread::sleep(Duration::from_millis(20));
+    };
+    assert_eq!(restarted["ok"], true, "{restarted}");
+    assert!(
+        restarted["data"]["events"]
+            .as_array()
+            .unwrap()
+            .starts_with(detail["data"]["events"].as_array().unwrap()),
+        "previously observed events must survive service restart"
     );
 }

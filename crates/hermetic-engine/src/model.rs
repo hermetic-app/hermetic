@@ -205,6 +205,21 @@ pub struct LiveOutputBatch {
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveOutputFrame {
+    pub sequence: u64,
+    pub bytes: Vec<u8>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
+pub struct LiveOutputPage {
+    pub stream_id: String,
+    pub first_available_sequence: u64,
+    pub next_sequence: u64,
+    pub gap: bool,
+    pub frames: Vec<LiveOutputFrame>,
+}
+
+#[derive(Clone, Debug, PartialEq, Eq)]
 pub enum OperatorIntent {
     Approve {
         run_id: String,

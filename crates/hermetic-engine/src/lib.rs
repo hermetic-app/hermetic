@@ -10,6 +10,8 @@ mod environment;
 mod masking;
 mod model;
 #[cfg(target_os = "macos")]
+mod observation;
+#[cfg(target_os = "macos")]
 pub mod operator_service;
 mod secure_store;
 mod store;
@@ -53,9 +55,11 @@ mod macos {
         AdvancementState, ApprovalScope, AttemptOutcome, ControllerReadiness, IntentResult,
         OperatorIntent, RunEventRecord, RunRecord, RunSettings, StepAttemptRecord, StepSelection,
     };
+    use crate::observation::LiveOutputBuffer;
     use crate::store::{ExecutionStore, StoreError};
     use crate::{
-        LiveOutputBatch, RunAnnotationRecord, StreamingMasker, VersionReviewRecord, masked_view,
+        LiveOutputBatch, LiveOutputPage, RunAnnotationRecord, StreamingMasker, VersionReviewRecord,
+        masked_view,
     };
 
     #[derive(Debug)]
@@ -240,9 +244,7 @@ mod macos {
         resume_target: AdvancementState,
         capture: Option<CaptureWorker>,
         view_masker: StreamingMasker,
-        live_view: VecDeque<Vec<u8>>,
-        live_view_bytes: usize,
-        live_view_dropped: bool,
+        live_view: LiveOutputBuffer,
     }
 
     pub struct ExecutionEngine {
@@ -629,6 +631,18 @@ mod macos {
             Ok(self.store.list_events(run_id)?)
         }
 
+        pub fn list_events_after(
+            &self,
+            run_id: &str,
+            after_sequence: u64,
+            limit: u32,
+        ) -> Result<Vec<RunEventRecord>, EngineError> {
+            self.store.get_run(run_id)?;
+            Ok(self
+                .store
+                .list_events_after(run_id, after_sequence, limit)?)
+        }
+
         /// List manual-input intervals without raw human input bytes.
         ///
         /// # Errors
@@ -727,16 +741,20 @@ mod macos {
 
         pub fn take_live_output(&mut self, run_id: &str) -> Result<LiveOutputBatch, EngineError> {
             let live = self.live.get_mut(run_id).ok_or_else(|| no_live(run_id))?;
-            let mut bytes = Vec::with_capacity(live.live_view_bytes);
-            while let Some(chunk) = live.live_view.pop_front() {
-                bytes.extend_from_slice(&chunk);
-            }
-            live.live_view_bytes = 0;
-            let dropped = std::mem::take(&mut live.live_view_dropped);
-            Ok(LiveOutputBatch {
-                bytes,
-                older_bytes_dropped_from_live_view: dropped,
-            })
+            Ok(live.live_view.take_legacy())
+        }
+
+        pub fn read_live_output_page(
+            &self,
+            run_id: &str,
+            stream_id: Option<&str>,
+            after_sequence: u64,
+            max_bytes: usize,
+        ) -> Result<LiveOutputPage, EngineError> {
+            let live = self.live.get(run_id).ok_or_else(|| no_live(run_id))?;
+            live.live_view
+                .page(stream_id, after_sequence, max_bytes)
+                .map_err(|message| EngineError::InvalidIntent(message.into()))
         }
 
         pub fn read_masked_transcript(&self, run_id: &str) -> Result<Vec<u8>, EngineError> {
@@ -890,9 +908,7 @@ mod macos {
                         resume_target: AdvancementState::Automatic,
                         capture,
                         view_masker: StreamingMasker::new(masking_values),
-                        live_view: VecDeque::new(),
-                        live_view_bytes: 0,
-                        live_view_dropped: false,
+                        live_view: LiveOutputBuffer::new(8 * 1024 * 1024),
                     },
                 );
             }
@@ -986,14 +1002,7 @@ mod macos {
                     let byte_count = bytes.len();
                     let masked = live.view_masker.push(&bytes);
                     if !masked.is_empty() {
-                        live.live_view_bytes += masked.len();
-                        live.live_view.push_back(masked);
-                        while live.live_view_bytes > 8 * 1024 * 1024 {
-                            if let Some(removed) = live.live_view.pop_front() {
-                                live.live_view_bytes -= removed.len();
-                                live.live_view_dropped = true;
-                            }
-                        }
+                        live.live_view.append(&masked);
                     }
                     if let Some(capture) = live.capture.as_ref()
                         && let Err(error) = capture.write(bytes)

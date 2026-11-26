@@ -49,8 +49,46 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-01 | Share the Rust operator dispatcher across frontend transports; preserve the existing AppKit bridge and add a versioned, authenticated local service prototype. | Accepted for first post-release slice | [ADR 0010](docs/decisions/0010-shared-operator-service.md) and SERVICE-001. |
 | TAURI-01 | Prototype a macOS read-only React/Tauri frontend over the shared operator socket; keep credentials and an explicit read-request allowlist in Rust. | Accepted for first Tauri slice | TAURI-001 and [Tauri prototype validation](docs/validation/tauri-macos-prototype.md). |
 | SERVICE-02 | Bundle the shared Rust helper with Tauri and supervise it with an on-demand per-user macOS LaunchAgent. | Accepted for macOS prototype | [ADR 0011](docs/decisions/0011-macos-supervised-operator.md), SERVICE-002, and [supervision validation](docs/validation/tauri-macos-supervision.md). |
+| SERVICE-03 | Give operator clients independent durable event and bounded live-output cursors. | Accepted for service prototype | [ADR 0012](docs/decisions/0012-operator-observation-cursors.md), SERVICE-003, and [cursor validation](docs/validation/operator-observation-cursors.md). |
 
 ## Change entries
+
+### SERVICE-003 — 2026-11-26T07:18:22Z — reconnectable run observations
+
+Objective: let two operator clients independently resume durable run events and bounded live output without consuming each other's view, while preserving the AppKit stdio request shape.
+
+Status: complete for bounded event and live-output polling; terminal-state replay and frontend use remain open.
+
+Planned scope: page the existing durable run-event sequence; give live masked output a per-run stream identity, sequence cursor, bounded page, and explicit eviction gap; preserve the legacy `live_output` response for AppKit; validate two clients, pagination, restart/gap behavior, and authorization on the socket. Do not add Tauri terminal UI or operator actions in this slice.
+
+Decisions and rationale:
+
+- [ADR 0012](docs/decisions/0012-operator-observation-cursors.md) keeps durable run events in the existing metadata store and bounds each new page to 100 records. A page includes a current run snapshot and a next cursor; no separate observer session is required.
+- Live output remains masked best effort and ephemeral. Each active run has a random stream ID, 16 KiB maximum frames, an 8 MiB ring, 16–128 KiB page reads, and explicit gaps after eviction. Each client carries its own sequence cursor. A stream ID mismatch fails rather than silently applying a stale cursor after a lifecycle change.
+- Preserve the old `live_output` response shape through an independent legacy cursor so AppKit's stdio bridge behavior does not change. Output pages do not drain the ring for other clients. Closing a client does not change the run.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/store.rs`, `lib.rs`, `model.rs` | Added bounded durable event queries and the engine's output-page API. | Let clients resume run metadata without loading the full event history. |
+| `crates/hermetic-engine/src/observation.rs` | Added per-run output ring, stream/frame cursors, independent legacy cursor, and gap calculation. | Prevent clients from competing for the same in-memory output. |
+| `crates/hermetic-engine/src/operator_service.rs` | Added authenticated `events_page` and `live_output_page` commands with strict bounds and base64 frames. | Expose the new observation contract without changing effect permissions. |
+| `crates/hermetic-engine/tests/operator_socket.rs` | Exercised two socket clients, legacy coexistence, event pagination, invalid inputs, and event continuity across service restart. | Verify behavior at the real local transport boundary. |
+| `docs/decisions/0012-operator-observation-cursors.md`, `docs/validation/operator-observation-cursors.md`, service protocol and Tauri roadmap | Documented contract, validation, and remaining frontend/replay work. | Prevent a bounded live ring from being mistaken for durable terminal replay. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo test -p hermetic-engine observation::tests::clients_read_independently_and_eviction_is_explicit --locked` | arm64 macOS | Passed | [Cursor validation](docs/validation/operator-observation-cursors.md). |
+| `cargo test -p hermetic-engine --test operator_socket --locked` | Synthetic local socket and fake secrets | Passed | Same report. |
+| `cargo test -p hermetic-engine --test execution_engine --locked` | Existing lifecycle regression | Passed, 13 tests | Same report. |
+| `cargo clippy -p hermetic-engine --locked -- -D warnings -A clippy::collapsible-if -A clippy::needless-pass-by-value -A clippy::unused-self -A clippy::too-many-lines` | Engine and dependencies | Passed with allowances for pre-existing unrelated warnings | Same report. |
+
+Limitations: this is bounded polling, not a push subscription. Live frames are available only while the run is active and are lost on service restart; clients must refresh durable run state and use retained masked transcript where available. `run_detail` and other lists remain unpaged, socket requests remain serialized, and Tauri does not consume the new pages yet. No terminal-state reconstruction or Linux implementation was added.
+
+Next action: add a typed Tauri observation client and a read-only reconnecting run view, then design terminal-state reset/neutralization and bounded delivery before xterm.js or operator controls.
 
 ### SERVICE-002 — 2026-11-26T07:00:14Z — macOS per-user operator supervision
 

@@ -10,7 +10,9 @@ Before production use, define a deliberate helper upgrade and shutdown procedure
 
 ## 2. Make observations resumable and bounded
 
-Add a protocol handshake/capability response and a snapshot with a durable event cursor. Provide paged project, version, run, and event queries; a bounded live-output stream with sequence numbers, explicit gaps, and backpressure; and a way to reconstruct or neutralize terminal state after a view reconnects. Today `live_output` consumes a service queue, so two windows could compete for bytes. Raw transcript access and masked retained views must remain distinct, and a lost subscription must never imply a successful command.
+The socket now has bounded `events_page` reads over durable per-run sequence numbers and independent `live_output_page` reads over a masked 8 MiB in-memory ring. Live pages have a stream ID, frame sequences, and explicit eviction gaps; two clients no longer consume each other's live view. The legacy `live_output` response remains available for AppKit. See [ADR 0012](../decisions/0012-operator-observation-cursors.md) and [validation](../validation/operator-observation-cursors.md).
+
+Still needed: a protocol handshake/capability response, paged project/version/run and full-detail queries, push or bounded long-poll delivery with backpressure, and terminal-state reconstruction or neutralization after reconnect. The live ring disappears on service restart or run completion; durable events and the retained masked transcript provide recovery context, not a replayable terminal stream. Raw transcript access and masked views remain distinct, and a lost observation must never imply a successful command.
 
 ## 3. Support concurrent frontends
 

@@ -150,8 +150,21 @@ enum Command {
     RunDetail {
         run_id: String,
     },
+    EventsPage {
+        run_id: String,
+        #[serde(default)]
+        after_sequence: u64,
+        limit: u32,
+    },
     LiveOutput {
         run_id: String,
+    },
+    LiveOutputPage {
+        run_id: String,
+        stream_id: Option<String>,
+        #[serde(default)]
+        after_sequence: u64,
+        max_bytes: u32,
     },
     MaskedTranscript {
         run_id: String,
@@ -522,11 +535,65 @@ impl Bridge {
                 "manual_intervals": self.engine.list_manual_intervals(&run_id).map_err(display)?,
                 "annotations": self.engine.list_annotations(&run_id).map_err(display)?,
             })),
+            Command::EventsPage {
+                run_id,
+                after_sequence,
+                limit,
+            } => {
+                if !(1..=100).contains(&limit) {
+                    return Err("event page limit must be between 1 and 100".into());
+                }
+                let run = self.engine.get_run(&run_id).map_err(display)?;
+                let mut events = self
+                    .engine
+                    .list_events_after(&run_id, after_sequence, limit + 1)
+                    .map_err(display)?;
+                let has_more = events.len() > limit as usize;
+                events.truncate(limit as usize);
+                let next_sequence = events.last().map_or(after_sequence, |event| event.sequence);
+                Ok(json!({
+                    "run": run,
+                    "events": events,
+                    "next_sequence": next_sequence,
+                    "has_more": has_more,
+                }))
+            }
             Command::LiveOutput { run_id } => {
                 let batch = self.engine.take_live_output(&run_id).map_err(display)?;
                 Ok(json!({
                     "bytes_base64": base64::engine::general_purpose::STANDARD.encode(batch.bytes),
                     "older_bytes_dropped_from_live_view": batch.older_bytes_dropped_from_live_view,
+                }))
+            }
+            Command::LiveOutputPage {
+                run_id,
+                stream_id,
+                after_sequence,
+                max_bytes,
+            } => {
+                if !(16 * 1024..=128 * 1024).contains(&max_bytes) {
+                    return Err(
+                        "live output page size must be between 16384 and 131072 bytes".into(),
+                    );
+                }
+                let page = self
+                    .engine
+                    .read_live_output_page(
+                        &run_id,
+                        stream_id.as_deref(),
+                        after_sequence,
+                        max_bytes as usize,
+                    )
+                    .map_err(display)?;
+                Ok(json!({
+                    "stream_id": page.stream_id,
+                    "first_available_sequence": page.first_available_sequence,
+                    "next_sequence": page.next_sequence,
+                    "gap": page.gap,
+                    "frames": page.frames.into_iter().map(|frame| json!({
+                        "sequence": frame.sequence,
+                        "bytes_base64": base64::engine::general_purpose::STANDARD.encode(frame.bytes),
+                    })).collect::<Vec<_>>(),
                 }))
             }
             Command::MaskedTranscript { run_id } => {

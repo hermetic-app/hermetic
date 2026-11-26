@@ -726,6 +726,40 @@ impl ExecutionStore {
             .collect()
     }
 
+    pub fn list_events_after(
+        &self,
+        run_id: &str,
+        after_sequence: u64,
+        limit: u32,
+    ) -> Result<Vec<RunEventRecord>, StoreError> {
+        let mut statement = self.connection.prepare(
+            "SELECT run_id, sequence, kind, observed_at, payload_json
+             FROM run_events WHERE run_id = ?1 AND sequence > ?2
+             ORDER BY sequence LIMIT ?3",
+        )?;
+        statement
+            .query_map(params![run_id, after_sequence, limit], |row| {
+                Ok((
+                    row.get::<_, String>(0)?,
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, String>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, String>(4)?,
+                ))
+            })?
+            .map(|row| {
+                let row = row?;
+                Ok(RunEventRecord {
+                    run_id: row.0,
+                    sequence: row.1,
+                    kind: row.2,
+                    observed_at: row.3,
+                    payload: serde_json::from_str(&row.4)?,
+                })
+            })
+            .collect()
+    }
+
     pub fn list_manual_intervals(
         &self,
         run_id: &str,
