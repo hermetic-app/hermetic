@@ -3684,3 +3684,34 @@ Verification:
 Limitations/blockers: the examples are deliberately representative rather than an exhaustive CLI registry; agents are instructed to inspect installed help or authoritative documentation when uncertain. Tool schemas and tool-call descriptions were not changed.
 
 Next action: no further work required for this increment.
+
+### MCP-GUIDE-005 — 2026-11-26T05:32:15Z — create explicitly requested missing projects
+
+Objective: tell paired agents when they may create a project whose user-requested name does not exist, while preventing silent creation from ambiguous or approximate matches.
+
+Status: complete.
+
+Decisions and rationale:
+
+- Permit creation only for an explicit requested name with no exact authorized match; require clarification for ambiguity, approximate matches, or uncertain lookup results to avoid duplicates.
+- Keep this cross-workflow behavior in initialization instructions and leave tool schemas and descriptions unchanged.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-mcp/src/main.rs` | Permitted `create_project` after an explicit name request has no exact authorized match, and required clarification for ambiguous, approximate, or uncertain matches. | Let agents satisfy clear user intent without silently creating likely duplicates. |
+| `crates/hermetic-mcp/tests/round_trip.rs` | Asserted that the official client receives both the creation permission and ambiguity guard. | Protect the initialization guidance contract. |
+| `WORKLOG.md` | Recorded the increment and validation. | Preserve Stage 06 maintenance evidence. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo fmt --all -- --check` | Rust workspace | Passed | Formatting compliant. |
+| `cargo test -p hermetic-mcp` | MCP bridge and official SDK round trip | Passed on retry | 2 tests passed. The first run had an unrelated timing-sensitive cleanup failure, `force kill requires an active attempt`; the unchanged test passed on immediate full-suite retry. |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers: project visibility remains client-grant scoped, so the instruction distinguishes an exact authorized-name miss from an uncertain lookup. Tool schemas and descriptions remain unchanged.
+
+Next action: no further work required for this increment.

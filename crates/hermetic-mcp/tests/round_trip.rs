@@ -75,6 +75,8 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     assert!(instructions.contains("service_unavailable"));
     assert!(instructions.contains("bash hermetic:step id=<identifier>"));
     assert!(instructions.contains("validate_runbook"));
+    assert!(instructions.contains("no authorized project with that exact name exists"));
+    assert!(instructions.contains("Do not silently create a project for an ambiguous name"));
     assert!(instructions.contains("Command execution hygiene"));
     assert!(instructions.contains("git --no-pager diff"));
     assert!(instructions.contains("aws --no-cli-pager"));
