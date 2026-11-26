@@ -49,6 +49,31 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### NAV-UX-003 — 2026-11-26T02:40:53Z — update summary for selected history run
+
+Objective: keep the central run summary synchronized with the retained run selected in either
+history tab.
+
+Status: complete at 2026-11-26T02:41:39Z.
+
+Planned scope: populate the run/state/attempt/manual-interval/capture summary from retained run
+detail, reject stale detail and transcript responses after rapid selection changes, then format,
+build, and run native checks.
+
+Actual changes and decisions:
+
+- Updated the central summary from the selected retained run's detail response, including its
+  abbreviated ID, lifecycle/advancement, attempt count, manual-interval count, and capture state.
+- Resets the summary to **No run selected** when the active history scope has no selection.
+- Added selected-run identity checks to both detail and masked-transcript callbacks so a slower
+  response for a previous selection cannot overwrite the newly selected run's summary or reader.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 23 native tests passed.
+
 ### NAV-UX-002 — 2026-11-26T02:23:25Z — split session and project run history
 
 Objective: make session-relative run evidence the default while retaining an explicit project-wide

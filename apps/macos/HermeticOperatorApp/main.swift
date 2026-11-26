@@ -2143,18 +2143,29 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func loadHistory() {
     guard let runID = selectedHistoryRunID else {
+      historyLabel.stringValue = "No run selected"
       renderPlainReader("No retained run is available.")
       return
     }
     request(["type": "run_detail", "run_id": runID]) { [weak self] value in
-      guard let self else { return }
+      guard let self, selectedHistoryRunID == runID else { return }
       let detail = dictionary(value)
+      let run = dictionary(detail["run"] as Any)
+      let attempts = dictionaries(detail["attempts"] as Any)
+      let intervals = dictionaries(detail["manual_intervals"] as Any)
+      let capture = string(run, "capture_state")
+      let captureIncomplete = capture == "failed" || capture == "incomplete"
+      let captureLabel =
+        captureIncomplete ? "Capture \(capture), transcript incomplete" : "Capture \(capture)"
+      historyLabel.stringValue =
+        "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(string(run, "lifecycle"))/\(string(run, "advancement")) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(captureLabel)"
       let displayedDetail = OperatorDisplayFormat.uppercasingSystemIdentifiers(in: detail)
       let data = try? JSONSerialization.data(
         withJSONObject: displayedDetail, options: [.prettyPrinted, .sortedKeys])
       let history = data.flatMap { String(data: $0, encoding: .utf8) } ?? "History unavailable"
       self.renderPlainReader(self.boundedHistory(history))
       self.request(["type": "masked_transcript", "run_id": runID], reportErrors: false) { value in
+        guard self.selectedHistoryRunID == runID else { return }
         let encoded = dictionary(value)["bytes_base64"] as? String
         let bytes = encoded.flatMap { Data(base64Encoded: $0) } ?? Data()
         let transcript = String(decoding: bytes, as: UTF8.self)
