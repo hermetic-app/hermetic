@@ -1485,8 +1485,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     case .run:
       selectedHistoryRunID = node.id
       updateTerminalForHistorySelection()
-      mode.selectedSegment = 3
-      loadHistory()
+      selectReviewMode(3)
     default: break
     }
   }

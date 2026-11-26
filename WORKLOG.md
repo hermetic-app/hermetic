@@ -49,6 +49,30 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### NAV-UX-004 — 2026-11-26T03:14:34Z — complete history mode transition on run selection
+
+Objective: show the run summary and History action bar whenever a retained run is selected,
+regardless of the previously active central reader mode.
+
+Status: complete at 2026-11-26T03:15:17Z.
+
+Planned scope: route history-row selection through the same complete reader-mode transition as the
+top toolbar, preserving terminal transcript selection and avoiding duplicate history loads; then
+format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Replaced the partial `mode.selectedSegment = 3` plus direct history load with
+  `selectReviewMode(3)`, the shared transition used by the top toolbar and menu.
+- The shared transition immediately reveals the run summary/annotation/disclosure/cleanup action
+  bar and then loads the selected history once; historical terminal selection remains unchanged.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 24 native tests passed.
+
 ### TERM-UX-010 — 2026-11-26T02:57:49Z — read-only historical terminal transcript
 
 Objective: show the selected retained run in the terminal pane without replaying evidence through
