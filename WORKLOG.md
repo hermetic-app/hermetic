@@ -3653,3 +3653,34 @@ Limitations/blockers: specific unresolved concerns; distinguish missing tooling 
 Next action: exact next task or ready stage.
 
 Commit: optional real SHA if one exists; otherwise omit.
+
+### MCP-GUIDE-004 — 2026-11-26T05:28:25Z — discourage paged and interactive runbook commands
+
+Objective: extend the MCP initialization instructions with practical command-authoring guidance that prevents pagers and unintended interactive waits without changing tool schemas or descriptions.
+
+Status: complete.
+
+Decisions and rationale:
+
+- Put the guidance in the server-level agent instructions because it applies across runbook authoring, while leaving every tool-call description unchanged as requested.
+- Prefer documented command-specific no-pager mechanisms, require agents to verify uncertain syntax, and warn against broad flags or environment settings that could alter command semantics.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-mcp/src/main.rs` | Added command-execution hygiene to the initialization instructions, including no-pager precedence, known examples, bounded-output guidance, and semantic-safety cautions. | Help agents author unattended, reviewable steps without expanding any tool contract. |
+| `crates/hermetic-mcp/tests/round_trip.rs` | Asserted that an official MCP client receives the new guidance during initialization. | Keep the server-level instruction contract regression-tested. |
+| `WORKLOG.md` | Recorded scope, rationale, changes, and verification. | Preserve the Stage 06 maintenance history. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `cargo fmt --all -- --check` | Rust workspace | Passed | Formatting was already compliant. |
+| `cargo test -p hermetic-mcp` | MCP bridge and official SDK round trip | Passed outside the managed sandbox | 2 integration tests passed; the sandboxed attempt could not bind its temporary Unix socket (`Operation not permitted`). |
+| `git diff --check` | Repository changes | Passed | No whitespace errors. |
+
+Limitations/blockers: the examples are deliberately representative rather than an exhaustive CLI registry; agents are instructed to inspect installed help or authoritative documentation when uncertain. Tool schemas and tool-call descriptions were not changed.
+
+Next action: no further work required for this increment.

@@ -75,6 +75,10 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     assert!(instructions.contains("service_unavailable"));
     assert!(instructions.contains("bash hermetic:step id=<identifier>"));
     assert!(instructions.contains("validate_runbook"));
+    assert!(instructions.contains("Command execution hygiene"));
+    assert!(instructions.contains("git --no-pager diff"));
+    assert!(instructions.contains("aws --no-cli-pager"));
+    assert!(instructions.contains("Never invent a no-pager flag"));
     assert!(!instructions.contains("future operator disclosure snapshot"));
     let tools = client.list_all_tools().await?;
     let names: Vec<_> = tools.iter().map(|tool| tool.name.as_ref()).collect();
