@@ -3,6 +3,15 @@ import XCTest
 @testable import HermeticOperatorKit
 
 final class OperatorStateTests: XCTestCase {
+  func testHistoricalTranscriptNeutralizesControlsWithoutInterpretingTerminalState() {
+    let bytes = Array("before\rprogress".utf8) + [0x1B] + Array("[31mred".utf8) + [0x07, 0x0A]
+    XCTAssertEqual(
+      HistoricalTranscriptFormat.readable(bytes),
+      "before\nprogress␛[31mred␇\n")
+    XCTAssertEqual(
+      HistoricalTranscriptFormat.readable(Array("line\r\nnext".utf8)), "line\nnext")
+  }
+
   func testTerminalAutoRevealOccursOnlyOnceForEachLiveRun() {
     var state = TerminalAutoRevealState()
     XCTAssertFalse(state.shouldReveal(runID: "run-1", isLive: false))

@@ -49,6 +49,44 @@ This is the durable implementation record. Keep objectives and plans separate fr
 
 ## Change entries
 
+### TERM-UX-010 — 2026-11-26T02:57:49Z — read-only historical terminal transcript
+
+Objective: show the selected retained run in the terminal pane without replaying evidence through
+the live terminal emulator, and disclose the run currently shown there.
+
+Status: complete at 2026-11-26T03:01:02Z.
+
+Planned scope: add a terminal-styled read-only transcript surface, neutralize retained control
+characters, switch between live and historical surfaces by selected run, label the displayed mode
+and run, bind terminal disclosure to the displayed run, preserve the live emulator and input gate,
+cover formatting/state behavior, update documentation, then format, build, and run native checks.
+
+Actual changes and decisions:
+
+- Added a black, monospaced, selectable, read-only Historical Transcript surface alongside the
+  untouched SwiftTerm live emulator. Selecting a retained non-active run reveals and sizes the
+  terminal pane, loads its masked transcript, and labels the pane with its abbreviated run ID.
+- Historical bytes are displayed chronologically rather than replayed: carriage returns become
+  line breaks and C0/DEL controls use visible control pictures, so ANSI and other terminal controls
+  cannot hide or rearrange retained evidence.
+- Historical mode disables manual input and live run actions, shows only contextual disclosure when
+  the run has a completed attempt, and prevents live polling from overwriting the historical
+  toolbar state. The live emulator continues receiving hidden output while history is inspected.
+- Selecting the active run or preparing a new run restores the real Live Terminal and binds the
+  displayed run ID accordingly. Terminal-toolbar disclosure now always targets
+  `terminalDisplayedRunID`, whether live/finished or historical, rather than an unrelated History
+  selection.
+- Clears historical disclosure and shows a selection prompt when the history scope has no run;
+  retains the existing central History reader independently.
+- Added unit coverage for CR/CRLF normalization and visible control neutralization, and updated the
+  operator guide with live/historical behavior and disclosure targeting.
+
+Verification:
+
+- Strict Swift formatting and `git diff --check` passed.
+- `./scripts/build-macos.sh && ./scripts/smoke-macos.sh` passed; the foundation harness, operator
+  bridge smoke, and all 24 native tests passed.
+
 ### DISC-UX-009 — 2026-11-26T02:47:56Z — disclose from finished terminal toolbar
 
 Objective: let the operator disclose a just-finished run directly from the Live Terminal toolbar

@@ -445,6 +445,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private let findings = NSTextField(wrappingLabelWithString: "No version selected")
   private let status = NSTextField(wrappingLabelWithString: "Starting local operator service…")
   private let terminal = TerminalView(frame: .zero)
+  private let historicalTranscript = NSTextView()
+  private let historicalTranscriptScroll = NSScrollView()
+  private let terminalTitleLabel = NSTextField(labelWithString: "Live Terminal")
   private let terminalSizeButton = NSButton(
     image: NSImage(), target: nil, action: nil)
   private var disclosurePreviewWindow: NSWindow?
@@ -496,6 +499,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var selectedVersion: [String: Any] = [:]
   private var comparison: [String: Any] = [:]
   private var activeRunID: String?
+  private var terminalDisplayedRunID: String?
+  private var showingHistoricalTranscript = false
   private var selectedHistoryRunID: String?
   private var activeRunIsLive = false
   private var terminalAutoRevealState = TerminalAutoRevealState()
@@ -628,18 +633,54 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     terminal.setAccessibilityLabel("Masked live terminal output")
     terminal.translatesAutoresizingMaskIntoConstraints = false
+    historicalTranscript.isEditable = false
+    historicalTranscript.isSelectable = true
+    historicalTranscript.isRichText = false
+    historicalTranscript.frame = NSRect(x: 0, y: 0, width: 800, height: 400)
+    historicalTranscript.minSize = NSSize(width: 0, height: 0)
+    historicalTranscript.maxSize = NSSize(
+      width: CGFloat.greatestFiniteMagnitude, height: CGFloat.greatestFiniteMagnitude)
+    historicalTranscript.font = .monospacedSystemFont(ofSize: 12, weight: .regular)
+    historicalTranscript.backgroundColor = .black
+    historicalTranscript.textColor = .white
+    historicalTranscript.textContainerInset = NSSize(width: 8, height: 8)
+    historicalTranscript.isVerticallyResizable = true
+    historicalTranscript.isHorizontallyResizable = false
+    historicalTranscript.autoresizingMask = [.width]
+    historicalTranscript.textContainer?.widthTracksTextView = true
+    historicalTranscript.setAccessibilityLabel("Read-only masked historical terminal transcript")
+    historicalTranscriptScroll.hasVerticalScroller = true
+    historicalTranscriptScroll.drawsBackground = true
+    historicalTranscriptScroll.backgroundColor = .black
+    historicalTranscriptScroll.documentView = historicalTranscript
+    historicalTranscriptScroll.isHidden = true
+    historicalTranscriptScroll.translatesAutoresizingMaskIntoConstraints = false
+    let terminalSurface = NSView()
+    terminalSurface.addSubview(terminal)
+    terminalSurface.addSubview(historicalTranscriptScroll)
+    NSLayoutConstraint.activate([
+      terminal.leadingAnchor.constraint(equalTo: terminalSurface.leadingAnchor),
+      terminal.trailingAnchor.constraint(equalTo: terminalSurface.trailingAnchor),
+      terminal.topAnchor.constraint(equalTo: terminalSurface.topAnchor),
+      terminal.bottomAnchor.constraint(equalTo: terminalSurface.bottomAnchor),
+      historicalTranscriptScroll.leadingAnchor.constraint(equalTo: terminalSurface.leadingAnchor),
+      historicalTranscriptScroll.trailingAnchor.constraint(equalTo: terminalSurface.trailingAnchor),
+      historicalTranscriptScroll.topAnchor.constraint(equalTo: terminalSurface.topAnchor),
+      historicalTranscriptScroll.bottomAnchor.constraint(equalTo: terminalSurface.bottomAnchor),
+    ])
     terminalSizeButton.target = self
     terminalSizeButton.action = #selector(toggleTerminalSize)
     terminalSizeButton.bezelStyle = .texturedRounded
     terminalSizeButton.controlSize = .small
     updateTerminalSizeButton()
-    let terminalBody = NSStackView(views: [terminal, buildManualRunToolbar()])
+    let terminalBody = NSStackView(views: [terminalSurface, buildManualRunToolbar()])
     terminalBody.orientation = .vertical
     terminalBody.spacing = 4
-    terminal.setContentHuggingPriority(.defaultLow, for: .vertical)
-    terminal.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
+    terminalSurface.setContentHuggingPriority(.defaultLow, for: .vertical)
+    terminalSurface.setContentCompressionResistancePriority(.defaultLow, for: .vertical)
     let terminalContainer = labeledPane(
-      title: "Live Terminal", content: terminalBody, titleAccessory: terminalSizeButton)
+      title: "Live Terminal", content: terminalBody, titleAccessory: terminalSizeButton,
+      headingField: terminalTitleLabel)
     let terminalSplitItem = NSSplitViewItem(viewController: viewController(terminalContainer))
     terminalSplitItem.minimumThickness = terminalCompactMinimumHeight
     terminalSplitItem.canCollapse = true
@@ -716,9 +757,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func labeledPane(
-    title: String, content: NSView, titleAccessory: NSView? = nil, titleFontSize: CGFloat = 12
+    title: String, content: NSView, titleAccessory: NSView? = nil, titleFontSize: CGFloat = 12,
+    headingField: NSTextField? = nil
   ) -> NSView {
-    let heading = NSTextField(labelWithString: title)
+    let heading = headingField ?? NSTextField(labelWithString: title)
+    heading.stringValue = title
     heading.font = .systemFont(ofSize: titleFontSize, weight: .semibold)
     heading.textColor = .secondaryLabelColor
     let titleView: NSView
@@ -1003,7 +1046,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     primaryRunAction.controlSize = .small
     primaryRunAction.isHidden = true
     terminalDiscloseButton.target = self
-    terminalDiscloseButton.action = #selector(discloseActiveRun)
+    terminalDiscloseButton.action = #selector(discloseDisplayedRun)
     terminalDiscloseButton.bezelStyle = .rounded
     terminalDiscloseButton.controlSize = .small
     terminalDiscloseButton.isHidden = true
@@ -1059,6 +1102,44 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       controls.widthAnchor.constraint(equalTo: stack.widthAnchor),
     ])
     return background
+  }
+
+  private func showHistoricalTranscript(
+    runID: String, text: String, disclosureAvailable: Bool
+  ) {
+    showingHistoricalTranscript = true
+    terminalDisplayedRunID = runID
+    terminal.isHidden = true
+    historicalTranscriptScroll.isHidden = false
+    historicalTranscript.string = text
+    historicalTranscript.scrollToBeginningOfDocument(nil)
+    terminalTitleLabel.stringValue =
+      "Historical Transcript — \(OperatorDisplayFormat.identifier(runID).prefix(8))"
+    manual.isEnabled = false
+    resume.isEnabled = false
+    primaryRunAction.isHidden = true
+    for view in secondaryRunActions.arrangedSubviews {
+      secondaryRunActions.removeArrangedSubview(view)
+      view.removeFromSuperview()
+    }
+    moreRunActions.isHidden = true
+    terminalDiscloseButton.isHidden = !disclosureAvailable
+    terminalDiscloseButton.isEnabled = disclosureAvailable
+    runStateLabel.stringValue = "Read-only retained transcript"
+    runStateLabel.textColor = .secondaryLabelColor
+    showTerminalRestoringSize()
+  }
+
+  private func showLiveTerminal() {
+    showingHistoricalTranscript = false
+    terminalDisplayedRunID = activeRunID
+    historicalTranscriptScroll.isHidden = true
+    terminal.isHidden = false
+    terminalTitleLabel.stringValue =
+      activeRunID.map {
+        "Live Terminal — \(OperatorDisplayFormat.identifier($0).prefix(8))"
+      } ?? "Live Terminal"
+    manual.isEnabled = state.serviceAvailable
   }
 
   private func inspectorSection(title: String, views: [NSView]) -> NSView {
@@ -1403,6 +1484,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       runbookChanged()
     case .run:
       selectedHistoryRunID = node.id
+      updateTerminalForHistorySelection()
       mode.selectedSegment = 3
       loadHistory()
     default: break
@@ -1422,6 +1504,16 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var selectedHistoryTabIndex: Int {
     guard let selected = historyTabView.selectedTabViewItem else { return 0 }
     return historyTabView.indexOfTabViewItem(selected)
+  }
+
+  private func updateTerminalForHistorySelection() {
+    guard let runID = selectedHistoryRunID else { return }
+    if runID == activeRunID {
+      showLiveTerminal()
+    } else {
+      showHistoricalTranscript(
+        runID: runID, text: "Loading retained transcript…", disclosureAvailable: false)
+    }
   }
 
   func showSettings() {
@@ -2153,6 +2245,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     guard let runID = selectedHistoryRunID else {
       historyLabel.stringValue = "No run selected"
       renderPlainReader("No retained run is available.")
+      if showingHistoricalTranscript {
+        terminalDisplayedRunID = nil
+        historicalTranscript.string = "Select a retained run to view its masked transcript."
+        terminalTitleLabel.stringValue = "Historical Transcript"
+        terminalDiscloseButton.isHidden = true
+        terminalDiscloseButton.isEnabled = false
+      }
       return
     }
     request(["type": "run_detail", "run_id": runID]) { [weak self] value in
@@ -2161,6 +2260,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       let run = dictionary(detail["run"] as Any)
       let attempts = dictionaries(detail["attempts"] as Any)
       let intervals = dictionaries(detail["manual_intervals"] as Any)
+      let disclosureAvailable = attempts.contains { $0["ended_at"] is String }
       let capture = string(run, "capture_state")
       let captureIncomplete = capture == "failed" || capture == "incomplete"
       let captureLabel =
@@ -2177,6 +2277,12 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         let encoded = dictionary(value)["bytes_base64"] as? String
         let bytes = encoded.flatMap { Data(base64Encoded: $0) } ?? Data()
         let transcript = String(decoding: bytes, as: UTF8.self)
+        if runID != self.activeRunID {
+          self.showHistoricalTranscript(
+            runID: runID,
+            text: HistoricalTranscriptFormat.readable(Array(bytes)),
+            disclosureAvailable: disclosureAvailable)
+        }
         self.renderPlainReader(
           self.boundedHistory(
             history + "\n\n--- MASKED TRANSCRIPT (best effort exact known values) ---\n"
@@ -2301,6 +2407,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       runHistoryPopup.indexOfSelectedItem < runs.count
     else { return }
     selectedHistoryRunID = string(runs[runHistoryPopup.indexOfSelectedItem], "id")
+    updateTerminalForHistorySelection()
     if mode.selectedSegment == 3 { loadHistory() }
   }
 
@@ -2498,9 +2605,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     beginDisclosure(for: runID)
   }
 
-  @objc private func discloseActiveRun() {
-    guard let runID = activeRunID else {
-      status.stringValue = "No finished terminal run is available to disclose"
+  @objc private func discloseDisplayedRun() {
+    guard let runID = terminalDisplayedRunID else {
+      status.stringValue = "No terminal run is available to disclose"
       return
     }
     beginDisclosure(for: runID)
@@ -3214,6 +3321,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       guard let self else { return }
       let run = dictionary(value)
       activeRunID = string(run, "id")
+      showLiveTerminal()
       selectedHistoryRunID = activeRunID
       activeRunIsLive = true
       currentCWD = cwdField.stringValue
@@ -3342,6 +3450,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func renderRunActions(_ availability: RunActionAvailability) {
+    if showingHistoricalTranscript { return }
     runStateLabel.stringValue = availability.status
     runStateLabel.textColor =
       availability.status.contains("off script") ? .systemOrange : .secondaryLabelColor

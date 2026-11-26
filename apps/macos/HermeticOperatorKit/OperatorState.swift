@@ -1,5 +1,29 @@
 import Foundation
 
+public enum HistoricalTranscriptFormat {
+  public static func readable(_ bytes: [UInt8]) -> String {
+    var output: [UInt8] = []
+    var index = 0
+    while index < bytes.count {
+      let byte = bytes[index]
+      if byte == 13 {
+        output.append(10)
+        if index + 1 < bytes.count, bytes[index + 1] == 10 { index += 1 }
+      } else if byte == 10 || byte == 9 {
+        output.append(byte)
+      } else if byte < 32 {
+        output.append(contentsOf: String(UnicodeScalar(0x2400 + UInt32(byte))!).utf8)
+      } else if byte == 127 {
+        output.append(contentsOf: "␡".utf8)
+      } else {
+        output.append(byte)
+      }
+      index += 1
+    }
+    return String(decoding: output, as: UTF8.self)
+  }
+}
+
 public enum ReviewPresentationMode: Int, CaseIterable, Equatable, Sendable {
   case source
   case fullDiff

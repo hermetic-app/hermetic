@@ -191,6 +191,12 @@ Disabling the checkbox does not undo anything entered. Password keystrokes are n
 
 Use **Session History** in the Run History sidebar to inspect runs belonging to the currently selected session, or switch to **All History** for every retained run in the selected project. Choose a run, then select the **History** reader mode. Hermetic shows retained run/attempt/event evidence followed by a best-effort masked transcript. The viewer is bounded at 2 MiB; the underlying retained evidence is not truncated by that display limit.
 
+Selecting a retained run also replaces the terminal surface with a clearly labelled, read-only
+**Historical Transcript**. This view displays the best-effort masked chronological transcript with
+terminal controls made visible rather than interpreted. It cannot accept input. Selecting the
+active run restores the real Live Terminal, while **Disclose…** in the terminal toolbar always
+targets the run named in the terminal title.
+
 Enter a note in **Annotation** and choose **Add** to attach operator context to the run history. Notes are operator evidence; they do not change source, approval, or agent-visible public status.
 
 ## Release, export, and retain results
