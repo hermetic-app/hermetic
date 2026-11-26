@@ -47,8 +47,48 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
 | FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; operator socket prototype begun | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md) and [ADR 0010](docs/decisions/0010-shared-operator-service.md). |
 | SERVICE-01 | Share the Rust operator dispatcher across frontend transports; preserve the existing AppKit bridge and add a versioned, authenticated local service prototype. | Accepted for first post-release slice | [ADR 0010](docs/decisions/0010-shared-operator-service.md) and SERVICE-001. |
+| TAURI-01 | Prototype a macOS read-only React/Tauri frontend over the shared operator socket; keep credentials and an explicit read-request allowlist in Rust. | Accepted for first Tauri slice | TAURI-001 and [Tauri prototype validation](docs/validation/tauri-macos-prototype.md). |
 
 ## Change entries
+
+### TAURI-001 — 2026-11-26T06:33:23Z — macOS Tauri operator prototype
+
+Objective: build the first macOS Tauri/React frontend against the shared Rust operator socket and document the backend work required for live terminal and execution parity.
+
+Status: complete for the read-only macOS prototype.
+
+Planned scope: pin a Tauri 2/React/Vite toolchain; implement a Rust-only credential and socket client with a read-only command allowlist; provide project, runbook, immutable version, diff, and run-history navigation; exercise a synthetic local service; document supervision, event cursors, multi-client transport, and AppKit migration as next backend changes. This slice will not add approval, manual input, disclosure, or live PTY presentation.
+
+Decisions and rationale:
+
+- Tauri's Rust process is a narrow client of the existing operator socket. The webview can invoke only typed read requests; it never receives the credential or a generic operator command tunnel. The service remains the sole owner of run state, approval policy, metadata, and PTY effects.
+- Use plain text for stored Markdown and service-produced diffs. The prototype does not independently parse executable fences or render arbitrary Markdown HTML; extracted steps and hashes come from the Rust snapshot.
+- Keep the fixture disposable and synthetic. The launcher seeds an inert demo through the established bridge, starts a fake-secret service, and closes it with the app. A separate installed supervisor and interactive xterm.js path belong to later backend slices, recorded in [the Tauri backend roadmap](docs/future/tauri-operator-backend.md).
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `apps/tauri/package.json`, lockfile, Vite/TypeScript config, `src-tauri/Cargo.toml` and lockfile, Tauri config/capability/icon | Added a pinned, isolated Tauri 2 + React 19 macOS project with local-only development URL, a single window, CSP, and reused Hermetic artwork. | Build the first real frontend without changing existing engine crates or AppKit packaging. |
+| `apps/tauri/src-tauri/src/main.rs` | Added a typed read-only operator socket client with version/request correlation, private socket/credential checks, bounded responses, and blocking IPC off the UI thread. | Keep operator credentials and transport policy in Rust, away from JavaScript. |
+| `apps/tauri/src/main.tsx`, `src/style.css` | Added project/session/runbook navigation, immutable version selection, exact source, Rust-produced diffs and executable steps, version inspector, scoped run history, refresh, and unavailable-service state. | Test useful Tauri presentation against the real service contract. |
+| `scripts/run-tauri-prototype.sh`, `.gitignore` | Added a disposable fake-secret launcher for development or unsigned local app, and ignored generated frontend/Tauri output. | Make the prototype inspectable without touching the user's normal database or Keychain. |
+| `apps/tauri/README.md`, `docs/future/tauri-operator-backend.md`, `docs/validation/tauri-macos-prototype.md`, root `README.md` | Documented setup, manual UI evidence, and the ordered service supervision, replay/cursor, concurrency, AppKit migration, action, and xterm.js work. | Keep prototype claims and next backend dependencies explicit. |
+
+Verification:
+
+| Command or manual procedure | Platform/target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `npm ci --offline --no-audit --no-fund` and `npm run build` in `apps/tauri` | arm64 macOS, Node 24.21.0, npm 11.19.0 | Passed | [Tauri validation](docs/validation/tauri-macos-prototype.md). |
+| `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked` and `cargo clippy --manifest-path apps/tauri/src-tauri/Cargo.toml --locked -- -D warnings` | Rust 1.90.0, macOS | Passed | Same report. |
+| `npm run tauri build -- --bundles app` | arm64 macOS local unsigned app | Passed | 9.63 MiB bundle; same report. |
+| `./scripts/run-tauri-prototype.sh --bundle`, macOS accessibility inspection and screenshot | Disposable fake-secret local service | Passed for connected navigation, source, version switch, diff, steps, and offline error presentation | Same report. |
+| `cargo fmt --manifest-path apps/tauri/src-tauri/Cargo.toml -- --check`, `sh -n scripts/run-tauri-prototype.sh`, `git diff --check` | Modified files | Passed | Same report. |
+
+Limitations: Tauri operator actions, xterm.js, live/replayable output, production service supervision, multiple-window behavior, signing, notarization, and clean-target testing are not implemented. The fixture has no runs, so populated run history was not manually verified in Tauri. Only macOS was exercised. No existing Rust engine or shell crate behavior was changed.
+
+Next action: implement supervised service startup and bounded reconnectable event/output cursors, then add Tauri live output and operator actions in authority groups while rerunning AppKit and service regression checks.
+
 
 ### SERVICE-001 — 2026-11-26T05:54:15Z — shared operator service boundary
 

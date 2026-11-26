@@ -34,4 +34,8 @@ Thumbs.db
 /.swiftpm/
 /DerivedData/
 /prototypes/macos-terminal/.build/
+/apps/tauri/node_modules/
+/apps/tauri/dist/
+/apps/tauri/src-tauri/target/
+/apps/tauri/src-tauri/gen/
 
