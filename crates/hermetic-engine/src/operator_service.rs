@@ -1616,6 +1616,9 @@ fn handle_socket_worker(
     credential: &str,
     owner_tx: &SyncSender<OwnerRequest>,
 ) -> Result<(), String> {
+    // macOS can inherit the listener's nonblocking mode on accepted sockets.
+    // A large reply otherwise stops after the socket's first writable chunk.
+    stream.set_nonblocking(false).map_err(display)?;
     stream
         .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(display)?;

@@ -4,4 +4,5 @@
 .terminal-warning{padding:10px 15px;background:#443428;color:#f4d1a8;border-bottom:1px solid #73583e;font-size:11px;line-height:1.45}
 .terminal-host{height:400px;overflow:auto;padding:10px}
 .terminal-host .xterm{height:100%}
+.terminal-input-status{padding:8px 15px;border-top:1px solid #304335;color:#b9d6bd;font-size:11px}
 .terminal-footnote{border-top:1px solid #304335;padding:9px 15px;color:#819a86;font-size:10px;line-height:1.4}

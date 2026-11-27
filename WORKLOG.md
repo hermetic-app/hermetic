@@ -57,8 +57,33 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-05 | Add typed review, prepare, and approval controls bound to the inspected immutable version and run revision. | Complete for first Tauri authority group | [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md), TAURI-005, and [validation](docs/validation/tauri-review-approval.md). |
 | SERVICE-05 | Move AppKit onto the supervised protocol 2 operator service so AppKit and Tauri share one effect/controller owner. | Complete for the disposable macOS prototype | [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md), SERVICE-005, and [validation](docs/validation/shared-appkit-tauri-service.md). |
 | RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Accepted product direction | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
+| TAURI-06 | Route direct keyboard/paste through the Rust human-input gate, keep lifecycle effects typed and revision-bound, and leave protocol replies separate. | Complete for macOS prototype | [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md), TAURI-006, and [validation](docs/validation/tauri-manual-lifecycle.md). |
 
 ## Change entries
+
+### TAURI-006 — 2026-11-27T02:46:10Z — manual terminal input and run lifecycle controls
+
+Objective: let the Tauri operator use the shared supervised service for gated manual terminal input and explicit run lifecycle actions, with AppKit as the macOS behavioral reference.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Decision checkpoint: [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md) keeps lifecycle intent and retry requests typed, revision-bound, and in the existing nonsecret pending-effect journal. Keyboard and paste data are not persisted in the webview or automatically retried. The UI sends xterm direct-key and paste events as human input, never xterm's general data event, so terminal-generated replies cannot gain human-input origin. The Rust controller remains the final gate. An observed oversized socket response required a narrow shared-service fix.
+
+Actual changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `apps/tauri/src-tauri/src/main.rs` | Added typed intent, retry, and bounded human-input effect variants with run revision preconditions where required; retained credentials in Rust. | Expose the shared operator authority without an arbitrary command tunnel. |
+| `apps/tauri/src/operator-effects.ts`, `approval-controls.tsx`, `run-controls.tsx`, `run-controls.css` | Shared the nonsecret pending-effect journal across approval and run controls; added service-confirmed manual gate, explicit resume, cancel, retry, continue, skip, Finish, terminate, force-kill, and separate-run restart navigation. | Preserve exact-key retries, distinct lifecycle choices, and durable-state presentation. |
+| `apps/tauri/src/terminal-view.tsx`, `terminal-view.css`, `main.tsx` | Sent direct keyboard and paste to the human-input path only while the observed gate is on; bounded the in-memory input queue, stopped after uncertain delivery, and connected run controls to snapshots. | Prevent terminal-generated data from masquerading as human input and avoid silent duplicate writes. |
+| `crates/hermetic-engine/src/operator_service.rs`, `tests/operator_socket.rs` | Set accepted worker sockets to blocking mode and tested an oversized read, stale gate revision, and off-gate controller rejection. | The macOS fixture's event response was cut at 8192 bytes after several lifecycle events. |
+| `scripts/run-tauri-manual-fixture.sh`, ADR, validation, README and backend roadmap | Added a disposable interactive/failure fixture and recorded current behavior and remaining release work. | Keep this development slice repeatable and its claims bounded. |
+
+Verification: `npm run build` passed TypeScript and Vite; `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked` and Tauri Clippy passed; `cargo test -p hermetic-engine --test operator_socket --locked` passed both socket tests after the accepted-socket fix; `cargo fmt --all -- --check`, shell syntax, and `git diff --check` passed. Strict engine Clippy did not reach this crate because existing `collapsible_if` warnings in `hermetic-core` and `hermetic-service-supervision` fail the dependency check. In the disposable GUI fixture, off-gate input did not reach the shell, service-confirmed gate-on allowed pasted text and Return to complete the interactive read, manual-off required a separate resume, a failed step was retried as attempt 2, and Continue reached the next step. After rebuilding with the socket fix, a second fixture remained connected through 31 events and Finish reached durable `finished` with 34 events. See [validation](docs/validation/tauri-manual-lifecycle.md).
+
+Limits: IME, dynamic resize, terminal-generated protocol replies, high-rate paste/gate races, simultaneous competing UI actions, and clean-machine packaging are unverified. The UI exposed Cancel, Skip, Terminate, and Force Kill but the GUI fixture did not invoke them; service/controller tests cover their underlying intent semantics. The existing effect-receipt digest of short human-input commands needs a privacy review before beta. This is not a beta release.
+
+Next action: add Tauri environment editing as the next operator authority group, then disclosure/export and confirmed retention; separately validate remaining terminal behavior and supported-platform adapters before release.
 
 ### APPKIT-001 — 2026-11-27T02:20:02Z — supervised reference-client validation
 

@@ -1,0 +1,12 @@
+.run-controls{margin-top:18px;padding:14px;border:1px solid #3b5140;border-radius:8px;background:#1b2b21;color:#dbe9db}
+.run-controls-heading{display:flex;justify-content:space-between;gap:12px;font-size:13px}
+.run-controls-heading span{font-size:11px;color:#9eb8a3}
+.run-controls-state{font-size:12px;color:#c7dbca}
+.manual-toggle{display:flex;align-items:center;gap:8px;font-size:12px;font-weight:600}
+.manual-toggle input{accent-color:#7ebf88}
+.run-controls-help{font-size:11px;color:#9fb4a3;line-height:1.5}
+.run-control-buttons{display:flex;flex-wrap:wrap;gap:8px;margin-top:12px}
+.run-control-buttons button{padding:7px 11px;border:1px solid #63846a;border-radius:5px;background:#304b38;color:#e4f1e2;font-size:11px;cursor:pointer}
+.run-control-buttons button:hover:not(:disabled){background:#3a5a42}
+.run-control-buttons button:disabled{opacity:.45;cursor:not-allowed}
+.run-control-buttons .danger{border-color:#9d6358;background:#51332f;color:#f1b9ad}

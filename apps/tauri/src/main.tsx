@@ -5,6 +5,7 @@ import "./style.css";
 import "./run-observations.css";
 import "./approval-controls.css";
 import { ApprovalControls } from "./approval-controls";
+import { RunControls } from "./run-controls";
 
 type Project = { id: string; name: string };
 type Session = { id: string; title: string };
@@ -15,7 +16,7 @@ type Finding = { severity: string; message: string };
 type Version = { id: string; source: string; source_sha256: string; parser_version: string; created_at: string; author: { kind: string; display_name: string | null }; revision_explanation: string | null; suggested_initial_cwd: string | null; steps: Step[]; findings: Finding[]; parent_version_id: string | null };
 type DiffLine = { kind: "equal" | "added" | "removed"; text: string };
 type Comparison = { source_diff: DiffLine[]; commands_changed: boolean; prose_only_change: boolean; steps: { step_id: string; presence: string; execution_changed: boolean }[] };
-type Run = { id: string; version_id: string; lifecycle: string; advancement: string; created_at: string; finished_at: string | null; capture_state: string };
+type Run = { id: string; version_id: string; revision: number; lifecycle: string; controller_readiness: string; advancement: string; manual_enabled: boolean; created_at: string; finished_at: string | null; capture_state: string };
 type Attempt = { step_id: string; attempt_number: number; lifecycle: string; outcome: string | null; reported_status: number | null };
 type RunSnapshot = { run: Run; attempts: Attempt[] };
 type RunEvent = { sequence: number; kind: string; observed_at: string };
@@ -60,7 +61,7 @@ function RetainedTranscript({ runId }: { runId: string }) {
   </section>;
 }
 
-function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { runId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>> }) {
+function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate, onRestart }: { runId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>; onRestart: (versionId: string) => void }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [connection, setConnection] = useState("Connecting to run observations…");
@@ -111,12 +112,13 @@ function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { 
   }, [runId, refresh, onConnectionChange, onRunUpdate]);
 
   return <div className="run-detail">
-    <div className="eyebrow">RUN {short(runId)} · READ ONLY</div>
+    <div className="eyebrow">RUN {short(runId)} · SUPERVISED SERVICE</div>
     {snapshot ? <><h3>{snapshot.run.lifecycle}</h3><p>Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} · Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}</p>
       <div className="attempts">{snapshot.attempts.map(item => <div key={`${item.step_id}-${item.attempt_number}`}><strong>{item.step_id}</strong><span>Attempt {item.attempt_number}</span><span>{item.outcome ?? item.lifecycle}</span><span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span></div>)}</div>
     </> : <p>Loading durable run state…</p>}
     {connection && <div className="observation-alert">{connection} Last displayed state is retained for inspection; run status is unconfirmed until reconnection.</div>}
-    {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} /></React.Suspense>}
+    {snapshot && <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} onRestart={() => onRestart(snapshot.run.version_id)} />}
+    {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} inputEnabled={snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection} /></React.Suspense>}
     {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Retained output is available below as neutral text.</div>}
     {snapshot && <RetainedTranscript key={runId} runId={runId} />}
     <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
@@ -241,12 +243,12 @@ function App() {
           <div className="reader-body">{tab === "source" && <><div className="content-note">Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…</div><pre className="source">{version.source}</pre></>}
             {tab === "changes" && <>{comparison ? <><div className="content-note">Compared with parent version {short(version.parent_version_id ?? "")} · {comparison.commands_changed ? "Executable commands changed" : comparison.prose_only_change ? "Prose changed only" : "No command change"}</div><div className="diff">{comparison.source_diff.map((line, index) => <div key={index} className={`diff-line ${line.kind}`}><span>{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span><code>{line.text || " "}</code></div>)}</div></> : <div className="empty-panel">{version.parent_version_id ? "Loading comparison…" : "This is the first version of the runbook."}</div>}</>}
             {tab === "steps" && <>{version.steps.length ? version.steps.map(step => <article className="step-card" key={step.step_id}><div className="step-heading"><span className="step-index">{String(step.ordinal + 1).padStart(2, "0")}</span><strong>{step.step_id}</strong><span>BASH</span></div><pre>{step.execution_text}</pre><footer>Execution SHA-256 {step.execution_sha256.slice(0, 20)}…</footer></article>) : <div className="empty-panel">No executable steps in this version.</div>}{version.findings.map((finding, index) => <div className={`finding ${finding.severity}`} key={index}>{finding.severity}: {finding.message}</div>)}</>}
-            {tab === "runs" && <>{runbookRuns.length ? <div className="run-list">{runbookRuns.map(run => <button key={run.id} className={`run-row ${run.id === runId ? "active" : ""}`} onClick={() => setRunId(run.id)}><span className="run-id">{short(run.id)}</span><span>{run.lifecycle}</span><small>{date(run.created_at)}</small><span>›</span></button>)}</div> : <div className="empty-panel">No runs recorded for this runbook.</div>}{runId && <RunObservations key={runId} runId={runId} refresh={refresh} onConnectionChange={setRunOffline} onRunUpdate={setRuns} />}</>}
+            {tab === "runs" && <>{runbookRuns.length ? <div className="run-list">{runbookRuns.map(run => <button key={run.id} className={`run-row ${run.id === runId ? "active" : ""}`} onClick={() => setRunId(run.id)}><span className="run-id">{short(run.id)}</span><span>{run.lifecycle}</span><small>{date(run.created_at)}</small><span>›</span></button>)}</div> : <div className="empty-panel">No runs recorded for this runbook.</div>}{runId && <RunObservations key={runId} runId={runId} refresh={refresh} onConnectionChange={setRunOffline} onRunUpdate={setRuns} onRestart={id => { setVersionId(id); setTab("operator"); }} />}</>}
             {tab === "operator" && version.id === versionId && <ApprovalControls version={version} reviewed={!!selectedSummary?.reviewed} projectId={projectId} runId={runId} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)} onSelectRun={setRunId} />}
           </div></>}
           {!version && !error && <div className="empty-panel large">{runbookId ? "Loading immutable version…" : "Select a runbook from the sidebar."}</div>}
         </section>
-        <aside className="inspector"><div className="inspector-header"><div className="eyebrow">INSPECTOR</div><h2>Version details</h2></div>{version ? <><div className="inspector-block"><label>REVIEW STATE</label><div className={`review-badge ${selectedSummary?.reviewed ? "reviewed" : ""}`}>{selectedSummary?.reviewed ? "✓ Reviewed" : "○ Not reviewed"}</div><p>{selectedSummary?.reviewed ? "This immutable version was reviewed." : "Inspect Source and Steps, then use Review & approve to mark this exact version reviewed."}</p></div><div className="inspector-block"><label>VERSION ID</label><div className="mono wrap">{version.id}</div></div><div className="inspector-block"><label>SOURCE HASH</label><div className="mono wrap">{version.source_sha256}</div></div><div className="inspector-block"><label>PARSER</label><div className="mono">{version.parser_version}</div></div><div className="inspector-block"><label>VALIDATION</label><div className="detail-value">{selectedSummary?.valid ? "Valid" : "Has findings"} · {version.steps.length} executable {version.steps.length === 1 ? "step" : "steps"}</div></div>{version.revision_explanation && <div className="inspector-block"><label>REVISION NOTE</label><p>{version.revision_explanation}</p></div>}</> : <p className="inspector-empty">Select a version to inspect its stored metadata.</p>}<div className="scope-note">Operator prototype<br /><span>Review and exact approval are available in their own tab. Disclosure and terminal input remain in the Rust operator service.</span></div></aside>
+        <aside className="inspector"><div className="inspector-header"><div className="eyebrow">INSPECTOR</div><h2>Version details</h2></div>{version ? <><div className="inspector-block"><label>REVIEW STATE</label><div className={`review-badge ${selectedSummary?.reviewed ? "reviewed" : ""}`}>{selectedSummary?.reviewed ? "✓ Reviewed" : "○ Not reviewed"}</div><p>{selectedSummary?.reviewed ? "This immutable version was reviewed." : "Inspect Source and Steps, then use Review & approve to mark this exact version reviewed."}</p></div><div className="inspector-block"><label>VERSION ID</label><div className="mono wrap">{version.id}</div></div><div className="inspector-block"><label>SOURCE HASH</label><div className="mono wrap">{version.source_sha256}</div></div><div className="inspector-block"><label>PARSER</label><div className="mono">{version.parser_version}</div></div><div className="inspector-block"><label>VALIDATION</label><div className="detail-value">{selectedSummary?.valid ? "Valid" : "Has findings"} · {version.steps.length} executable {version.steps.length === 1 ? "step" : "steps"}</div></div>{version.revision_explanation && <div className="inspector-block"><label>REVISION NOTE</label><p>{version.revision_explanation}</p></div>}</> : <p className="inspector-empty">Select a version to inspect its stored metadata.</p>}<div className="scope-note">Operator prototype<br /><span>Review, approval, manual terminal input, and lifecycle controls use the shared Rust service. Disclosure and retention remain to be added here.</span></div></aside>
       </div>
     </main>
   </div>;

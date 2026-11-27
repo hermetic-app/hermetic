@@ -1,45 +1,15 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
+import { pendingStoragePrefix, savedPending, type ApprovalScope as Scope, type EffectEnvelope as Envelope, type OperatorEffect as Effect, type PendingOperatorEffect as Pending, type RunSettings as Settings, type VersionBinding as Binding } from "./operator-effects";
 
 type Step = { step_id: string; execution_sha256: string };
 type Version = { id: string; source_sha256: string; suggested_initial_cwd?: string | null; steps: Step[] };
-type Settings = {
-  environment_revision_id: string; shell_path: string; shell_version: string;
-  shell_flags: string[]; initial_cwd: string; timeout_ms: number | null;
-  private_home: boolean; tool_search_paths: string[]; host_passthrough_names: string[];
-  host_id: string; synthetic_disposable: boolean;
-};
 type Run = { id: string; version_id: string; revision: number; lifecycle: string; advancement: string; settings: Settings };
 type Attempt = { step_id: string };
 type Environment = { id: string; name: string; current_revision_id: string };
-type Binding = { source_sha256: string; ordered_steps: Step[] };
-type Scope = { scope: "one"; step_id: string } | { scope: "selected"; step_ids: string[] } | { scope: "all" };
-type Effect =
-  | { type: "mark_reviewed"; version_id: string; expected_version: Binding }
-  | { type: "prepare_run"; version_id: string; expected_version: Binding; environment_revision_id: string; initial_cwd: string; timeout_ms: number | null; private_home: boolean; tool_search_paths: string[]; host_passthrough_names: string[] }
-  | { type: "approve"; run_id: string; expected_run_revision: number; expected_version_id: string; expected_settings: Settings; scope: Scope };
-type Pending = { key: string; label: string; request: Effect };
-type Envelope = { ok: boolean; data?: unknown; error?: string };
-
-const pendingStoragePrefix = "hermetic.pendingOperatorEffect.v1:";
 const read = <T,>(request: object) => invoke<T>("operator_read", { request });
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const splitNames = (text: string) => text.split(/[,\n]/).map(part => part.trim()).filter(Boolean);
-
-function savedPending(): Pending | null {
-  try {
-    for (let index = 0; index < window.localStorage.length; index++) {
-      const key = window.localStorage.key(index);
-      if (key?.startsWith(pendingStoragePrefix)) {
-        const raw = window.localStorage.getItem(key);
-        if (raw) return JSON.parse(raw) as Pending;
-      }
-    }
-    return null;
-  } catch {
-    return null;
-  }
-}
 
 export function ApprovalControls({ version, reviewed, projectId, runId, refresh, onRefresh, onSelectRun }: {
   version: Version; reviewed: boolean; projectId: string; runId: string; refresh: number;
@@ -95,7 +65,7 @@ export function ApprovalControls({ version, reviewed, projectId, runId, refresh,
   };
   const environment = environments.find(item => item.id === environmentId);
   const availableSteps = version.steps.filter(step => !attemptedStepIds.includes(step.step_id));
-  const pendingOtherVersion = pending && pending.request.type !== "approve" && pending.request.version_id !== version.id;
+  const pendingOtherVersion = pending && "version_id" in pending.request && pending.request.version_id !== version.id;
 
   async function send(effect: Pending) {
     setBusy(true);

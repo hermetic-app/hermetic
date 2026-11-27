@@ -12,17 +12,30 @@ function decode(base64: string): Uint8Array {
   return Uint8Array.from(binary, character => character.charCodeAt(0));
 }
 
-export function TerminalView({ runId }: { runId: string }) {
+export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnabled: boolean }) {
   const host = useRef<HTMLDivElement>(null);
+  const terminalRef = useRef<Terminal | null>(null);
+  const inputEnabledRef = useRef(inputEnabled);
+  const inputFaultRef = useRef(false);
+  const inputGenerationRef = useRef(0);
   const [status, setStatus] = useState("Connecting to live output…");
   const [partial, setPartial] = useState(false);
+  const [inputStatus, setInputStatus] = useState("");
+
+  useEffect(() => {
+    inputEnabledRef.current = inputEnabled;
+    inputGenerationRef.current++;
+    if (!inputEnabled) inputFaultRef.current = false;
+    if (terminalRef.current) terminalRef.current.options.disableStdin = !inputEnabled || inputFaultRef.current;
+    setInputStatus(inputEnabled ? "Manual input enabled · focus the terminal to type or paste" : "Manual input off · keyboard and paste blocked");
+  }, [inputEnabled]);
 
   useEffect(() => {
     if (!host.current) return;
     const terminal = new Terminal({
       cols: 80,
       rows: 24,
-      disableStdin: true,
+      disableStdin: !inputEnabledRef.current,
       cursorBlink: false,
       scrollback: 1000,
       fontFamily: "ui-monospace, SFMono-Regular, Menlo, monospace",
@@ -31,12 +44,50 @@ export function TerminalView({ runId }: { runId: string }) {
       linkHandler: { activate: () => {} },
     });
     terminal.open(host.current);
+    terminalRef.current = terminal;
     let active = true;
     let timer: number | undefined;
     let streamId: string | null = null;
     let cursor = 0;
     let resyncToTail = false;
     let partialView = false;
+    let inputChain = Promise.resolve();
+    let queuedBytes = 0;
+
+    function humanInput(text: string) {
+      if (!active || !inputEnabledRef.current || inputFaultRef.current || !text) return;
+      const bytes = new TextEncoder().encode(text);
+      if (bytes.length > 4096 || queuedBytes + bytes.length > 8192) {
+        setInputStatus("Input queue limit reached. Wait for delivery, then type or paste again.");
+        return;
+      }
+      queuedBytes += bytes.length;
+      const generation = inputGenerationRef.current;
+      inputChain = inputChain.then(async () => {
+        queuedBytes -= bytes.length;
+        if (!active || !inputEnabledRef.current || inputFaultRef.current || generation !== inputGenerationRef.current) return;
+        try {
+          const encoded = btoa(String.fromCharCode(...bytes));
+          const reply = await invoke<{ ok: boolean; error?: string }>("operator_effect", {
+            request: { type: "human_input", run_id: runId, bytes_base64: encoded },
+            idempotencyKey: crypto.randomUUID(),
+          });
+          if (!reply.ok) throw new Error(reply.error ?? "service rejected human input");
+        } catch (reason) {
+          inputFaultRef.current = true;
+          terminal.options.disableStdin = true;
+          setInputStatus(`Input delivery is uncertain: ${reason instanceof Error ? reason.message : String(reason)}. Inspect the terminal, then turn manual input off and on before typing again.`);
+        }
+      });
+    }
+
+    const keySubscription = terminal.onKey(({ key }) => humanInput(key));
+    const paste = (event: ClipboardEvent) => {
+      event.preventDefault();
+      if (inputEnabledRef.current) humanInput(event.clipboardData?.getData("text/plain") ?? "");
+    };
+    host.current.addEventListener("paste", paste, true);
+    const hostElement = host.current;
 
     async function poll() {
       let delay = 500;
@@ -77,7 +128,7 @@ export function TerminalView({ runId }: { runId: string }) {
             applyingFrames = false;
             streamId = plan.cursor.streamId;
             cursor = plan.cursor.sequence;
-            setStatus(partialView ? "Partial live view" : "Live · read only");
+            setStatus(partialView ? "Partial live view" : "Live output");
             if (cursor < page.latest_sequence) delay = 0;
           }
         }
@@ -101,14 +152,18 @@ export function TerminalView({ runId }: { runId: string }) {
     return () => {
       active = false;
       if (timer !== undefined) window.clearTimeout(timer);
+      hostElement.removeEventListener("paste", paste, true);
+      keySubscription.dispose();
+      terminalRef.current = null;
       terminal.dispose();
     };
   }, [runId]);
 
-  return <section className="terminal-panel" aria-label="Read-only live terminal">
+  return <section className="terminal-panel" aria-label="Live terminal">
     <div className="terminal-heading"><strong>Live terminal</strong><span>{status}</span></div>
     {partial && <div className="terminal-warning">{partialMessage}</div>}
     <div className="terminal-host" ref={host} />
-    <div className="terminal-footnote">80 × 24 grid matches the controller's initial PTY size · best-effort masked live output · keyboard input and links disabled · closing this view does not affect the run</div>
+    <div className="terminal-input-status" role="status">{inputStatus}</div>
+    <div className="terminal-footnote">80 × 24 grid matches the controller's initial PTY size · best-effort masked live output · direct keyboard and paste use the human-input gate · terminal-generated protocol replies and links are disabled · closing this view does not affect the run</div>
   </section>;
 }

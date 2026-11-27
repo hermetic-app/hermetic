@@ -118,6 +118,34 @@ enum EffectRequest {
         expected_settings: Value,
         scope: ApprovalScope,
     },
+    Retry {
+        run_id: String,
+        expected_run_revision: u64,
+        step_id: String,
+    },
+    Intent {
+        run_id: String,
+        expected_run_revision: u64,
+        action: IntentAction,
+    },
+    HumanInput {
+        run_id: String,
+        bytes_base64: String,
+    },
+}
+
+#[derive(serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum IntentAction {
+    ManualOn,
+    ManualOff,
+    Resume,
+    Cancel,
+    Skip,
+    Continue,
+    Finish,
+    Terminate,
+    ForceKill,
 }
 
 fn private_file(path: &Path) -> Result<String, String> {
@@ -250,6 +278,11 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
 #[tauri::command]
 async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        if let EffectRequest::HumanInput { bytes_base64, .. } = &request
+            && (bytes_base64.is_empty() || bytes_base64.len() > 5_464)
+        {
+            return Err("terminal input must contain at most 4096 bytes".into());
+        }
         let paths = match service_lifecycle::override_paths()? {
             Some(paths) => paths,
             None => {
@@ -262,7 +295,9 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
         };
         let needs_operator = matches!(
             &request,
-            EffectRequest::MarkReviewed { .. } | EffectRequest::Approve { .. }
+            EffectRequest::MarkReviewed { .. }
+                | EffectRequest::Approve { .. }
+                | EffectRequest::Retry { .. }
         );
         let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
         if needs_operator {

@@ -253,6 +253,44 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             .unwrap()
             .contains("run revision changed")
     );
+    let stale_gate = call(
+        &socket,
+        &credential,
+        json!({"type": "intent", "run_id": run_id,
+            "action": "manual_on", "expected_run_revision": revision}),
+    );
+    assert_eq!(stale_gate["ok"], false);
+    assert!(
+        stale_gate["error"]
+            .as_str()
+            .unwrap()
+            .contains("run revision changed")
+    );
+    let blocked_input = call(
+        &socket,
+        &credential,
+        json!({"type": "human_input", "run_id": run_id, "bytes_base64": "eA=="}),
+    );
+    assert_eq!(blocked_input["ok"], true);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let events = call(
+            &socket,
+            &credential,
+            json!({"type": "events_page", "run_id": run_id, "after_sequence": 0, "limit": 100}),
+        );
+        assert_eq!(events["ok"], true);
+        if events["data"]["events"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|event| event["kind"] == "human_input_rejected")
+        {
+            break;
+        }
+        assert!(Instant::now() < deadline, "off-gate input was not rejected");
+        thread::sleep(Duration::from_millis(20));
+    }
     let invalid_page = call(
         &socket,
         &credential,
@@ -358,6 +396,23 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             .all(|pair| pair[0]["sequence"].as_u64().unwrap()
                 < pair[1]["sequence"].as_u64().unwrap())
     );
+
+    let large_version = call(
+        &socket,
+        &credential,
+        json!({"type": "submit_operator_version", "project_id": ids["project_id"],
+            "session_id": ids["session_id"], "runbook_id": ids["runbook_id"],
+            "markdown": format!("# Large source\n\n{}\n", "x".repeat(20_000)),
+            "explanation": "large socket response fixture", "operator_id": "fixture"}),
+    );
+    assert_eq!(large_version["ok"], true, "{large_version}");
+    let large_read = call(
+        &socket,
+        &credential,
+        json!({"type": "version", "version_id": large_version["data"]["receipt"]["version_id"]}),
+    );
+    assert_eq!(large_read["ok"], true);
+    assert!(serde_json::to_vec(&large_read).unwrap().len() > 8192);
 
     service.0.kill().unwrap();
     service.0.wait().unwrap();
