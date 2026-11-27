@@ -63,8 +63,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-09 | Pair MCP installations, manage exact project grants, and revoke access in Tauri while credential bytes stay in owner-only files. | Complete for macOS prototype | [ADR 0022](docs/decisions/0022-tauri-mcp-client-management.md), TAURI-009, and [validation](docs/validation/tauri-mcp-client-management.md). |
 | TAURI-10 | Expose retention policy, pressure, exact dependency plans, and digest-confirmed cleanup in Tauri while Rust remains the deletion authority. | Complete for macOS prototype | [ADR 0023](docs/decisions/0023-tauri-confirmed-retention.md), TAURI-010, and [validation](docs/validation/tauri-confirmed-retention.md). |
 | TAURI-11 | Reconcile competing and crash-window Tauri actions through shared-service preconditions, durable receipts, and exact-plan job lookup. | Complete for macOS prototype | [ADR 0024](docs/decisions/0024-tauri-fault-reconciliation.md), TAURI-011, and [validation](docs/validation/tauri-concurrent-faults.md). |
+| TAURI-12 | Verify packaged Tauri pending-effect recovery after an adapter reply loss and probe manual-gate and disclosure races. | Complete for macOS prototype | [ADR 0025](docs/decisions/0025-tauri-ipc-reply-loss-fixture.md), TAURI-012, and [validation](docs/validation/tauri-ipc-manual-disclosure-faults.md). |
 
 ## Change entries
+
+### TAURI-012 — 2026-11-27T05:14:11Z — UI reply-loss and manual/disclosure races
+
+Objective: exercise an effect reply lost between the Tauri Rust adapter and webview across app restart, plus competing manual-input and result-disclosure actions against one service.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: add a disposable, fake-secret-only one-shot reply-drop hook in the Tauri adapter; drive a harmless retention plan through the packaged UI, reopen, and retry its original key; extend focused socket fixtures for manual-gate and disclosure races while two packaged windows are open; fix actual reconciliation gaps and record exact evidence and limitations.
+
+Decision checkpoint: [ADR 0025](docs/decisions/0025-tauri-ipc-reply-loss-fixture.md) gates the one-shot Tauri adapter hook on a fake-secret runtime root, explicit external socket and credential paths, and `HERMETIC_TAURI_FIXTURE_DROP_PLAN_REPLY_ONCE=1`. It drops only a successful `plan_cleanup` reply after the service returns, creating a marker inside the fixture's private socket directory. The webview's existing nonsecret pending request and idempotency key are reused after app restart; no cleanup confirmation is injected or retried automatically.
+
+Actual changes: `apps/tauri/src-tauri/src/main.rs` adds the guarded one-shot reply-drop hook. `scripts/tauri-fault-fixture.py` adds `--ui-reply-loss` mode with a finished disposable run, sequential packaged windows, and a hook marker assertion; its normal mode now races release with client revocation and manual-gate closure with one input. `scripts/run-tauri-fault-fixture.sh` passes mode arguments through. The ADR, validation report, Tauri README, service contract, and backend roadmap describe the fixture and remaining gates. No production Rust domain or webview state-machine change was required.
+
+Verification: the unsigned packaged app built, `npm run build` passed through its build command, Tauri `cargo check` and Clippy with `--all-targets -- -D warnings` passed, `cargo test -p hermetic-engine --test operator_socket --locked` and `--test disclosure_retention --locked` passed (2 tests each), and Rust formatting, shell syntax, Python AST syntax, and diff whitespace checks passed. In the packaged UI, the first window displayed an unresolved plan after the synthetic adapter error; reopening retained that pending request; same-key Retry restored the exact plan; Keep everything left 191 transcript bytes. In the two-window socket fixture, release/revocation left at most one exact client-bound snapshot and denied further preview, one manual-gate request won, and input after gate closure was rejected. Both fixture roots were removed. See [validation](docs/validation/tauri-ipc-manual-disclosure-faults.md).
+
+Limits: competing manual and disclosure actions were sent by authenticated socket clients while packaged windows were open, not by simultaneous UI clicks. The adapter hook simulates one post-service reply loss, not arbitrary webview termination. The UI recovery used a read-only plan; uncertain destructive confirmation remains covered by the digest/job lookup and service tests rather than a packaged UI injection. The fake-secret service could not prepare a new run after restart in the first fixture layout, so the manual race was moved before restart; real Keychain restart remains unverified. Clean installation, signed packaging, and other platforms remain open. This is not a beta release.
+
+Next action: validate a clean macOS installation with real Keychain and the supervised helper, then close signing/notarization and target-matrix release gates. Preserve manual/disclosure simultaneous UI clicks as a smaller remaining fault check.
 
 ### TAURI-011 — 2026-11-27T04:45:00Z — concurrent and crash-window reconciliation
 

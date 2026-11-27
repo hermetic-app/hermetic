@@ -429,6 +429,11 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
 #[tauri::command]
 async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
+        let fixture_drop_plan_reply = matches!(&request, EffectRequest::PlanCleanup { .. })
+            && service_lifecycle::fake_secrets_requested()
+            && std::env::var_os("HERMETIC_OPERATOR_SOCKET").is_some()
+            && std::env::var_os("HERMETIC_OPERATOR_CREDENTIAL_FILE").is_some()
+            && std::env::var("HERMETIC_TAURI_FIXTURE_DROP_PLAN_REPLY_ONCE").as_deref() == Ok("1");
         if let EffectRequest::HumanInput { bytes_base64, .. } = &request
             && (bytes_base64.is_empty() || bytes_base64.len() > 5_464)
         {
@@ -459,7 +464,23 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
             message["operator_id"] = json!(format!("tauri:{operator}"));
         }
         message["idempotency_key"] = json!(idempotency_key);
-        call_service(&paths, message, false, true)
+        let reply = call_service(&paths, message, false, true)?;
+        if fixture_drop_plan_reply && reply["ok"] == true {
+            let marker = paths
+                .socket
+                .parent()
+                .ok_or("fixture socket has no parent")?
+                .join("tauri-plan-reply-dropped");
+            if std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(marker)
+                .is_ok()
+            {
+                return Err("fixture: operator reply dropped after the service recorded it".into());
+            }
+        }
+        Ok(reply)
     })
     .await
     .map_err(|_| "operator effect worker failed".to_string())?
