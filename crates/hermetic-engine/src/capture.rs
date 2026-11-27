@@ -274,6 +274,74 @@ impl EncryptedCaptureStore {
         Ok(output)
     }
 
+    /// Decrypt only chunks intersecting the requested raw tail. The caller may request
+    /// additional prefix bytes so masking can recognize a secret across the cut.
+    pub fn read_raw_tail_operator(
+        &self,
+        run_id: &str,
+        maximum_bytes: usize,
+    ) -> Result<(Zeroizing<Vec<u8>>, bool), CaptureError> {
+        if maximum_bytes == 0 || maximum_bytes > 128 * 1024 {
+            return Err(CaptureError::Invalid(
+                "transcript tail limit is invalid".into(),
+            ));
+        }
+        let total: u64 = self.connection.query_row(
+            "SELECT COALESCE(MAX(byte_end), 0) FROM transcript_chunks WHERE run_id = ?1",
+            [run_id],
+            |row| row.get(0),
+        )?;
+        let start = total.saturating_sub(maximum_bytes as u64);
+        let key = self.unwrap_key(run_id)?;
+        let mut statement = self.connection.prepare(
+            "SELECT chunk_sequence, byte_start, byte_end, relative_path, nonce, ciphertext_sha256 FROM transcript_chunks WHERE run_id = ?1 AND byte_end > ?2 ORDER BY chunk_sequence",
+        )?;
+        let rows = statement
+            .query_map(params![run_id, start], |row| {
+                Ok((
+                    row.get::<_, u64>(0)?,
+                    row.get::<_, u64>(1)?,
+                    row.get::<_, u64>(2)?,
+                    row.get::<_, String>(3)?,
+                    row.get::<_, Vec<u8>>(4)?,
+                    row.get::<_, String>(5)?,
+                ))
+            })?
+            .collect::<Result<Vec<_>, _>>()?;
+        let mut output = Zeroizing::new(Vec::with_capacity(maximum_bytes));
+        for (sequence, chunk_start, end, relative, nonce, expected_hash) in rows {
+            let mut ciphertext = Vec::new();
+            OpenOptions::new()
+                .read(true)
+                .open(self.root.join(&relative))
+                .map_err(|error| {
+                    if error.kind() == std::io::ErrorKind::NotFound {
+                        CaptureError::MissingChunk(relative.clone())
+                    } else {
+                        error.into()
+                    }
+                })?
+                .read_to_end(&mut ciphertext)?;
+            if hex_sha256(&ciphertext) != expected_hash {
+                return Err(CryptoError::Authentication.into());
+            }
+            let nonce: [u8; NONCE_BYTES] = nonce
+                .try_into()
+                .map_err(|_| CaptureError::Invalid("stored capture nonce is invalid".into()))?;
+            let plaintext = open(
+                &key,
+                &nonce,
+                chunk_aad(run_id, sequence, chunk_start, end).as_bytes(),
+                &ciphertext,
+            )?;
+            let skip = usize::try_from(start.saturating_sub(chunk_start)).map_err(|_| {
+                CaptureError::Invalid("transcript tail offset exceeds platform size".into())
+            })?;
+            output.extend_from_slice(&plaintext[skip..]);
+        }
+        Ok((output, start > 0))
+    }
+
     pub fn reconcile(&mut self) -> Result<ReconciliationReport, CaptureError> {
         let mut report = ReconciliationReport::default();
         if self.root.exists() {

@@ -127,6 +127,11 @@ fn launch_agent_bytes(
     );
     dictionary.insert("RunAtLoad".into(), Value::Boolean(true));
     dictionary.insert("KeepAlive".into(), Value::Boolean(true));
+    if fake && let Ok(bytes) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
+        let mut environment = Dictionary::new();
+        environment.insert("HERMETIC_FIXTURE_LIVE_RING_BYTES".into(), Value::String(bytes));
+        dictionary.insert("EnvironmentVariables".into(), Value::Dictionary(environment));
+    }
     let mut bytes = Vec::new();
     plist::to_writer_xml(&mut bytes, &Value::Dictionary(dictionary))
         .map_err(|_| "launch agent configuration could not be encoded")?;

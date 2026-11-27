@@ -67,6 +67,9 @@ enum ReadRequest {
         stream_id: Option<String>,
         after_sequence: u64,
     },
+    MaskedTranscriptTail {
+        run_id: String,
+    },
 }
 
 fn private_file(path: &Path) -> Result<String, String> {

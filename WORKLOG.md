@@ -52,8 +52,45 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-03 | Give operator clients independent durable event and bounded live-output cursors. | Accepted for service prototype | [ADR 0012](docs/decisions/0012-operator-observation-cursors.md), SERVICE-003, and [cursor validation](docs/validation/operator-observation-cursors.md). |
 | TAURI-02 | Show a reconnecting read-only run view with paged events, current attempts, and an explicit live-output gap state. | Accepted for macOS prototype | TAURI-002 and [run-view validation](docs/validation/tauri-run-observations.md). |
 | TAURI-03 | Render bounded masked live frames in a read-only xterm view and reset to a visibly partial state after an output gap. | Accepted for macOS prototype | [ADR 0013](docs/decisions/0013-tauri-read-only-terminal-recovery.md), TAURI-003, and [terminal validation](docs/validation/tauri-read-only-terminal.md). |
+| TAURI-04 | Bound retained transcript reads and render them as neutral text; make the live terminal grid match the controller's initial size and exercise adverse output in the real UI. | Accepted for macOS prototype | [ADR 0014](docs/decisions/0014-tauri-bounded-retained-terminal.md), TAURI-004, and [validation](docs/validation/tauri-retained-terminal-hardening.md). |
 
 ## Change entries
+
+### TAURI-004 — 2026-11-26T08:07:06Z — terminal hardening and retained output
+
+Objective: make the read-only Tauri terminal useful after run completion and verify its recovery behavior under actual output loss, while preserving the Rust-owned PTY and operator boundary.
+
+Status: complete for the read-only macOS terminal hardening slice; full-capacity throughput and later resize negotiation remain open.
+
+Planned scope: add a bounded masked and control-neutralized retained transcript tail, expose it through a narrow typed Tauri read, set xterm to the controller's initial 80×24 grid, and exercise synthetic overflow and control sequences in the real macOS UI. Document limits and evidence. No terminal input, resize effect, or operator controls.
+
+Decisions and rationale:
+
+- [ADR 0014](docs/decisions/0014-tauri-bounded-retained-terminal.md) keeps retained output out of xterm. A suffix cannot reconstruct screen state, so the Tauri view requests up to 64 KiB of masked, control-neutralized text only when the operator asks. The capture read decrypts intersecting authenticated chunks and reads prefix overlap for secrets split at the tail boundary. Overlap beyond 64 KiB fails the read instead of breaking its memory bound.
+- Match xterm's explicit 80×24 grid to the Rust controller's initial PTY size. Later cross-frontend resize needs a separate effect contract.
+- The real 8 MiB ring was impractical to overflow within the GUI fixture window. A fake-secret-only 64 KiB ring knob exercises the same production eviction and reset code without changing the normal 8 MiB service capacity. The first unpaced 9 MiB attempt closed a helper socket response; a paced attempt stayed up but did not evict within 45 seconds. Both remain performance evidence, not a passed throughput test.
+
+Actual code/documentation changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/capture.rs`, `lib.rs`, `operator_service.rs` | Added authenticated raw-tail selection, bounded best-effort masking and control neutralization, and typed `masked_transcript_tail` service response. | Expose recent retained context without decrypting a whole run or replaying a partial terminal stream. |
+| `apps/tauri/src-tauri/src/main.rs`, `src/main.tsx`, terminal and observation CSS | Allowed only the new typed tail read; added an on-demand retained text panel, explicit 80×24 xterm grid, and enough terminal height. | Keep the operator credential and PTY effects in Rust while making gap and post-run inspection usable. |
+| `crates/hermetic-engine/src/lib.rs`, Tauri `service_lifecycle.rs`, `scripts/run-tauri-observation-fixture.sh` | Added a fake-secret-only test ring capacity and a stress fixture with synthetic output, OSC 8, and HTML-like text. | Reach the real eviction branch in a bounded GUI test. |
+| `crates/hermetic-engine/tests/secure_capture.rs`, Tauri README, backend roadmap, ADR 0014, validation report | Covered chunk-boundary tails and masking; documented behavior, procedures, and limitations. | Make the tested contract reviewable. |
+
+Verification:
+
+| Command or manual procedure | Target | Outcome | Evidence/report |
+| --- | --- | --- | --- |
+| `npm run build` in `apps/tauri`; `cargo check -p hermetic-engine --locked`; `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked` | arm64 macOS | Passed | [Terminal hardening validation](docs/validation/tauri-retained-terminal-hardening.md). |
+| `cargo test -p hermetic-engine --test secure_capture --locked`; `cargo test -p hermetic-engine --test operator_socket --locked` | Engine and authenticated socket | Passed, 8 secure-capture and 1 socket test | Same report. |
+| `./scripts/run-tauri-observation-fixture.sh --stress`, two bundled windows, synthetic `finish` intent and screenshots | Disposable fake-secret LaunchAgent, 64 KiB fixture ring | Passed; eviction gap, persistent partial warning, resumed output, literal untrusted text, neutralized retained tail, post-finish retained panel, and clean fixture exit observed | Same report. |
+| `cargo clippy --manifest-path apps/tauri/src-tauri/Cargo.toml --locked -- -D warnings`; engine Clippy with recorded baseline allowances; `cargo fmt --all -- --check`; `sh -n scripts/run-tauri-observation-fixture.sh`; `git diff --check` | Modified Rust, shell, and docs | Passed | Same report. |
+
+Limits: the large-output stress attempts did not establish full 8 MiB overflow throughput or production backpressure. The UI fixture did not click an OSC link; its no-op link handler is a code boundary. Known-value masking remains best effort. The fixed grid does not follow resizes from another frontend. The service still serializes reads and effects; no input, approval, disclosure, or cleanup control was added to Tauri. Signing and clean-machine validation remain open.
+
+Next action: design concurrent read handling and effect idempotency at the operator socket before adding the first typed review/approval controls to Tauri.
 
 ### TAURI-003 — 2026-11-26T07:46:39Z — read-only terminal recovery slice
 

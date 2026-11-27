@@ -5,15 +5,20 @@ repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 temporary=$(mktemp -d /private/tmp/hermetic-tauri-observations.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_FAKE_SECRETS=1
+if [ "${1:-normal}" = "--stress" ]; then export HERMETIC_FIXTURE_LIVE_RING_BYTES=65536; fi
 executable="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype"
 first_pid=
 second_pid=
 
 cleanup() {
+  result=$?
   if [ -n "$first_pid" ]; then kill "$first_pid" 2>/dev/null || true; fi
   if [ -n "$second_pid" ]; then kill "$second_pid" 2>/dev/null || true; fi
   if [ -f "$temporary/launch-agent.plist" ]; then
     label=$(plutil -extract Label raw -o - "$temporary/launch-agent.plist")
+    if [ "$result" -ne 0 ]; then
+      launchctl print "gui/$(id -u)/$label" 2>/dev/null | rg 'state =|pid =|last exit code|runs =' || true
+    fi
     launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
   fi
   rm -rf "$temporary"
@@ -21,10 +26,12 @@ cleanup() {
 trap cleanup EXIT HUP INT TERM
 
 cd "$repository_root/apps/tauri"
-npm run tauri build -- --bundles app
+if [ "${HERMETIC_TAURI_SKIP_BUILD:-0}" != 1 ]; then
+  npm run tauri build -- --bundles app
+fi
 "$executable" --ensure-service
 
-python3 - "$temporary" <<'PY'
+python3 - "$temporary" "${1:-normal}" <<'PY'
 import json
 import pathlib
 import socket
@@ -33,6 +40,8 @@ import time
 import uuid
 
 root = pathlib.Path(sys.argv[1])
+mode = sys.argv[2]
+assert mode in ("normal", "--stress"), mode
 path = root / "ipc" / "operator.sock"
 credential = (root / "ipc" / "operator.credential").read_text()
 
@@ -48,16 +57,18 @@ def call(kind, **fields):
         while not response.endswith(b"\n"):
             chunk = client.recv(65536)
             if not chunk:
-                raise AssertionError("service closed before a response")
+                raise AssertionError(f"service closed before a {kind} response")
             response.extend(chunk)
     parsed = json.loads(response)
     assert parsed["request_id"] == request_id and parsed["ok"], parsed.get("error")
     return parsed["data"]
 
 ids = call("bootstrap_demo")
+script = ("printf 'started\\n'\nsleep 1\nprintf 'finished\\n'" if mode == "normal" else
+          "head -c 262144 /dev/zero\nsleep 15\nyes x | head -c 131072\nprintf '\\033]8;;https://example.invalid\\007untrusted-link\\033]8;;\\007\\n'\nprintf '<script>untrusted text</script>\\n'\nsleep 15")
 receipt = call("submit_operator_version", project_id=ids["project_id"],
                session_id=ids["session_id"], runbook_id=ids["runbook_id"],
-               markdown="# Observation fixture\n\n```bash hermetic:step id=observe\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n",
+               markdown=f"# Observation fixture\n\n```bash hermetic:step id=observe\n{script}\n```\n",
                explanation="synthetic observation fixture", operator_id="fixture")["receipt"]
 version_id = receipt["version_id"]
 call("mark_reviewed", version_id=version_id, operator_id="fixture")
@@ -66,9 +77,22 @@ run = call("prepare_run", version_id=version_id,
            initial_cwd=str(root))
 call("approve", run_id=run["id"], operator_id="fixture",
      scope={"scope": "one", "step_id": "observe"})
-time.sleep(2)
-detail = call("run_snapshot", run_id=run["id"])
-assert detail["attempts"][0]["reported_status"] == 0, detail
+if mode == "normal":
+    time.sleep(2)
+    detail = call("run_snapshot", run_id=run["id"])
+    assert detail["attempts"][0]["reported_status"] == 0, detail
+else:
+    deadline = time.monotonic() + 45
+    while time.monotonic() < deadline:
+        page = call("live_output_page", run_id=run["id"], stream_id=None,
+                    after_sequence=0, max_bytes=16384)
+        if page["gap"]:
+            print("fixture live output eviction gap observed", flush=True)
+            break
+        time.sleep(.2)
+    else:
+        detail = call("run_snapshot", run_id=run["id"])
+        raise AssertionError(f"fixture live ring did not evict output: first={page['first_available_sequence']} latest={page['latest_sequence']} lifecycle={detail['run']['lifecycle']} capture={detail['run']['capture_state']} attempts={detail['attempts']}")
 print("synthetic run ready:", run["id"], flush=True)
 PY
 

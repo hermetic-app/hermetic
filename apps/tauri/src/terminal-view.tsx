@@ -20,6 +20,8 @@ export function TerminalView({ runId }: { runId: string }) {
   useEffect(() => {
     if (!host.current) return;
     const terminal = new Terminal({
+      cols: 80,
+      rows: 24,
       disableStdin: true,
       cursorBlink: false,
       scrollback: 1000,
@@ -107,6 +109,6 @@ export function TerminalView({ runId }: { runId: string }) {
     <div className="terminal-heading"><strong>Live terminal</strong><span>{status}</span></div>
     {partial && <div className="terminal-warning">{partialMessage}</div>}
     <div className="terminal-host" ref={host} />
-    <div className="terminal-footnote">Best-effort masked live output · keyboard input and links disabled · closing this view does not affect the run</div>
+    <div className="terminal-footnote">80 × 24 grid matches the controller's initial PTY size · best-effort masked live output · keyboard input and links disabled · closing this view does not affect the run</div>
   </section>;
 }

@@ -31,7 +31,7 @@ compile_error!("the Stage 03 execution adapter currently supports macOS only");
 #[allow(clippy::missing_errors_doc)]
 mod macos {
     use std::collections::{HashMap, HashSet, VecDeque};
-    use std::fmt;
+    use std::fmt::{self, Write as _};
     use std::path::{Path, PathBuf};
     use std::process::{Command, Stdio};
     use std::sync::Arc;
@@ -256,6 +256,7 @@ mod macos {
         capture: Option<EncryptedCaptureStore>,
         capture_root: Option<PathBuf>,
         pending_capture: HashMap<String, CaptureHandle>,
+        live_output_capacity: usize,
     }
 
     impl ExecutionEngine {
@@ -278,6 +279,7 @@ mod macos {
                 capture: None,
                 capture_root: None,
                 pending_capture: HashMap::new(),
+                live_output_capacity: 8 * 1024 * 1024,
             })
         }
 
@@ -329,7 +331,14 @@ mod macos {
                 capture: Some(capture),
                 capture_root: Some(capture_root.to_path_buf()),
                 pending_capture: HashMap::new(),
+                live_output_capacity: 8 * 1024 * 1024,
             })
+        }
+
+        pub(crate) fn set_fixture_live_output_capacity(&mut self, bytes: usize) {
+            assert!(self.live.is_empty());
+            assert!((16 * 1024..=8 * 1024 * 1024).contains(&bytes));
+            self.live_output_capacity = bytes;
         }
 
         /// Create an immutable synthetic run snapshot without starting a shell.
@@ -779,6 +788,64 @@ mod macos {
             Ok(masked_view(&[&raw], masking_values))
         }
 
+        pub fn read_masked_transcript_tail(
+            &self,
+            run_id: &str,
+            maximum_bytes: usize,
+        ) -> Result<(String, bool), EngineError> {
+            if maximum_bytes == 0 || maximum_bytes > 64 * 1024 {
+                return Err(EngineError::InvalidIntent(
+                    "transcript tail limit is invalid".into(),
+                ));
+            }
+            let run = self.store.get_run(run_id)?;
+            let secrets = self.secrets.as_ref().ok_or_else(|| {
+                EngineError::InvalidIntent("secure environment resolution is unavailable".into())
+            })?;
+            let resolved = EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
+                .resolve_once(&run.settings.environment_revision_id)?;
+            let masking_values: Vec<Vec<u8>> = resolved
+                .masking_values
+                .iter()
+                .map(|value| value.to_vec())
+                .collect();
+            let overlap = masking_values
+                .iter()
+                .map(Vec::len)
+                .max()
+                .unwrap_or(1)
+                .saturating_sub(1);
+            if overlap > 64 * 1024 {
+                return Err(EngineError::InvalidIntent(
+                    "known masking value exceeds bounded transcript tail overlap".into(),
+                ));
+            }
+            let requested = maximum_bytes.checked_add(overlap).ok_or_else(|| {
+                EngineError::InvalidIntent("transcript tail limit overflowed".into())
+            })?;
+            let (raw, raw_truncated) = self
+                .capture
+                .as_ref()
+                .ok_or_else(|| {
+                    EngineError::InvalidIntent("encrypted capture is unavailable".into())
+                })?
+                .read_raw_tail_operator(run_id, requested)?;
+            let masked = masked_view(&[&raw], masking_values);
+            let selected = &masked[masked.len().saturating_sub(maximum_bytes)..];
+            let mut text = String::new();
+            for character in String::from_utf8_lossy(selected).chars() {
+                match character {
+                    '\n' | '\t' => text.push(character),
+                    value if value.is_control() => {
+                        write!(text, "\\u{{{:04X}}}", value as u32)
+                            .expect("writing to a String cannot fail");
+                    }
+                    value => text.push(value),
+                }
+            }
+            Ok((text, raw_truncated || masked.len() > maximum_bytes))
+        }
+
         /// Decrypt raw transcript bytes for the local operator surface only.
         ///
         /// # Errors
@@ -908,7 +975,7 @@ mod macos {
                         resume_target: AdvancementState::Automatic,
                         capture,
                         view_masker: StreamingMasker::new(masking_values),
-                        live_view: LiveOutputBuffer::new(8 * 1024 * 1024),
+                        live_view: LiveOutputBuffer::new(self.live_output_capacity),
                     },
                 );
             }

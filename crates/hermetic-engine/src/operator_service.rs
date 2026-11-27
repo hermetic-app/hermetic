@@ -172,6 +172,9 @@ enum Command {
     MaskedTranscript {
         run_id: String,
     },
+    MaskedTranscriptTail {
+        run_id: String,
+    },
     AddAnnotation {
         run_id: String,
         operator_id: String,
@@ -290,9 +293,20 @@ impl Bridge {
         } else {
             Arc::new(KeychainSecretStore::new("com.hermetic.operator"))
         };
-        let engine =
+        let mut engine =
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
                 .map_err(|error| error.to_string())?;
+        if fake {
+            if let Ok(value) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
+                let bytes = value
+                    .parse::<usize>()
+                    .map_err(|_| "invalid fixture ring size")?;
+                if !(16 * 1024..=8 * 1024 * 1024).contains(&bytes) {
+                    return Err("invalid fixture ring size".into());
+                }
+                engine.set_fixture_live_output_capacity(bytes);
+            }
+        }
         ResultService::open(&database, &capture_root, Arc::clone(&secrets))
             .and_then(|service| service.resume_confirmed_jobs().map(|_| ()))
             .map_err(display)?;
@@ -613,6 +627,17 @@ impl Bridge {
                     .map_err(display)?;
                 Ok(json!({
                     "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+                    "masking": "best_effort_exact_known_values",
+                }))
+            }
+            Command::MaskedTranscriptTail { run_id } => {
+                let (text, truncated) = self
+                    .engine
+                    .read_masked_transcript_tail(&run_id, 64 * 1024)
+                    .map_err(display)?;
+                Ok(json!({
+                    "text": text,
+                    "truncated": truncated,
                     "masking": "best_effort_exact_known_values",
                 }))
             }

@@ -245,6 +245,13 @@ fn immutable_environments_resolve_rotation_only_for_new_shells_and_capture_is_en
         run.advancement == AdvancementState::AwaitingApproval
     });
     let first_raw = engine.read_raw_transcript(&first.id).unwrap();
+    let (tail, truncated) = engine
+        .read_masked_transcript_tail(&first.id, 64 * 1024)
+        .unwrap();
+    assert!(!truncated);
+    assert!(tail.contains("one:***"));
+    assert!(!tail.contains("stage04-sentinel-old"));
+    assert!(tail.contains("\\u{001B}"));
     assert!(
         first_raw
             .windows(b"one:stage04-sentinel-old".len())
@@ -531,6 +538,9 @@ fn sustained_capture_is_ordered_and_memory_and_io_faults_are_bounded() {
     );
     let raw = capture.read_raw_operator(&synthetic.id).unwrap();
     assert_eq!(raw.len(), 128 * 4096);
+    let (tail, truncated) = capture.read_raw_tail_operator(&synthetic.id, 4097).unwrap();
+    assert!(truncated);
+    assert_eq!(&*tail, &raw[raw.len() - 4097..]);
     for sequence in 0_u32..128 {
         let start = sequence as usize * 4096;
         assert_eq!(&raw[start..start + 4], &sequence.to_be_bytes());

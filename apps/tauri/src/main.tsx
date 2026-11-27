@@ -27,13 +27,36 @@ type ReadRequest =
   | { type: "compare"; before_id: string; after_id: string }
   | { type: "runs"; project_id: string; session_id: string | null }
   | { type: "run_snapshot"; run_id: string }
-  | { type: "events_page"; run_id: string; after_sequence: number; limit: number };
+  | { type: "events_page"; run_id: string; after_sequence: number; limit: number }
+  | { type: "masked_transcript_tail"; run_id: string };
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
 const short = (id: string) => id.slice(0, 8).toUpperCase();
 const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
 const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
 const TerminalView = React.lazy(() => import("./terminal-view").then(module => ({ default: module.TerminalView })));
+
+function RetainedTranscript({ runId }: { runId: string }) {
+  const [result, setResult] = useState<{ text: string; truncated: boolean } | null>(null);
+  const [status, setStatus] = useState("");
+  useEffect(() => { setResult(null); setStatus(""); }, [runId]);
+  async function load() {
+    setStatus("Loading retained output…");
+    try {
+      const next = await read<{ text: string; truncated: boolean }>({ type: "masked_transcript_tail", run_id: runId });
+      setResult(next);
+      setStatus("");
+    } catch (reason) {
+      setStatus(`Retained output unavailable: ${errorText(reason)}`);
+    }
+  }
+  return <section className="retained-transcript" aria-label="Retained transcript tail">
+    <div className="retained-heading"><strong>Retained output</strong><button type="button" onClick={() => void load()}>{result ? "Refresh tail" : "Show last 64 KiB"}</button></div>
+    <p>Plain text from encrypted capture · known secrets masked on a best-effort basis · terminal controls shown as text</p>
+    {status && <div className="observation-note">{status}</div>}
+    {result && <>{result.truncated && <div className="observation-note">Earlier retained bytes are omitted from this view.</div>}<pre className="retained-text">{result.text || "(No retained output)"}</pre></>}
+  </section>;
+}
 
 function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { runId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>> }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
@@ -92,7 +115,8 @@ function RunObservations({ runId, refresh, onConnectionChange, onRunUpdate }: { 
     </> : <p>Loading durable run state…</p>}
     {connection && <div className="observation-alert">{connection} Last displayed state is retained for inspection; run status is unconfirmed until reconnection.</div>}
     {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} /></React.Suspense>}
-    {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Run events remain available; historical terminal bytes are not replayed into this view.</div>}
+    {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Retained output is available below as neutral text.</div>}
+    {snapshot && <RetainedTranscript key={runId} runId={runId} />}
     <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
     {olderHidden && <div className="observation-note">Showing the latest 200 events in this window.</div>}
     {events.length ? <div className="event-list">{events.map(event => <div className="event-row" key={event.sequence}><span>#{event.sequence}</span><strong>{event.kind.replaceAll("_", " ")}</strong><time>{date(event.observed_at)}</time></div>)}</div> : <p>No events loaded yet.</p>}
