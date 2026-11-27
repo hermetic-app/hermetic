@@ -124,8 +124,8 @@ function RunObservations({ runId, projectId, refresh, onConnectionChange, onRunU
     {snapshot && <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} onRestart={() => onRestart(snapshot.run.version_id)} />}
     {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} inputEnabled={snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection} /></React.Suspense>}
     {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Retained output is available below as neutral text.</div>}
-    {snapshot && <RetainedTranscript key={runId} runId={runId} />}
-    {snapshot && <ResultControls key={runId} runId={runId} projectId={projectId} />}
+    {snapshot && <RetainedTranscript runId={runId} />}
+    {snapshot && <ResultControls runId={runId} projectId={projectId} />}
     <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
     {olderHidden && <div className="observation-note">Showing the latest 200 events in this window.</div>}
     {events.length ? <div className="event-list">{events.map(event => <div className="event-row" key={event.sequence}><span>#{event.sequence}</span><strong>{event.kind.replaceAll("_", " ")}</strong><time>{date(event.observed_at)}</time></div>)}</div> : <p>No events loaded yet.</p>}

@@ -64,8 +64,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-10 | Expose retention policy, pressure, exact dependency plans, and digest-confirmed cleanup in Tauri while Rust remains the deletion authority. | Complete for macOS prototype | [ADR 0023](docs/decisions/0023-tauri-confirmed-retention.md), TAURI-010, and [validation](docs/validation/tauri-confirmed-retention.md). |
 | TAURI-11 | Reconcile competing and crash-window Tauri actions through shared-service preconditions, durable receipts, and exact-plan job lookup. | Complete for macOS prototype | [ADR 0024](docs/decisions/0024-tauri-fault-reconciliation.md), TAURI-011, and [validation](docs/validation/tauri-concurrent-faults.md). |
 | TAURI-12 | Verify packaged Tauri pending-effect recovery after an adapter reply loss and probe manual-gate and disclosure races. | Complete for macOS prototype | [ADR 0025](docs/decisions/0025-tauri-ipc-reply-loss-fixture.md), TAURI-012, and [validation](docs/validation/tauri-ipc-manual-disclosure-faults.md). |
+| TAURI-13 | Validate a fresh isolated packaged macOS helper with the real Keychain and restart decryption. | Complete for one development host | [ADR 0026](docs/decisions/0026-isolated-real-keychain-fixture.md), TAURI-013, and [validation](docs/validation/tauri-real-keychain-install.md). |
 
 ## Change entries
+
+### TAURI-013 — 2026-11-27T05:25:51Z — isolated real-Keychain supervised install
+
+Objective: validate a fresh packaged Tauri and supervised-helper flow using the real macOS Keychain, while keeping every test item and file separate from the normal Hermetic installation.
+
+Status: complete for an isolated runtime on one macOS development host.
+
+Planned scope: add a tightly guarded fixture-only Keychain service namespace because the current fixed master-key account would otherwise collide with the normal app; launch an isolated non-fake supervised helper; verify first provisioning, private files/socket, a synthetic encrypted run and retained transcript across helper restart, and bounded cleanup of only fixture items. Record exact host evidence and clean-target limits.
+
+Decision checkpoint: [ADR 0026](docs/decisions/0026-isolated-real-keychain-fixture.md) derives a fixture-only Keychain service name from an exact `/private/tmp/hermetic-tauri-keychain.*` runtime root. The supervisor adds it only with the explicit real-Keychain fixture flag and no fake secrets. The helper accepts only the fixture service-name shape; normal launches still use `com.hermetic.operator`. The fixture removes only its derived item.
+
+Actual changes: `hermetic-service-supervision` guards and passes the fixture namespace through the LaunchAgent; `hermetic-engine` selects it in the helper. `scripts/run-tauri-keychain-fixture.sh` and `tauri-keychain-fixture.py` build and drive a fresh, private, supervised runtime, harmless encrypted run, killed-helper recovery, and exact cleanup. Two sibling run-view components shared one React key and retained-output cards multiplied during polling; `apps/tauri/src/main.tsx` removes those redundant keys. The ADR, validation report, Tauri README, service contract, backend roadmap, and root README record the evidence and boundaries.
+
+Verification: the unsigned packaged app built. The real-Keychain fixture passed on the macOS development host: first provisioning with an exact-item Keychain assertion, `0700` runtime/helper and `0600` credential/plist permissions, completed run exit 0, retained transcript decryption before and after forced helper restart, a new prepared run after restart, and removal of the exact fixture root and Keychain item. `npm run build`, Tauri `cargo check` and strict Clippy, `cargo test -p hermetic-engine --test operator_socket --locked` (2 tests), Rust formatting, fixture shell/Python syntax, and diff whitespace checks passed. The first sandboxed GUI launch aborted, so host GUI runs used the approved unsandboxed fixture command. See [validation](docs/validation/tauri-real-keychain-install.md).
+
+Limits: this was a fresh runtime on an existing user and login Keychain, not a clean-machine or clean-account install. A first packaged UI window showed the completed run, but after the duplicate-key fix the computer-use window attached to the host's normal service configuration despite fixture socket overrides; the visual recheck remains open. Signing, notarization, Keychain prompts on another account, supported-target packaging, and simultaneous UI fault clicks remain open. This is not a beta release.
+
+Next action: bind a packaged UI validation window to the disposable fixture and recheck retained-output polling, then run clean-account/clean-target signed-package validation before beta. Preserve Linux and Windows backend adapters as separate target work.
 
 ### TAURI-012 — 2026-11-27T05:14:11Z — UI reply-loss and manual/disclosure races
 

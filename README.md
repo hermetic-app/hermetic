@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** The earlier AppKit implementation passed all 26 product criteria on one tested arm64 macOS host as a local unsigned candidate. It has never been publicly released. Tauri is now the sole planned release frontend; AppKit remains a macOS reference client for the shared Rust service. Tauri is still a prototype and needs fault-path, clean-install, and platform validation before beta. See [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md), the historical [acceptance matrix](docs/validation/acceptance-matrix.md), and [AppKit candidate report](docs/validation/stage-08-release-candidate.md).
+**Current status:** The earlier AppKit implementation passed all 26 product criteria on one tested arm64 macOS host as a local unsigned candidate. It has never been publicly released. Tauri is now the sole planned release frontend; AppKit remains a macOS reference client for the shared Rust service. Tauri is still a prototype. An isolated real-Keychain and supervised-helper fixture passed on one development host; clean-target, signed distribution, remaining UI fault, and platform validation are still needed before beta. See [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md), the historical [acceptance matrix](docs/validation/acceptance-matrix.md), and [Tauri Keychain validation](docs/validation/tauri-real-keychain-install.md).
 
 ## Intended behavior
 

@@ -104,6 +104,11 @@ fn service_label(root: &Path) -> String {
     format!("com.hermetic.operator.prototype.{suffix}")
 }
 
+fn fixture_keychain_service(root: &Path) -> String {
+    let digest = Sha256::digest(root.as_os_str().as_bytes());
+    format!("com.hermetic.operator.fixture.{}", hex_prefix(&digest[..8]))
+}
+
 fn hex_prefix(bytes: &[u8]) -> String {
     let mut output = String::with_capacity(bytes.len() * 2);
     for byte in bytes {
@@ -118,6 +123,7 @@ fn launch_agent_bytes(
     root: &Path,
     paths: &ServicePaths,
     fake: bool,
+    keychain_service: Option<&str>,
 ) -> Result<Vec<u8>, String> {
     let mut arguments = vec![
         helper.to_string_lossy().into_owned(),
@@ -136,6 +142,10 @@ fn launch_agent_bytes(
     ];
     if fake {
         arguments.push("--fake-secrets".into());
+    }
+    if let Some(service) = keychain_service {
+        arguments.push("--fixture-keychain-service".into());
+        arguments.push(service.into());
     }
     let mut dictionary = Dictionary::new();
     dictionary.insert("Label".into(), Value::String(label.into()));
@@ -217,6 +227,24 @@ pub fn ensure_service(
     if !root.is_absolute() {
         return Err("operator runtime root must be absolute".into());
     }
+    let keychain_service = if std::env::var("HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE").as_deref()
+        == Ok("1")
+    {
+        let disposable_name = root
+            .file_name()
+            .and_then(|name| name.to_str())
+            .is_some_and(|name| name.starts_with("hermetic-tauri-keychain."));
+        if fake
+            || test_runtime_root().as_deref() != Some(root)
+            || root.parent() != Some(Path::new("/private/tmp"))
+            || !disposable_name
+        {
+            return Err("real-Keychain fixture requires an isolated temporary runtime root".into());
+        }
+        Some(fixture_keychain_service(root))
+    } else {
+        None
+    };
     private_directory(root)?;
     let ipc = root.join("ipc");
     private_directory(&ipc)?;
@@ -229,7 +257,14 @@ pub fn ensure_service(
     let target = format!("{domain}/{label}");
     let helper = installed_helper(root, bundled_helper_path)?;
     let plist_path = root.join("launch-agent.plist");
-    let configuration = launch_agent_bytes(&label, &helper, root, &paths, fake)?;
+    let configuration = launch_agent_bytes(
+        &label,
+        &helper,
+        root,
+        &paths,
+        fake,
+        keychain_service.as_deref(),
+    )?;
     ensure_plist(&plist_path, &configuration)?;
     if !launchctl(&["print", &target])? {
         if !launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])?

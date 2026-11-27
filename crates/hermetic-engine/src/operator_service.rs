@@ -481,11 +481,14 @@ impl Bridge {
         credential_root: PathBuf,
         mcp_socket: Option<PathBuf>,
         fake: bool,
+        keychain_service: Option<String>,
     ) -> Result<Self, String> {
         let secrets: Arc<dyn SecretStore> = if fake {
             Arc::new(FakeSecretStore::new())
         } else {
-            Arc::new(KeychainSecretStore::new("com.hermetic.operator"))
+            Arc::new(KeychainSecretStore::new(
+                keychain_service.unwrap_or_else(|| "com.hermetic.operator".into()),
+            ))
         };
         let mut engine =
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
@@ -1261,6 +1264,7 @@ pub fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or_else(|| "capture root is required".to_string())?;
     let mut fake = false;
+    let mut keychain_service = None;
     let mut mcp_socket = None;
     let mut credential_root = None;
     let mut operator_socket = None;
@@ -1268,6 +1272,18 @@ pub fn run() -> Result<(), String> {
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--fake-secrets" => fake = true,
+            "--fixture-keychain-service" => {
+                let service = arguments
+                    .next()
+                    .ok_or_else(|| "--fixture-keychain-service requires a name".to_string())?;
+                let suffix = service
+                    .strip_prefix("com.hermetic.operator.fixture.")
+                    .ok_or_else(|| "invalid fixture Keychain service".to_string())?;
+                if suffix.len() != 16 || !suffix.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+                    return Err("invalid fixture Keychain service".into());
+                }
+                keychain_service = Some(service);
+            }
             "--mcp-socket" => {
                 mcp_socket = Some(
                     arguments
@@ -1309,12 +1325,16 @@ pub fn run() -> Result<(), String> {
             .unwrap_or_else(|| std::path::Path::new("."))
             .join("mcp-clients")
     });
+    if fake && keychain_service.is_some() {
+        return Err("fixture Keychain service cannot be combined with fake secrets".into());
+    }
     let mut bridge = Bridge::open(
         database.clone(),
         capture_root,
         credential_root,
         mcp_socket.clone(),
         fake,
+        keychain_service,
     )?;
     if let Some(socket) = mcp_socket {
         std::thread::Builder::new()
