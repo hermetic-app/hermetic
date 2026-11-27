@@ -95,6 +95,95 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         ids["environment_revision_id"]
     );
     assert!(choices["data"][0].get("variables").is_none());
+    let synthetic_secret = "SYNTHETIC_ENVIRONMENT_VALUE_27";
+    let created_environment = call(
+        &socket,
+        &credential,
+        json!({"type": "create_environment", "project_id": ids["project_id"],
+        "name": "tauri fixture", "entries": [
+            {"name": "API_TEST", "value": synthetic_secret, "secret": true},
+            {"name": "MODE_TEST", "value": "first", "secret": false}
+        ]}),
+    );
+    assert_eq!(created_environment["ok"], true);
+    let environment_id = created_environment["data"][0]["id"].as_str().unwrap();
+    let first_revision = created_environment["data"][0]["current_revision_id"]
+        .as_str()
+        .unwrap();
+    let descriptors = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_descriptors", "project_id": ids["project_id"]}),
+    );
+    assert_eq!(descriptors["ok"], true);
+    let selected = descriptors["data"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .find(|item| item["environment"]["id"] == environment_id)
+        .unwrap();
+    assert!(selected["variables"].to_string().contains("API_TEST"));
+    assert!(!selected.to_string().contains(synthetic_secret));
+    assert!(!selected.to_string().contains("first"));
+    let edited_environment = call(
+        &socket,
+        &credential,
+        json!({"type": "edit_environment", "environment_id": environment_id,
+        "expected_current_revision_id": first_revision,
+        "entries": [
+            {"name": "API_TEST", "value": "", "secret": true, "preserve_existing": true},
+            {"name": "MODE_TEST", "value": "second", "secret": false}
+        ]}),
+    );
+    assert_eq!(edited_environment["ok"], true);
+    let second_revision = edited_environment["data"]["id"].as_str().unwrap();
+    assert_ne!(first_revision, second_revision);
+    let stale_environment = call(
+        &socket,
+        &credential,
+        json!({"type": "duplicate_environment", "environment_id": environment_id,
+            "expected_current_revision_id": first_revision, "name": "stale copy"}),
+    );
+    assert_eq!(stale_environment["ok"], false);
+    assert!(
+        stale_environment["error"]
+            .as_str()
+            .unwrap()
+            .contains("environment revision changed")
+    );
+    let duplicate = call(
+        &socket,
+        &credential,
+        json!({"type": "duplicate_environment", "environment_id": environment_id,
+            "expected_current_revision_id": second_revision, "name": "tauri copy"}),
+    );
+    assert_eq!(duplicate["ok"], true);
+    let copied_id = duplicate["data"][0]["id"].as_str().unwrap();
+    let plan = call(
+        &socket,
+        &credential,
+        json!({"type": "plan_delete_environment", "environment_id": copied_id,
+            "expected_current_revision_id": duplicate["data"][0]["current_revision_id"]}),
+    );
+    assert_eq!(plan["ok"], true);
+    assert_eq!(plan["data"]["reference_count"], 0);
+    let deleted = call(
+        &socket,
+        &credential,
+        json!({"type": "confirm_delete_environment",
+            "confirmation_token": plan["data"]["confirmation_token"]}),
+    );
+    assert_eq!(deleted["ok"], true);
+    let receipts = Connection::open(temporary.path().join("hermetic.sqlite3")).unwrap();
+    let digest: String = receipts
+        .query_row(
+            "SELECT command_sha256 FROM operator_effect_receipts WHERE idempotency_key IS NOT NULL ORDER BY created_at DESC LIMIT 1",
+            [],
+            |row| row.get(0),
+        )
+        .unwrap();
+    assert_eq!(digest.len(), 64);
+    assert!(!digest.contains(synthetic_secret));
     let markdown = "# Service lifetime\n\n```bash hermetic:step id=wait\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n";
     let version = call(
         &socket,

@@ -99,6 +99,9 @@ enum Command {
     EnvironmentChoices {
         project_id: String,
     },
+    EnvironmentDescriptors {
+        project_id: String,
+    },
     CreateEnvironment {
         project_id: String,
         name: String,
@@ -107,13 +110,19 @@ enum Command {
     EditEnvironment {
         environment_id: String,
         entries: Vec<EnvironmentInput>,
+        #[serde(default)]
+        expected_current_revision_id: Option<String>,
     },
     DuplicateEnvironment {
         environment_id: String,
         name: String,
+        #[serde(default)]
+        expected_current_revision_id: Option<String>,
     },
     PlanDeleteEnvironment {
         environment_id: String,
+        #[serde(default)]
+        expected_current_revision_id: Option<String>,
     },
     ConfirmDeleteEnvironment {
         confirmation_token: String,
@@ -419,6 +428,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::RetentionPressure
             | Command::DeletionJob { .. }
             | Command::EnvironmentChoices { .. }
+            | Command::EnvironmentDescriptors { .. }
     )
 }
 
@@ -598,6 +608,20 @@ impl Bridge {
             Command::EnvironmentChoices { project_id } => {
                 value(self.environments()?.list(&project_id))
             }
+            Command::EnvironmentDescriptors { project_id } => {
+                let service = self.environments()?;
+                let environments = service.list(&project_id).map_err(display)?;
+                let data = environments
+                    .into_iter()
+                    .map(|environment| {
+                        let variables = service
+                            .discover(&environment.current_revision_id)
+                            .map_err(display)?;
+                        Ok(json!({"environment": environment, "variables": variables}))
+                    })
+                    .collect::<Result<Vec<_>, String>>()?;
+                Ok(json!(data))
+            }
             Command::CreateEnvironment {
                 project_id,
                 name,
@@ -609,7 +633,9 @@ impl Bridge {
             Command::EditEnvironment {
                 environment_id,
                 entries,
+                expected_current_revision_id,
             } => {
+                self.check_environment_revision(&environment_id, expected_current_revision_id)?;
                 let (converted, preserved_names) = self.convert_edit_entries(entries)?;
                 value(self.environments()?.edit_preserving(
                     &environment_id,
@@ -620,8 +646,16 @@ impl Bridge {
             Command::DuplicateEnvironment {
                 environment_id,
                 name,
-            } => value(self.environments()?.duplicate(&environment_id, &name)),
-            Command::PlanDeleteEnvironment { environment_id } => {
+                expected_current_revision_id,
+            } => {
+                self.check_environment_revision(&environment_id, expected_current_revision_id)?;
+                value(self.environments()?.duplicate(&environment_id, &name))
+            }
+            Command::PlanDeleteEnvironment {
+                environment_id,
+                expected_current_revision_id,
+            } => {
+                self.check_environment_revision(&environment_id, expected_current_revision_id)?;
                 let confirmation = self
                     .environments()?
                     .plan_delete(&environment_id)
@@ -998,6 +1032,23 @@ impl Bridge {
 
     fn environments(&self) -> Result<EnvironmentService, String> {
         EnvironmentService::open(&self.database, Arc::clone(&self.secrets)).map_err(display)
+    }
+
+    fn check_environment_revision(
+        &self,
+        environment_id: &str,
+        expected: Option<String>,
+    ) -> Result<(), String> {
+        if let Some(expected) = expected {
+            let actual = self
+                .environments()?
+                .current_revision_id(environment_id)
+                .map_err(display)?;
+            if actual != expected {
+                return Err("environment revision changed; refresh before editing".into());
+            }
+        }
+        Ok(())
     }
 
     fn results(&self) -> Result<ResultService, String> {
@@ -1415,7 +1466,8 @@ fn parse_socket_request(line: &str, credential: &str) -> Result<OperatorRequest,
     Ok(request)
 }
 
-fn socket_command_digest(line: &str) -> Result<String, String> {
+#[allow(clippy::format_collect)]
+fn socket_command_digest(line: &str, credential: &str) -> Result<String, String> {
     let mut command: Value = serde_json::from_str(line).map_err(display)?;
     let object = command.as_object_mut().ok_or("invalid operator request")?;
     for field in [
@@ -1426,7 +1478,13 @@ fn socket_command_digest(line: &str) -> Result<String, String> {
     ] {
         object.remove(field);
     }
-    Ok(sha256(&serde_json::to_vec(&command).map_err(display)?))
+    let encoded = serde_json::to_vec(&command).map_err(display)?;
+    let key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, credential.as_bytes());
+    Ok(ring::hmac::sign(&key, &encoded)
+        .as_ref()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect())
 }
 
 fn dispatch_owner(
@@ -1655,7 +1713,7 @@ fn handle_socket_worker(
                     )
                 }
                 Ok(request) => {
-                    let digest = socket_command_digest(line)?;
+                    let digest = socket_command_digest(line, credential)?;
                     let (reply, answer) = mpsc::sync_channel(1);
                     let request_id = request.request_id.clone();
                     match owner_tx.try_send(OwnerRequest {

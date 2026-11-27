@@ -361,6 +361,17 @@ impl EnvironmentService {
             .collect::<Result<_, _>>()?)
     }
 
+    pub fn current_revision_id(&self, environment_id: &str) -> Result<String, EnvironmentError> {
+        self.connection
+            .query_row(
+                "SELECT current_revision_id FROM environments WHERE id = ?1",
+                [environment_id],
+                |row| row.get(0),
+            )
+            .optional()?
+            .ok_or_else(|| EnvironmentError::NotFound(environment_id.into()))
+    }
+
     pub fn discover(
         &self,
         revision_id: &str,

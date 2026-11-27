@@ -58,8 +58,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-05 | Move AppKit onto the supervised protocol 2 operator service so AppKit and Tauri share one effect/controller owner. | Complete for the disposable macOS prototype | [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md), SERVICE-005, and [validation](docs/validation/shared-appkit-tauri-service.md). |
 | RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Accepted product direction | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
 | TAURI-06 | Route direct keyboard/paste through the Rust human-input gate, keep lifecycle effects typed and revision-bound, and leave protocol replies separate. | Complete for macOS prototype | [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md), TAURI-006, and [validation](docs/validation/tauri-manual-lifecycle.md). |
+| TAURI-07 | Manage local environments through narrow shared-service reads and effects, keeping stored values concealed and binding mutations to the inspected revision. | Complete for macOS prototype | [ADR 0020](docs/decisions/0020-tauri-environment-editing.md), TAURI-007, and [validation](docs/validation/tauri-environment-editing.md). |
 
 ## Change entries
+
+### TAURI-007 — 2026-11-27T03:23:46Z — environment editing
+
+Objective: add Tauri environment creation, immutable revision editing, duplication, and confirmed deletion through the shared Rust operator service without exposing stored secret values.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: inspect the service's environment projection and AppKit workflow; add narrow typed Tauri reads and effects, a form that handles literal and secret-backed entries, current-revision checks, and a digest-bound deletion confirmation; validate the operator UI and service behavior against disposable fake-secret state.
+
+Decision checkpoint: the existing AppKit `environments` projection contains literal placeholders, so Tauri will use a new names-and-secret-flags projection. Environment values will remain only in the form's memory for a pending effect; a nonsecret marker will prevent silent resubmission after a lost reply or reload. Edit and duplicate requests will bind the current revision observed before the form opened.
+
+Actual changes: [ADR 0020](docs/decisions/0020-tauri-environment-editing.md) records the narrow environment read/effect boundary and receipt privacy decision. `hermetic-engine` now serves names and secret-backed flags without stored values, checks current-revision preconditions for edit, duplicate, and deletion planning, and uses an operator-credential-keyed HMAC-SHA256 effect digest. The Tauri Rust adapter accepts typed environment requests. The React Environments view creates environments, edits by immutable revision with explicit preservation or replacement of each variable, duplicates, and uses the service's dependency plan plus confirmation token for deletion. It stores only a nonsecret effect marker, permits exact-key retry while the request remains in memory, and requires explicit list inspection before clearing an unresolved marker. `scripts/run-tauri-environment-fixture.sh` builds a disposable fake-secret fixture; README, service contract, and backend roadmap now describe this authority group.
+
+Verification: `npm run build`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`, Tauri Clippy with `--all-targets -- -D warnings`, `cargo test -p hermetic-engine --test operator_socket --locked` (2 tests), `cargo fmt --all -- --check`, fixture shell syntax, and `git diff --check` passed. The packaged macOS fixture created a synthetic secret-backed environment, showed only its variable name and classification, saved a new revision while preserving the secret, duplicated it, inspected zero run references, confirmed deletion, and removed the duplicate. The fixture service and temporary root exited cleanly. Full observations: [environment validation](docs/validation/tauri-environment-editing.md).
+
+Limits: the fixture used a fake secure store; real Keychain, clean-install packaging, multiwindow concurrent editing, ambiguous reply/reload fault injection, and run-referenced deletion were not exercised in the UI. The service test covers stale revision rejection and deletion confirmation of an unreferenced environment. HMAC receipt matching differs from pre-slice unreleased development receipts; uncertain old receipts require manual reconciliation. This is not a beta release.
+
+Next action: add Tauri result disclosure/export and confirmed retention as separate typed authority groups, then validate remaining terminal behavior and supported-platform adapters before release.
 
 ### TAURI-006 — 2026-11-27T02:46:10Z — manual terminal input and run lifecycle controls
 

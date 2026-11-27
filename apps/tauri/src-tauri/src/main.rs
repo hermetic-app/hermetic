@@ -72,6 +72,17 @@ enum ReadRequest {
     EnvironmentChoices {
         project_id: String,
     },
+    EnvironmentDescriptors {
+        project_id: String,
+    },
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct EnvironmentInput {
+    name: String,
+    value: String,
+    secret: bool,
+    preserve_existing: bool,
 }
 
 #[derive(serde::Deserialize, Serialize)]
@@ -97,6 +108,28 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    CreateEnvironment {
+        project_id: String,
+        name: String,
+        entries: Vec<EnvironmentInput>,
+    },
+    EditEnvironment {
+        environment_id: String,
+        expected_current_revision_id: String,
+        entries: Vec<EnvironmentInput>,
+    },
+    DuplicateEnvironment {
+        environment_id: String,
+        expected_current_revision_id: String,
+        name: String,
+    },
+    PlanDeleteEnvironment {
+        environment_id: String,
+        expected_current_revision_id: String,
+    },
+    ConfirmDeleteEnvironment {
+        confirmation_token: String,
+    },
     MarkReviewed {
         version_id: String,
         expected_version: VersionBinding,

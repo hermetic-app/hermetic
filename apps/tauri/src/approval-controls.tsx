@@ -147,7 +147,7 @@ export function ApprovalControls({ version, reviewed, projectId, runId, refresh,
     <div className="approval-section"><h3>2. Prepare run</h3><p>The controller uses Bash <code>/bin/bash --noprofile --norc -i</code>. Review each setting before preparing.</p>
       <label>Environment revision<select value={environmentId} onChange={event => setEnvironmentId(event.target.value)}>{environments.map(item => <option key={item.id} value={item.id}>{item.name} · {item.current_revision_id.slice(0, 8)}</option>)}</select></label>
       {environment && <p>Exact revision: <code>{environment.current_revision_id}</code></p>}
-      {!environments.length && <p>No environment is available for this project. Create one in the native operator app first.</p>}
+      {!environments.length && <p>No environment is available for this project. Open Environments in the sidebar to create one.</p>}
       <label>Initial working directory<input value={cwd} onChange={event => setCwd(event.target.value)} placeholder="Absolute path" /></label>
       <label>Timeout in milliseconds, optional<input value={timeout} onChange={event => setTimeoutValue(event.target.value)} inputMode="numeric" /></label>
       <label className="approval-check"><input type="checkbox" checked={privateHome} onChange={event => setPrivateHome(event.target.checked)} /> Private home</label>
