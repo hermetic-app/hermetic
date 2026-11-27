@@ -75,6 +75,32 @@ enum ReadRequest {
     EnvironmentDescriptors {
         project_id: String,
     },
+    Clients,
+    Disclosures {
+        run_id: String,
+    },
+    PreviewDisclosure {
+        request: DisclosureRequest,
+    },
+    PreviewExport {
+        run_id: String,
+    },
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct DisclosureSelection {
+    attempt_id: String,
+    relative_byte_start: Option<u64>,
+    relative_byte_end: Option<u64>,
+    include_status_summary: bool,
+    include_manual_intervals: bool,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct DisclosureRequest {
+    client_id: String,
+    run_id: String,
+    selections: Vec<DisclosureSelection>,
 }
 
 #[derive(serde::Deserialize, Serialize)]
@@ -108,6 +134,18 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    ReleaseDisclosure {
+        request: DisclosureRequest,
+        preview_digest: String,
+    },
+    RevokeDisclosure {
+        disclosure_id: String,
+    },
+    WriteExport {
+        run_id: String,
+        path: String,
+        preview_sha256: String,
+    },
     CreateEnvironment {
         project_id: String,
         name: String,

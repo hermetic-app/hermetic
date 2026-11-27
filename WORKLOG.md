@@ -59,8 +59,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Accepted product direction | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
 | TAURI-06 | Route direct keyboard/paste through the Rust human-input gate, keep lifecycle effects typed and revision-bound, and leave protocol replies separate. | Complete for macOS prototype | [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md), TAURI-006, and [validation](docs/validation/tauri-manual-lifecycle.md). |
 | TAURI-07 | Manage local environments through narrow shared-service reads and effects, keeping stored values concealed and binding mutations to the inspected revision. | Complete for macOS prototype | [ADR 0020](docs/decisions/0020-tauri-environment-editing.md), TAURI-007, and [validation](docs/validation/tauri-environment-editing.md). |
+| TAURI-08 | Preview and release client-bound result snapshots, revoke future retrieval, and write hash-bound Markdown exports through typed Tauri requests. | Complete for macOS prototype | [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md), TAURI-008, and [validation](docs/validation/tauri-result-disclosure-export.md). |
 
 ## Change entries
+
+### TAURI-008 — 2026-11-27T03:56:54Z — result disclosure and export
+
+Objective: add Tauri selection, exact preview, client-bound release and revocation of frozen result snapshots, plus reviewed Markdown run export through the shared Rust service.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: trace the existing Stage 07 Rust and AppKit contracts; expose narrow typed Tauri reads and effects; let the operator select completed attempts and output excerpts, inspect the exact destination and sanitized payload, release with a preview digest, and manage existing snapshots. Preview a portable run export and write it to an explicit new destination with a matching hash. Exercise disposable service and UI paths, and record release limits. Confirmed retention remains the next separate authority group.
+
+Decision checkpoint: [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md) keeps sanitization, destination authorization, preview binding, frozen snapshots, revocation, export hash checks, no-overwrite writes, and owner-only file mode in the existing Rust result service. Tauri adds a typed adapter and a nonsecret effect marker. A complete request stays in memory for exact-key retry; after reload an unresolved effect needs explicit inspection before clearing. The export destination is an explicit absolute path in this prototype; client pairing remains a separate Tauri workflow.
+
+Actual changes: `apps/tauri/src-tauri/src/main.rs` now allowlists client and disclosure reads, result/export previews, release, revocation, and write-export effects. `apps/tauri/src/result-controls.tsx` and CSS add completed-attempt selection, optional relative byte excerpts, status/manual interval choices, exact payload preview with destination/hash, released-snapshot list and confirmed revocation, and full Markdown export preview plus new destination path. `apps/tauri/src/main.tsx` mounts the controls under Run history. `scripts/run-tauri-result-fixture.sh` supplies a disposable fake-secret run and paired client. README, service contract, backend roadmap, ADR, and validation report describe the behavior and open release gates. No Rust result-domain or schema changes were needed.
+
+Verification: `npm run build`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`, Tauri Clippy with `--all-targets -- -D warnings`, `cargo test -p hermetic-engine --test disclosure_retention --locked` (2 tests), `cargo test -p hermetic-engine --test operator_socket --locked` (2 tests), Rust formatting, fixture shell syntax, and diff whitespace checks passed. The packaged macOS fixture displayed the completed attempt and project-granted client; the operator previewed and released a fixed step snapshot, observed its list entry, revoked it, previewed a complete run export, and wrote a new file. The on-disk SHA-256 matched the preview and the file mode was `0600`. The fixture service and temporary root exited cleanly. See [result validation](docs/validation/tauri-result-disclosure-export.md).
+
+Limits: the UI fixture did not exercise an excerpt, bundle, competing client, stale preview, lost reply, reload reconciliation, or overwrite rejection. Existing engine tests cover bundle/client isolation, stale export hashes, and overwrite refusal. Tauri cannot yet pair a fresh client and uses an explicit path field rather than a native save picker. Fake secrets, unsigned local packaging, and one development host do not establish the real Keychain or clean-install path. This remains a prototype, not a beta release.
+
+Next action: add Tauri client pairing/management and confirmed retention, then validate cross-window result races and the remaining release/platform gates.
 
 ### TAURI-007 — 2026-11-27T03:23:46Z — environment editing
 
