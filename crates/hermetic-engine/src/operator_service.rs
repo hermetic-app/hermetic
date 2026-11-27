@@ -218,6 +218,9 @@ enum Command {
         project_ids: Vec<String>,
     },
     Clients,
+    ClientConfiguration {
+        client_id: String,
+    },
     UpdateClientGrants {
         client_id: String,
         project_ids: Vec<String>,
@@ -420,6 +423,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::MaskedTranscriptTail { .. }
             | Command::LiveRuns
             | Command::Clients
+            | Command::ClientConfiguration { .. }
             | Command::Disclosures { .. }
             | Command::PreviewDisclosure { .. }
             | Command::PreviewExport { .. }
@@ -893,6 +897,30 @@ impl Bridge {
             }
             Command::Clients => {
                 value(AgentService::open(&self.database).and_then(|service| service.list_clients()))
+            }
+            Command::ClientConfiguration { client_id } => {
+                let client = AgentService::open(&self.database)
+                    .and_then(|service| service.list_clients())
+                    .map_err(display)?
+                    .into_iter()
+                    .find(|client| client.id == client_id && !client.revoked)
+                    .ok_or("client is absent or revoked")?;
+                let file = self
+                    .credential_root
+                    .join(format!("{}.credential", client.id));
+                let metadata = fs::symlink_metadata(&file)
+                    .map_err(|_| "client credential file is unavailable")?;
+                if !metadata.is_file()
+                    || metadata.uid() != unsafe { libc::geteuid() }
+                    || metadata.permissions().mode() & 0o077 != 0
+                {
+                    return Err("client credential file is not private".into());
+                }
+                let socket = self
+                    .mcp_socket
+                    .as_ref()
+                    .ok_or("MCP socket is unavailable")?;
+                Ok(json!({"client": client, "credential_file": file, "mcp_socket": socket}))
             }
             Command::UpdateClientGrants {
                 client_id,

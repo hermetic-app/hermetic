@@ -76,6 +76,9 @@ enum ReadRequest {
         project_id: String,
     },
     Clients,
+    ClientConfiguration {
+        client_id: String,
+    },
     Disclosures {
         run_id: String,
     },
@@ -134,6 +137,17 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    PairClient {
+        display_name: String,
+        project_ids: Vec<String>,
+    },
+    UpdateClientGrants {
+        client_id: String,
+        project_ids: Vec<String>,
+    },
+    RevokeClient {
+        client_id: String,
+    },
     ReleaseDisclosure {
         request: DisclosureRequest,
         preview_digest: String,
@@ -247,6 +261,22 @@ fn checked_socket(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
+fn bundled_mcp_executable() -> Result<String, String> {
+    let executable = std::env::current_exe().map_err(|_| "Tauri executable is unavailable")?;
+    let path = executable
+        .parent()
+        .ok_or("Tauri executable has no parent")?
+        .join("hermetic-mcp");
+    let metadata = fs::symlink_metadata(&path).map_err(|_| "bundled MCP helper is absent")?;
+    if !metadata.is_file()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.permissions().mode() & 0o111 == 0
+    {
+        return Err("bundled MCP helper is not a trusted executable file".into());
+    }
+    Ok(path.to_string_lossy().into_owned())
+}
+
 fn call_service(
     paths: &ServicePaths,
     mut message: Value,
@@ -339,8 +369,13 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
             }
         };
         let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
+        let client_configuration = matches!(&request, ReadRequest::ClientConfiguration { .. });
         let message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
-        call_service(&paths, message, terminal_page, false)
+        let mut data = call_service(&paths, message, terminal_page, false)?;
+        if client_configuration {
+            data["mcp_executable"] = json!(bundled_mcp_executable()?);
+        }
+        Ok(data)
     })
     .await
     .map_err(|_| "operator request worker failed".to_string())?
@@ -353,6 +388,9 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
             && (bytes_base64.is_empty() || bytes_base64.len() > 5_464)
         {
             return Err("terminal input must contain at most 4096 bytes".into());
+        }
+        if matches!(&request, EffectRequest::PairClient { .. }) {
+            bundled_mcp_executable()?;
         }
         let paths = match service_lifecycle::override_paths()? {
             Some(paths) => paths,

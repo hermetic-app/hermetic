@@ -9,8 +9,11 @@ case "$target_triple" in
 esac
 
 cd "$repository_root"
-cargo build --locked --release --package hermetic-engine --bin operator-bridge
+cargo build --locked --release --package hermetic-engine --bin operator-bridge --package hermetic-mcp
 destination="$repository_root/apps/tauri/src-tauri/binaries/operator-bridge-$target_triple"
 mkdir -p "$(dirname "$destination")"
 cp "$repository_root/target/release/operator-bridge" "$destination"
 chmod 755 "$destination"
+mcp_destination="$repository_root/apps/tauri/src-tauri/binaries/hermetic-mcp-$target_triple"
+cp "$repository_root/target/release/hermetic-mcp" "$mcp_destination"
+chmod 755 "$mcp_destination"

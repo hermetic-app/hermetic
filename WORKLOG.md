@@ -60,8 +60,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-06 | Route direct keyboard/paste through the Rust human-input gate, keep lifecycle effects typed and revision-bound, and leave protocol replies separate. | Complete for macOS prototype | [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md), TAURI-006, and [validation](docs/validation/tauri-manual-lifecycle.md). |
 | TAURI-07 | Manage local environments through narrow shared-service reads and effects, keeping stored values concealed and binding mutations to the inspected revision. | Complete for macOS prototype | [ADR 0020](docs/decisions/0020-tauri-environment-editing.md), TAURI-007, and [validation](docs/validation/tauri-environment-editing.md). |
 | TAURI-08 | Preview and release client-bound result snapshots, revoke future retrieval, and write hash-bound Markdown exports through typed Tauri requests. | Complete for macOS prototype | [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md), TAURI-008, and [validation](docs/validation/tauri-result-disclosure-export.md). |
+| TAURI-09 | Pair MCP installations, manage exact project grants, and revoke access in Tauri while credential bytes stay in owner-only files. | Complete for macOS prototype | [ADR 0022](docs/decisions/0022-tauri-mcp-client-management.md), TAURI-009, and [validation](docs/validation/tauri-mcp-client-management.md). |
 
 ## Change entries
+
+### TAURI-009 — 2026-11-27T04:11:55Z — MCP client pairing and grant management
+
+Objective: make Tauri capable of pairing and managing MCP client installations without AppKit while keeping credential bytes confined to the Rust service's owner-only files.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: bundle the existing `hermetic-mcp` bridge with the Tauri app; expose typed pair, exact grant update, revoke, and safe setup-path reads; provide a project-aware client-management view with explicit access choices and durable effect retry; exercise disposable pairing, grant changes, revocation, and an MCP round trip where practical. Confirmed retention remains the following slice.
+
+Decision checkpoint: [ADR 0022](docs/decisions/0022-tauri-mcp-client-management.md) bundles the existing MCP stdio bridge beside the supervised helper. The shared service's `client_configuration` read checks active status and the private credential file, then returns paths only; Tauri verifies its bundled executable before pairing or presenting setup. The webview stores only nonsecret client requests and effect keys for exact retry. Project grants are explicit and separate from result disclosure; revocation removes the managed file but cannot retract information already received.
+
+Actual changes: `scripts/prepare-tauri-helper.sh` and `apps/tauri/src-tauri/tauri.conf.json` now build and package `hermetic-mcp` with `operator-bridge`. `crates/hermetic-engine/src/operator_service.rs` adds a narrow operator-only configuration read without credential contents. `apps/tauri/src-tauri/src/main.rs` adds typed pair, grant-update, revoke, and setup reads with bundled-executable validation. `apps/tauri/src/client-controls.tsx` and CSS add project grant checkboxes, paired-client selection, reusable path-only setup JSON, exact grant updates, and confirmed revocation; `main.tsx` adds the sidebar view. The socket test, ADR, validation report, README, service contract, and backend roadmap record the new boundary.
+
+Verification: `npm run build`, `./scripts/prepare-tauri-helper.sh`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`, Tauri Clippy with `--all-targets -- -D warnings`, `cargo test -p hermetic-engine --test operator_socket --locked` (2 tests), and `cargo test -p hermetic-mcp --test round_trip --locked` (2 tests) passed. The packaged macOS bundle contained both helpers. In a disposable fake-secret GUI fixture, Tauri paired a client, showed path-only configuration, removed and restored its project grant, then revoked it. The bundled MCP bridge's stdio `list_projects` call saw zero and then one project across those grant changes; the managed credential file had mode `0600` and was removed on revocation. The fixture exited and cleaned its temporary root. See [validation](docs/validation/tauri-mcp-client-management.md).
+
+Limits: no external MCP host consumed the displayed setup JSON; a direct bundled bridge and the official-SDK test covered the protocol. Multiwindow races, lost-reply/reload reconciliation, signed clean installation, real Keychain, and non-macOS targets remain unverified. This is not a beta release.
+
+Next action: add Tauri confirmed retention and cleanup planning, then validate cross-window fault paths and remaining release/platform gates.
 
 ### TAURI-008 — 2026-11-27T03:56:54Z — result disclosure and export
 

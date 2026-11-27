@@ -45,6 +45,8 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let private = temporary.path().join("private");
     let socket = private.join("operator.sock");
     let credential_file = private.join("operator.credential");
+    let mcp_socket = temporary.path().join("agent.sock");
+    let client_root = temporary.path().join("clients");
     let child = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
         .arg(temporary.path().join("hermetic.sqlite3"))
         .arg(temporary.path().join("captures"))
@@ -53,6 +55,10 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         .arg(&socket)
         .arg("--operator-credential-file")
         .arg(&credential_file)
+        .arg("--mcp-socket")
+        .arg(&mcp_socket)
+        .arg("--credential-root")
+        .arg(&client_root)
         .stdout(Stdio::null())
         .stderr(Stdio::piped())
         .spawn()
@@ -84,6 +90,49 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
+    let paired = call(
+        &socket,
+        &credential,
+        json!({"type": "pair_client", "display_name": "socket fixture",
+            "project_ids": [ids["project_id"]]}),
+    );
+    assert_eq!(paired["ok"], true, "{paired}");
+    let client_id = paired["data"]["client"]["id"].as_str().unwrap();
+    let setup = call(
+        &socket,
+        &credential,
+        json!({"type": "client_configuration", "client_id": client_id}),
+    );
+    assert_eq!(setup["ok"], true, "{setup}");
+    assert_eq!(setup["data"]["mcp_socket"], mcp_socket.to_str().unwrap());
+    let client_file = client_root.join(format!("{client_id}.credential"));
+    assert_eq!(
+        setup["data"]["credential_file"],
+        client_file.to_str().unwrap()
+    );
+    let client_secret = std::fs::read_to_string(&client_file).unwrap();
+    assert!(!setup.to_string().contains(client_secret.trim()));
+    let no_grants = call(
+        &socket,
+        &credential,
+        json!({"type": "update_client_grants", "client_id": client_id, "project_ids": []}),
+    );
+    assert_eq!(no_grants["ok"], true);
+    let listed = call(&socket, &credential, json!({"type": "clients"}));
+    assert_eq!(listed["data"][0]["project_ids"], json!([]));
+    let revoked_client = call(
+        &socket,
+        &credential,
+        json!({"type": "revoke_client", "client_id": client_id}),
+    );
+    assert_eq!(revoked_client["ok"], true);
+    assert!(!client_file.exists());
+    let revoked_setup = call(
+        &socket,
+        &credential,
+        json!({"type": "client_configuration", "client_id": client_id}),
+    );
+    assert_eq!(revoked_setup["ok"], false);
     let choices = call(
         &socket,
         &credential,
