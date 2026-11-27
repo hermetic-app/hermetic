@@ -41,7 +41,7 @@ import uuid
 
 root = pathlib.Path(sys.argv[1])
 mode = sys.argv[2]
-assert mode in ("normal", "--stress"), mode
+assert mode in ("normal", "--stress", "--approval"), mode
 path = root / "ipc" / "operator.sock"
 credential = (root / "ipc" / "operator.credential").read_text()
 
@@ -64,25 +64,28 @@ def call(kind, **fields):
     return parsed["data"]
 
 ids = call("bootstrap_demo")
-script = ("printf 'started\\n'\nsleep 1\nprintf 'finished\\n'" if mode == "normal" else
+script = ("printf 'started\\n'\nsleep 1\nprintf 'finished\\n'" if mode != "--stress" else
           "head -c 262144 /dev/zero\nsleep 15\nyes x | head -c 131072\nprintf '\\033]8;;https://example.invalid\\007untrusted-link\\033]8;;\\007\\n'\nprintf '<script>untrusted text</script>\\n'\nsleep 15")
 receipt = call("submit_operator_version", project_id=ids["project_id"],
                session_id=ids["session_id"], runbook_id=ids["runbook_id"],
                markdown=f"# Observation fixture\n\n```bash hermetic:step id=observe\n{script}\n```\n",
                explanation="synthetic observation fixture", operator_id="fixture")["receipt"]
 version_id = receipt["version_id"]
-call("mark_reviewed", version_id=version_id, operator_id="fixture")
-run = call("prepare_run", version_id=version_id,
-           environment_revision_id=ids["environment_revision_id"],
-           initial_cwd=str(root))
-call("approve", run_id=run["id"], operator_id="fixture",
-     scope={"scope": "one", "step_id": "observe"},
-     expected_run_revision=run["revision"])
+if mode == "--approval":
+    print("unreviewed version ready:", version_id, "cwd:", root, flush=True)
+else:
+    call("mark_reviewed", version_id=version_id, operator_id="fixture")
+    run = call("prepare_run", version_id=version_id,
+               environment_revision_id=ids["environment_revision_id"],
+               initial_cwd=str(root))
+    call("approve", run_id=run["id"], operator_id="fixture",
+         scope={"scope": "one", "step_id": "observe"},
+         expected_run_revision=run["revision"])
 if mode == "normal":
     time.sleep(2)
     detail = call("run_snapshot", run_id=run["id"])
     assert detail["attempts"][0]["reported_status"] == 0, detail
-else:
+elif mode == "--stress":
     deadline = time.monotonic() + 45
     while time.monotonic() < deadline:
         page = call("live_output_page", run_id=run["id"], stream_id=None,
@@ -94,7 +97,8 @@ else:
     else:
         detail = call("run_snapshot", run_id=run["id"])
         raise AssertionError(f"fixture live ring did not evict output: first={page['first_available_sequence']} latest={page['latest_sequence']} lifecycle={detail['run']['lifecycle']} capture={detail['run']['capture_state']} attempts={detail['attempts']}")
-print("synthetic run ready:", run["id"], flush=True)
+if mode != "--approval":
+    print("synthetic run ready:", run["id"], flush=True)
 PY
 
 label=$(plutil -extract Label raw -o - "$temporary/launch-agent.plist")

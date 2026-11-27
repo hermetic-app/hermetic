@@ -54,8 +54,35 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-03 | Render bounded masked live frames in a read-only xterm view and reset to a visibly partial state after an output gap. | Accepted for macOS prototype | [ADR 0013](docs/decisions/0013-tauri-read-only-terminal-recovery.md), TAURI-003, and [terminal validation](docs/validation/tauri-read-only-terminal.md). |
 | TAURI-04 | Bound retained transcript reads and render them as neutral text; make the live terminal grid match the controller's initial size and exercise adverse output in the real UI. | Accepted for macOS prototype | [ADR 0014](docs/decisions/0014-tauri-bounded-retained-terminal.md), TAURI-004, and [validation](docs/validation/tauri-retained-terminal-hardening.md). |
 | SERVICE-04 | Serve bounded operator reads concurrently with one effect/controller owner, and journal effect request identities so ambiguous retries never execute again. | Accepted for macOS service prototype | [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), SERVICE-004, and [validation](docs/validation/operator-concurrent-reads-effects.md). |
+| TAURI-05 | Add typed review, prepare, and approval controls bound to the inspected immutable version and run revision. | Complete for first Tauri authority group | [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md), TAURI-005, and [validation](docs/validation/tauri-review-approval.md). |
 
 ## Change entries
+
+### TAURI-005 — 2026-11-27T01:12:43Z — typed review and approval
+
+Objective: let the macOS Tauri frontend mark an inspected version reviewed, prepare a run with visible settings, and approve an exact step scope through the shared Rust service while retaining safe retries and cross-frontend conflict behavior.
+
+Status: complete for the typed Tauri review, prepare, and approval group; simultaneous multi-window and AppKit shared-owner validation remain open.
+
+Planned scope: expose narrow typed Tauri commands and explicit UI controls; bind each effect to immutable version/source/step identity, selected environment revision and settings, and a current run revision; hold one idempotency key through ambiguous retry and show uncertain outcomes for reconciliation; exercise stale/version-change, competing frontend, disconnect, and UI failure paths. Keep terminal input, lifecycle, disclosure, and cleanup out of this slice.
+
+Decision checkpoint: [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md) keeps the Rust adapter to three typed effects and adds a read-only environment-choice query. The service compares source SHA-256 and ordered execution hashes before review/preparation, then run version, complete settings, and revision before approval. The webview stores a separate nonsecret request and key for each pending effect before sending; all error replies remain pending for inspection because an error could follow a partial effect. AppKit stdio remains compatible but is still a separate helper process, not a proven shared effect owner.
+
+Actual changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-engine/src/operator_service.rs` | Added version/step binding checks, run-settings checks, and read-only environment choices. | Reject an effect when the durable target differs from what Tauri displayed. |
+| `apps/tauri/src-tauri/src/main.rs` | Added a Rust-side effect enum limited to review, prepare, and approve; the credential and local operator label stay in Rust, and effect replies retain their envelope. | Give the webview specific authority without an arbitrary command tunnel or credential exposure. |
+| `apps/tauri/src/approval-controls.tsx`, `approval-controls.css`, `main.tsx` | Added explicit review, visible preparation settings, ordered scope selection, prepared-run inspection, prior-attempt filtering, and persistent per-effect retry/reconciliation controls. | Let the operator authorize the exact inspected work and keep an ambiguous request identity stable. |
+| `crates/hermetic-engine/tests/operator_socket.rs`, `scripts/run-tauri-observation-fixture.sh` | Checked stale bindings/settings, environment-choice shape, and an unreviewed packaged fixture path. | Exercise the service guard and real UI workflow. |
+| Tauri README, root README, backend roadmap, operator socket contract, ADR 0016, validation report | Recorded the new authority and remaining limits. | Keep the prototype contract reviewable. |
+
+Verification: `cargo test -p hermetic-engine --test operator_socket --locked` passed 2 tests, including stale source/step/settings and competing approval checks, plus prior lost-response/restart receipt coverage. `npm run build` in `apps/tauri`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`, engine and Tauri Clippy, and `npm run tauri build -- --bundles app` passed. The packaged `--approval` fixture passed review → prepare → approve in one window with a successful synthetic attempt, and a second run passed review/prepare in one window followed by approval and successful completion in another after the first exited. The normal packaged fixture then showed that an attempted step is omitted and fresh approval disabled. All fixtures cleaned up. Shell syntax, Rust formatting, and `git diff --check` passed. Full procedures and limitations: [Tauri approval validation](docs/validation/tauri-review-approval.md).
+
+Limits: no simultaneous two-window approval click or packaged UI fault injection of a lost response was run; the service tests cover the stale-revision and durable-receipt contract. AppKit still uses its own stdio helper, so AppKit/Tauri competing effects have not been validated as one shared-owner workflow. The UI lists existing environments but cannot create one. The unsigned bundle, helper upgrade, clean install, signing, and non-macOS paths remain open.
+
+Next action: migrate AppKit onto the supervised shared service and test simultaneous approval/reconciliation, then add subsequent Tauri authority groups and bound remaining expensive owner reads.
 
 ### SERVICE-004 — 2026-11-27T00:22:17Z — concurrent reads and effect receipts
 

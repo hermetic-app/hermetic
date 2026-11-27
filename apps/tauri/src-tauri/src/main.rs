@@ -70,6 +70,55 @@ enum ReadRequest {
     MaskedTranscriptTail {
         run_id: String,
     },
+    EnvironmentChoices {
+        project_id: String,
+    },
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct StepBinding {
+    step_id: String,
+    execution_sha256: String,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct VersionBinding {
+    source_sha256: String,
+    ordered_steps: Vec<StepBinding>,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+#[serde(tag = "scope", rename_all = "snake_case")]
+enum ApprovalScope {
+    One { step_id: String },
+    Selected { step_ids: Vec<String> },
+    All,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+#[serde(tag = "type", rename_all = "snake_case")]
+enum EffectRequest {
+    MarkReviewed {
+        version_id: String,
+        expected_version: VersionBinding,
+    },
+    PrepareRun {
+        version_id: String,
+        expected_version: VersionBinding,
+        environment_revision_id: String,
+        initial_cwd: String,
+        timeout_ms: Option<u64>,
+        private_home: bool,
+        tool_search_paths: Vec<String>,
+        host_passthrough_names: Vec<String>,
+    },
+    Approve {
+        run_id: String,
+        expected_run_revision: u64,
+        expected_version_id: String,
+        expected_settings: Value,
+        scope: ApprovalScope,
+    },
 }
 
 fn private_file(path: &Path) -> Result<String, String> {
@@ -100,12 +149,15 @@ fn checked_socket(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn call_service(paths: &ServicePaths, request: ReadRequest) -> Result<Value, String> {
+fn call_service(
+    paths: &ServicePaths,
+    mut message: Value,
+    terminal_page: bool,
+    raw_response: bool,
+) -> Result<Value, String> {
     checked_socket(&paths.socket)?;
     let credential = private_file(&paths.credential)?;
     let request_id = uuid::Uuid::new_v4().to_string();
-    let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
-    let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
     if terminal_page {
         message["type"] = json!("live_output_page");
         message["max_bytes"] = json!(128 * 1024);
@@ -138,6 +190,9 @@ fn call_service(paths: &ServicePaths, request: ReadRequest) -> Result<Value, Str
         serde_json::from_slice(&response).map_err(|_| "operator response was invalid")?;
     if parsed["request_id"] != request_id || parsed["protocol_version"] != PROTOCOL_VERSION {
         return Err("operator response did not match the request protocol".into());
+    }
+    if raw_response {
+        return Ok(parsed);
     }
     if parsed["ok"] == true {
         if terminal_page {
@@ -189,10 +244,48 @@ async fn operator_read(app: tauri::AppHandle, request: ReadRequest) -> Result<Va
                 )?
             }
         };
-        call_service(&paths, request)
+        let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
+        let message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
+        call_service(&paths, message, terminal_page, false)
     })
     .await
     .map_err(|_| "operator request worker failed".to_string())?
+}
+
+#[tauri::command]
+async fn operator_effect(
+    app: tauri::AppHandle,
+    request: EffectRequest,
+    idempotency_key: String,
+) -> Result<Value, String> {
+    tauri::async_runtime::spawn_blocking(move || {
+        let paths = match service_lifecycle::override_paths()? {
+            Some(paths) => paths,
+            None => {
+                let root = match service_lifecycle::test_runtime_root() {
+                    Some(root) => root,
+                    None => app
+                        .path()
+                        .app_local_data_dir()
+                        .map_err(|_| "operator data directory is unavailable")?,
+                };
+                service_lifecycle::ensure_service(
+                    &root,
+                    service_lifecycle::fake_secrets_requested(),
+                )?
+            }
+        };
+        let needs_operator = matches!(&request, EffectRequest::MarkReviewed { .. } | EffectRequest::Approve { .. });
+        let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
+        if needs_operator {
+            let operator = std::env::var("USER").unwrap_or_else(|_| "local-operator".into());
+            message["operator_id"] = json!(format!("tauri:{operator}"));
+        }
+        message["idempotency_key"] = json!(idempotency_key);
+        call_service(&paths, message, false, true)
+    })
+    .await
+    .map_err(|_| "operator effect worker failed".to_string())?
 }
 
 fn main() {
@@ -209,7 +302,7 @@ fn main() {
         return;
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![operator_read])
+        .invoke_handler(tauri::generate_handler![operator_read, operator_effect])
         .run(tauri::generate_context!())
         .expect("Tauri operator prototype failed");
 }

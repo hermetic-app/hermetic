@@ -76,6 +76,8 @@ enum Command {
     MarkReviewed {
         version_id: String,
         operator_id: String,
+        #[serde(default)]
+        expected_version: Option<VersionBinding>,
     },
     SubmitOperatorVersion {
         project_id: String,
@@ -92,6 +94,9 @@ enum Command {
         operator_id: String,
     },
     Environments {
+        project_id: String,
+    },
+    EnvironmentChoices {
         project_id: String,
     },
     CreateEnvironment {
@@ -115,6 +120,8 @@ enum Command {
     },
     PrepareRun {
         version_id: String,
+        #[serde(default)]
+        expected_version: Option<VersionBinding>,
         environment_revision_id: String,
         initial_cwd: String,
         timeout_ms: Option<u64>,
@@ -129,6 +136,10 @@ enum Command {
         run_id: String,
         operator_id: String,
         scope: ApprovalInput,
+        #[serde(default)]
+        expected_version_id: Option<String>,
+        #[serde(default)]
+        expected_settings: Option<RunSettings>,
     },
     Retry {
         run_id: String,
@@ -268,6 +279,18 @@ enum ApprovalInput {
     All,
 }
 
+#[derive(Deserialize)]
+struct VersionBinding {
+    source_sha256: String,
+    ordered_steps: Vec<StepBinding>,
+}
+
+#[derive(Deserialize)]
+struct StepBinding {
+    step_id: String,
+    execution_sha256: String,
+}
+
 #[derive(Clone, Copy, Deserialize)]
 #[serde(rename_all = "snake_case")]
 enum IntentAction {
@@ -394,6 +417,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::RetentionSettings
             | Command::RetentionPressure
             | Command::DeletionJob { .. }
+            | Command::EnvironmentChoices { .. }
     )
 }
 
@@ -408,6 +432,30 @@ struct Bridge {
 }
 
 impl Bridge {
+    fn check_version_binding(
+        &self,
+        version_id: &str,
+        expected: Option<&VersionBinding>,
+    ) -> Result<(), String> {
+        let Some(expected) = expected else {
+            return Ok(());
+        };
+        let actual = self.engine.load_version(version_id).map_err(display)?;
+        if actual.source_sha256 != expected.source_sha256
+            || actual.steps.len() != expected.ordered_steps.len()
+            || actual
+                .steps
+                .iter()
+                .zip(&expected.ordered_steps)
+                .any(|(step, bound)| {
+                    step.step_id != bound.step_id || step.execution_sha256 != bound.execution_sha256
+                })
+        {
+            return Err("version differs from the inspected source or steps".into());
+        }
+        Ok(())
+    }
+
     fn open(
         database: PathBuf,
         capture_root: PathBuf,
@@ -468,7 +516,11 @@ impl Bridge {
             Command::MarkReviewed {
                 version_id,
                 operator_id,
-            } => value(self.engine.mark_reviewed(&version_id, &operator_id)),
+                expected_version,
+            } => {
+                self.check_version_binding(&version_id, expected_version.as_ref())?;
+                value(self.engine.mark_reviewed(&version_id, &operator_id))
+            }
             Command::SubmitOperatorVersion {
                 project_id,
                 session_id,
@@ -542,6 +594,9 @@ impl Bridge {
                     .collect::<Result<Vec<_>, String>>()?;
                 Ok(json!(data))
             }
+            Command::EnvironmentChoices { project_id } => {
+                value(self.environments()?.list(&project_id))
+            }
             Command::CreateEnvironment {
                 project_id,
                 name,
@@ -590,6 +645,7 @@ impl Bridge {
             }
             Command::PrepareRun {
                 version_id,
+                expected_version,
                 environment_revision_id,
                 initial_cwd,
                 timeout_ms,
@@ -597,6 +653,7 @@ impl Bridge {
                 tool_search_paths,
                 host_passthrough_names,
             } => {
+                self.check_version_binding(&version_id, expected_version.as_ref())?;
                 let mut settings = RunSettings::synthetic(initial_cwd);
                 settings.synthetic_disposable = false;
                 settings.environment_revision_id = environment_revision_id;
@@ -610,7 +667,18 @@ impl Bridge {
                 run_id,
                 operator_id,
                 scope,
+                expected_version_id,
+                expected_settings,
             } => {
+                if let Some(expected_version_id) = expected_version_id {
+                    let current = self.engine.get_run(&run_id).map_err(display)?;
+                    if current.version_id != expected_version_id {
+                        return Err("run version differs from the inspected version".into());
+                    }
+                    if expected_settings.as_ref() != Some(&current.settings) {
+                        return Err("run settings differ from the inspected settings".into());
+                    }
+                }
                 let selection = match scope {
                     ApprovalInput::One { step_id } => StepSelection::One(step_id),
                     ApprovalInput::Selected { step_ids } => StepSelection::Selected(step_ids),

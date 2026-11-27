@@ -84,6 +84,17 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
+    let choices = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_choices", "project_id": ids["project_id"]}),
+    );
+    assert_eq!(choices["ok"], true, "{choices}");
+    assert_eq!(
+        choices["data"][0]["current_revision_id"],
+        ids["environment_revision_id"]
+    );
+    assert!(choices["data"][0].get("variables").is_none());
     let markdown = "# Service lifetime\n\n```bash hermetic:step id=wait\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n";
     let version = call(
         &socket,
@@ -100,19 +111,63 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     );
     assert_eq!(version["ok"], true, "{version}");
     let version_id = version["data"]["receipt"]["version_id"].as_str().unwrap();
+    let inspected = call(
+        &socket,
+        &credential,
+        json!({"type": "version", "version_id": version_id}),
+    );
+    assert_eq!(inspected["ok"], true, "{inspected}");
+    let steps = inspected["data"]["steps"]
+        .as_array()
+        .unwrap()
+        .iter()
+        .map(|step| {
+            json!({"step_id": step["step_id"], "execution_sha256": step["execution_sha256"]})
+        })
+        .collect::<Vec<_>>();
+    let binding = json!({
+        "source_sha256": inspected["data"]["source_sha256"],
+        "ordered_steps": steps,
+    });
+    let changed_source = call(
+        &socket,
+        &credential,
+        json!({"type": "mark_reviewed", "version_id": version_id,
+        "operator_id": "test-operator", "expected_version": {
+            "source_sha256": "stale-source", "ordered_steps": steps,
+        }}),
+    );
+    assert_eq!(changed_source["ok"], false);
+    assert!(
+        changed_source["error"]
+            .as_str()
+            .unwrap()
+            .contains("inspected")
+    );
     let review = call(
         &socket,
         &credential,
         json!({
-            "type": "mark_reviewed", "version_id": version_id, "operator_id": "test-operator"
+            "type": "mark_reviewed", "version_id": version_id, "operator_id": "test-operator",
+            "expected_version": binding,
         }),
     );
     assert_eq!(review["ok"], true, "{review}");
+    let changed_steps = call(
+        &socket,
+        &credential,
+        json!({"type": "prepare_run", "version_id": version_id,
+            "expected_version": {"source_sha256": inspected["data"]["source_sha256"], "ordered_steps": []},
+            "environment_revision_id": ids["environment_revision_id"],
+            "initial_cwd": temporary.path().to_str().unwrap()}),
+    );
+    assert_eq!(changed_steps["ok"], false);
     let prepared = call(
         &socket,
         &credential,
         json!({
             "type": "prepare_run", "version_id": version_id,
+            "expected_version": binding,
             "environment_revision_id": ids["environment_revision_id"],
             "initial_cwd": temporary.path().to_str().unwrap()
         }),
@@ -120,6 +175,25 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     assert_eq!(prepared["ok"], true, "{prepared}");
     let run_id = prepared["data"]["id"].as_str().unwrap();
     let revision = prepared["data"]["revision"].as_u64().unwrap();
+    let mut stale_settings = prepared["data"]["settings"].clone();
+    stale_settings["initial_cwd"] = json!("/unexpected");
+    let wrong_settings = call(
+        &socket,
+        &credential,
+        json!({"type": "approve", "run_id": run_id, "operator_id": "test-operator",
+            "scope": {"scope": "one", "step_id": "wait"},
+            "expected_run_revision": revision,
+            "expected_version_id": version_id,
+            "expected_settings": stale_settings,
+        }),
+    );
+    assert_eq!(wrong_settings["ok"], false);
+    assert!(
+        wrong_settings["error"]
+            .as_str()
+            .unwrap()
+            .contains("settings differ")
+    );
     let missing_revision = call(
         &socket,
         &credential,
@@ -158,6 +232,8 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             "type": "approve", "run_id": run_id, "operator_id": "test-operator",
             "scope": {"scope": "one", "step_id": "wait"},
             "expected_run_revision": revision,
+            "expected_version_id": version_id,
+            "expected_settings": prepared["data"]["settings"],
         }),
     );
     assert_eq!(approved["ok"], true, "{approved}");

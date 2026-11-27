@@ -1,6 +1,6 @@
 # Backend work after the first Tauri prototype
 
-Status: next implementation slices; not yet completed or validated for a Tauri release. The macOS prototype is a read-only React interface over the version 2 operator socket. It does not own the Rust engine, the PTY, or credentials in JavaScript.
+Status: next implementation slices; not yet completed or validated for a Tauri release. The macOS prototype is a React interface over the version 2 operator socket with typed review, prepare, and approval actions. It does not own the Rust engine, the PTY, or credentials in JavaScript.
 
 ## 1. Supervise the service
 
@@ -20,11 +20,11 @@ The Tauri prototype consumes `run_snapshot` and paged events in a read-only run 
 
 The socket now serves bounded project/version/run snapshot/event-page reads through independent read-only SQLite connections, with eight connection workers and one serialized effect/controller owner. Protocol 2 requires durable idempotency keys for socket effects and a run revision for approve, retry, and lifecycle intents. A completed receipt can be replayed after a lost response; a pending receipt remains uncertain after restart. See [ADR 0015](../decisions/0015-concurrent-operator-reads-effect-receipts.md) and [validation](../validation/operator-concurrent-reads-effects.md).
 
-Still needed: move bounded live-output and retained-tail reads off the owner with an explicit shared-state contract, add paged replacements for remaining large result views, and test competing Tauri windows plus AppKit against approval, manual-input, disclosure, and cleanup races. The current Tauri frontend remains read-only and AppKit still owns a separate stdio child. A request timeout or disconnect must not cause a frontend to create a new effect key automatically.
+Still needed: move bounded live-output and retained-tail reads off the owner with an explicit shared-state contract, add paged replacements for remaining large result views, and test competing Tauri windows plus AppKit against approval, manual-input, disclosure, and cleanup races. AppKit still owns a separate stdio child and has not been moved onto the shared service. A request timeout or disconnect must not cause a frontend to create a new effect key automatically.
 
 ## 4. Add operator actions in authority groups
 
-Start with mark-reviewed and prepare/approve requests bound to the same immutable version, environment revision, cwd, shell settings, and ordered step IDs displayed by the UI. Then add lifecycle actions, environment editing, disclosure/export, and confirmed retention. Each group needs service-side validation and a focused UI failure-path test. Do not expose an arbitrary operator command tunnel to JavaScript; keep Tauri commands typed and narrow.
+The first group now includes mark-reviewed, prepare, and approve. Tauri sends the inspected immutable source hash and ordered step IDs/execution hashes to review and preparation, then echoes the prepared run's version, complete settings, and revision for approval. The Rust service rejects mismatches; the webview keeps one key per pending effect across reconnects. See [ADR 0016](../decisions/0016-tauri-reviewed-approval.md) and [validation](../validation/tauri-review-approval.md). Next add lifecycle actions, environment editing, disclosure/export, and confirmed retention in separate authority groups. Each group needs service-side validation and a focused UI failure-path test. Do not expose an arbitrary operator command tunnel to JavaScript; keep Tauri commands typed and narrow.
 
 ## 5. Add xterm.js to Tauri
 
