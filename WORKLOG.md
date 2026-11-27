@@ -70,8 +70,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-06 | Diagnose and explicitly switch an unreleased development LaunchAgent to the ZIP's bundled helper without resetting retained data. | Complete for development account | [ADR 0028](docs/decisions/0028-unreleased-macos-service-switch.md), SERVICE-006, and [validation](docs/validation/tauri-same-account-service-switch.md). |
 | SERVICE-07 | Let the Tauri app manage a guarded, backed-up helper upgrade on startup while preserving active or uncertain work. | Complete for disposable macOS fixtures | SERVICE-007, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-16 | Give the Tauri macOS bundle the same application icon as the AppKit reference app. | Complete for local macOS bundle | TAURI-016. |
+| TAURI-17 | Add syntax highlighting to the immutable Tauri Source view. | Complete for local macOS bundle | TAURI-017. |
 
 ## Change entries
+
+### TAURI-017 — 2026-11-27T06:56:41Z — source syntax highlighting
+
+Objective: make runbook Markdown and shell steps easier to read in the Tauri Source tab while preserving the exact stored text and review boundary.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: add a display-only highlighter, theme it for the existing dark reader, build the app, and verify source text is unchanged. No parser, execution, or service changes.
+
+Decision and changes: `apps/tauri/src/source-highlight.tsx` renders Markdown headings, lists, inline code, fence markers, and common Bash strings, variables, comments, and keywords within shell fences as styled React text nodes. The component preserves the source characters and line endings; highlighting does not interpret `hermetic:step` or affect the Rust parser. `source-highlight.css` adds colors that fit the current dark reader, `main.tsx` uses the component in Source, and the Tauri README states the display-only boundary. No dependency was added.
+
+Verification: `npm run build` and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. The rebuilt app is at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. `git diff --check` passed. The UI was not manually inspected in this entry; visual tuning can follow operator use.
+
+Next action: open the rebuilt app and inspect a runbook with Bash fences in Source. Correct any visual tokenization or color issue observed there.
 
 ### TAURI-016 — 2026-11-27T06:48:47Z — shared macOS application icon
 

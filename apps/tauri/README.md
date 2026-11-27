@@ -2,6 +2,8 @@
 
 This React/Tauri operator frontend uses the shared Rust operator service. It shows projects, sessions, runbooks, immutable source and diffs, extracted steps, version metadata, a reconnecting run view with paged events, a gated live terminal, and an on-demand retained-output tail. A separate **Review & approve** tab can mark the inspected version reviewed, prepare a run with visible settings, and approve selected steps or the whole runbook. Run history offers manual input, lifecycle actions, and exact result disclosure and export previews. The **Environments** view can create, revise, duplicate, and confirm deletion of local environments without reading stored values. **MCP clients** pairs installations, manages exact project grants, and revokes access. **Retention** shows policy pressure, exact dependency plans, and confirmed deletion jobs. The Tauri Rust layer keeps the operator credential out of the webview and exposes narrow typed read and effect requests.
 
+The Source tab colors Markdown structure and common Bash syntax inside fenced shell blocks. This is display-only; the stored Markdown, source hash, and Rust parser determine what is reviewed and executable.
+
 The macOS bundle uses the same icon as the AppKit app, generated from `apps/macos/Assets/HermeticIcon-paper-master.png`. After changing that master, run `./scripts/sync-tauri-icon.sh` from the repository root to regenerate the Tauri `.icns` and RGBA PNG. This regeneration command requires macOS `sips` and ImageMagick; normal builds use the checked-in assets.
 
 ## Local synthetic fixture
