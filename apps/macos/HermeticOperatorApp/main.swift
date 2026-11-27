@@ -316,6 +316,10 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
       withTitle: "Export Runbook…", action: #selector(exportRunbook), keyEquivalent: "")
     fileMenu.addItem(.separator())
     fileMenu.addItem(
+      withTitle: "Reconcile Uncertain Requests…", action: #selector(reconcilePendingEffects),
+      keyEquivalent: "")
+    fileMenu.addItem(.separator())
+    fileMenu.addItem(
       withTitle: "Close Window", action: #selector(NSWindow.performClose(_:)), keyEquivalent: "w")
 
     let editMenu = NSMenu(title: "Edit")
@@ -389,6 +393,7 @@ final class OperatorApp: NSObject, NSApplicationDelegate {
   @objc private func importRunbook() { controller?.importRunbook() }
   @objc private func exportRun() { controller?.exportResults() }
   @objc private func exportRunbook() { controller?.exportRunbook() }
+  @objc private func reconcilePendingEffects() { controller?.reconcilePendingEffects() }
   @objc private func refreshCatalog() { controller?.refreshCatalogNow() }
   @objc private func toggleSidebar() { controller?.toggleSidebar() }
   @objc private func toggleInspector() { controller?.toggleInspector() }
@@ -411,7 +416,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   NSTableViewDelegate, NSOutlineViewDataSource, NSOutlineViewDelegate, NSToolbarDelegate,
   NSTextFieldDelegate, NSTabViewDelegate, TerminalViewDelegate
 {
-  private let bridge = BridgeClient()
+  private let bridge = SharedBridgeClient()
   private let window = NSWindow(
     contentRect: NSRect(x: 0, y: 0, width: 1_280, height: 850),
     styleMask: [.titled, .closable, .miniaturizable, .resizable],
@@ -505,6 +510,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var timer: Timer?
   private var appClipboard: Data?
   private var closingAfterEndingRuns = false
+  private var endingRunsBeforeClose = false
   private var mcpSocketPath = ""
   private var mcpExecutablePath = ""
   private var lastCatalogRefresh = Date.distantPast
@@ -523,6 +529,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var secondaryRunActionByTag: [Int: RunAction] = [:]
   private var overflowRunActions: [RunAction] = []
 
+  private func environmentRoot(support: URL) -> URL {
+    if let override = ProcessInfo.processInfo.environment["HERMETIC_OPERATOR_RUNTIME_ROOT"] {
+      return URL(fileURLWithPath: override, isDirectory: true)
+    }
+    return support.appendingPathComponent("Hermetic", isDirectory: true)
+  }
+
   func start() {
     buildWindow()
     let manager = FileManager.default
@@ -530,7 +543,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       (try? manager.url(
         for: .applicationSupportDirectory, in: .userDomainMask, appropriateFor: nil, create: true
       )) ?? URL(fileURLWithPath: NSTemporaryDirectory())
-    let root = support.appendingPathComponent("Hermetic", isDirectory: true)
+    let root = environmentRoot(support: support)
     try? manager.createDirectory(at: root, withIntermediateDirectories: true)
     let environment = ProcessInfo.processInfo.environment
     let bundledHelpers = Bundle.main.bundleURL.appendingPathComponent("Contents/Helpers")
@@ -540,16 +553,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     let executable =
       environment["HERMETIC_OPERATOR_BRIDGE"]
       ?? (manager.isExecutableFile(atPath: bundledBridge) ? bundledBridge : developmentBridge)
-    let database =
-      environment["HERMETIC_DATABASE"] ?? root.appendingPathComponent("hermetic.sqlite3").path
-    let capture =
-      environment["HERMETIC_CAPTURE_ROOT"] ?? root.appendingPathComponent("captures").path
     mcpSocketPath =
-      environment["HERMETIC_MCP_SOCKET"]
-      ?? root.appendingPathComponent("agent-service.sock").path
-    let credentialRoot =
-      environment["HERMETIC_MCP_CREDENTIAL_ROOT"]
-      ?? root.appendingPathComponent("mcp-clients", isDirectory: true).path
+      root.appendingPathComponent("agent-service.sock").path
     let bundledMcp = bundledHelpers.appendingPathComponent("hermetic-mcp").path
     mcpExecutablePath =
       environment["HERMETIC_MCP_EXECUTABLE"]
@@ -557,7 +562,6 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         ? bundledMcp
         : URL(fileURLWithPath: manager.currentDirectoryPath)
           .appendingPathComponent("target/debug/hermetic-mcp").path)
-    try? manager.createDirectory(atPath: capture, withIntermediateDirectories: true)
     bridge.onTermination = { [weak self] message in
       self?.state.setServiceAvailable(false)
       self?.status.stringValue = message
@@ -565,9 +569,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
     do {
       try bridge.start(
-        executable: executable, database: database, captureRoot: capture,
-        mcpSocket: mcpSocketPath, credentialRoot: credentialRoot,
-        fakeSecrets: environment["HERMETIC_FAKE_SECRETS"] == "1")
+        executable: executable, runtimeRoot: root.path,
+        fakeSecrets: environment["HERMETIC_OPERATOR_FAKE_SECRETS"] == "1")
       request(["type": "bootstrap_demo"]) { [weak self] _ in
         self?.loadProjects()
       }
@@ -1734,6 +1737,31 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     }
   }
 
+  func reconcilePendingEffects() {
+    let summary = bridge.pendingEffectSummary()
+    guard summary != "No unresolved AppKit effects." else {
+      status.stringValue = summary
+      return
+    }
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "Reconcile uncertain operator requests"
+    alert.informativeText =
+      "Inspect the current run and version history before allowing a new effect identity. A request may have acted even if its reply was lost.\n\n\(summary)"
+    alert.addButton(withTitle: "Keep Pending")
+    alert.addButton(withTitle: "I Inspected; Clear Pending")
+    if alert.runModal() == .alertSecondButtonReturn {
+      do {
+        try bridge.acknowledgePendingAfterInspection()
+        status.stringValue =
+          "Pending request identities cleared after inspection; refresh durable state"
+        loadRuns()
+      } catch {
+        status.stringValue = error.localizedDescription
+      }
+    }
+  }
+
   private func loadProjects(selecting projectID: String? = nil) {
     request(["type": "projects"]) { [weak self] value in
       guard let self else { return }
@@ -2244,8 +2272,11 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       let captureIncomplete = capture == "failed" || capture == "incomplete"
       let captureLabel =
         captureIncomplete ? "Capture \(capture), transcript incomplete" : "Capture \(capture)"
+      let eventLimitLabel =
+        detail["events_truncated"] as? Bool == true
+        ? " · event page limit reached" : ""
       historyLabel.stringValue =
-        "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(string(run, "lifecycle"))/\(string(run, "advancement")) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(captureLabel)"
+        "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(string(run, "lifecycle"))/\(string(run, "advancement")) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(captureLabel)\(eventLimitLabel)"
       let displayedDetail = OperatorDisplayFormat.uppercasingSystemIdentifiers(in: detail)
       let data = try? JSONSerialization.data(
         withJSONObject: displayedDetail, options: [.prettyPrinted, .sortedKeys])
@@ -2255,11 +2286,13 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         guard self.selectedHistoryRunID == runID else { return }
         let encoded = dictionary(value)["bytes_base64"] as? String
         let bytes = encoded.flatMap { Data(base64Encoded: $0) } ?? Data()
-        let transcript = String(decoding: bytes, as: UTF8.self)
+        let truncated = dictionary(value)["truncated"] as? Bool == true
+        let prefix = truncated ? "[Earlier retained bytes omitted from this bounded view.]\n" : ""
+        let transcript = prefix + String(decoding: bytes, as: UTF8.self)
         if runID != self.activeRunID {
           self.showHistoricalTranscript(
             runID: runID,
-            text: HistoricalTranscriptFormat.readable(Array(bytes)),
+            text: prefix + HistoricalTranscriptFormat.readable(Array(bytes)),
             disclosureAvailable: disclosureAvailable)
         }
         self.renderPlainReader(
@@ -2392,7 +2425,10 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc private func markReviewed() {
     guard let id = state.selectedVersionID else { return }
-    request(["type": "mark_reviewed", "version_id": id, "operator_id": NSUserName()]) {
+    request([
+      "type": "mark_reviewed", "version_id": id, "operator_id": NSUserName(),
+      "expected_version": versionBinding(),
+    ]) {
       [weak self] _ in
       guard let self else { return }
       if versionPopup.indexOfSelectedItem >= 0,
@@ -3250,6 +3286,15 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       "current_revision_id")
   }
 
+  private func versionBinding() -> [String: Any] {
+    [
+      "source_sha256": string(selectedVersion, "source_sha256"),
+      "ordered_steps": steps.map {
+        ["step_id": string($0, "step_id"), "execution_sha256": string($0, "execution_sha256")]
+      },
+    ]
+  }
+
   private func prepareAndApprove(_ scope: ApprovalScope) {
     guard let versionID = state.selectedVersionID, let environmentID = environmentRevisionID()
     else {
@@ -3267,6 +3312,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     resume.isEnabled = false
     request([
       "type": "prepare_run", "version_id": versionID, "environment_revision_id": environmentID,
+      "expected_version": versionBinding(),
       "initial_cwd": cwdField.stringValue,
       "private_home": privateHome.state == .on,
       "tool_search_paths": toolPathsField.stringValue.split(whereSeparator: {
@@ -3288,6 +3334,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       )
       var request: [String: Any] = [
         "type": "approve", "run_id": activeRunID!, "operator_id": NSUserName(),
+        "expected_run_revision": run["revision"] ?? 0,
+        "expected_version_id": versionID,
+        "expected_settings": run["settings"] ?? [:],
       ]
       switch scope {
       case .one(let id): request["scope"] = ["scope": "one", "step_id": id]
@@ -3309,7 +3358,59 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         stepIDs: steps.map { string($0, "step_id") },
         selectedIndexes: stepsTable.selectedRowIndexes)
     else { return }
-    prepareAndApprove(scope)
+    if let selectedHistoryRunID,
+      let prepared = runs.first(where: {
+        string($0, "id") == selectedHistoryRunID
+          && string($0, "lifecycle") == "created"
+          && string($0, "version_id") == state.selectedVersionID
+      })
+    {
+      approveExistingPreparedRun(prepared, scope: scope)
+    } else {
+      prepareAndApprove(scope)
+    }
+  }
+
+  private func approveExistingPreparedRun(_ run: [String: Any], scope: ApprovalScope) {
+    let settings = dictionary(run["settings"] as Any)
+    let runID = string(run, "id")
+    let versionID = string(run, "version_id")
+    let alert = NSAlert()
+    alert.alertStyle = .warning
+    alert.messageText = "Approve an existing prepared run?"
+    alert.informativeText =
+      "Run \(OperatorDisplayFormat.identifier(runID)) was prepared in another window. Confirm the inspected version, environment, cwd, shell, and scope before approval.\n\nVersion: \(versionID)\nEnvironment: \(string(settings, "environment_revision_id"))\nCwd: \(string(settings, "initial_cwd"))\nShell: \(string(settings, "shell_path")) \((settings["shell_flags"] as? [String] ?? []).joined(separator: " "))\nScope: \(scope.label)"
+    alert.addButton(withTitle: "Approve Exact Scope")
+    alert.addButton(withTitle: "Cancel")
+    guard alert.runModal() == .alertFirstButtonReturn else { return }
+    var payload: [String: Any] = [
+      "type": "approve", "run_id": runID, "operator_id": NSUserName(),
+      "expected_run_revision": run["revision"] ?? 0,
+      "expected_version_id": versionID, "expected_settings": settings,
+    ]
+    switch scope {
+    case .one(let id): payload["scope"] = ["scope": "one", "step_id": id]
+    case .selected(let ids): payload["scope"] = ["scope": "selected", "step_ids": ids]
+    case .all: payload["scope"] = ["scope": "all"]
+    }
+    request(payload) { [weak self] _ in
+      guard let self else { return }
+      state.recordApproval(
+        ApprovalSnapshot(
+          versionID: versionID,
+          environmentRevisionID: string(settings, "environment_revision_id"),
+          initialCWD: string(settings, "initial_cwd"),
+          shell: string(settings, "shell_path") + " "
+            + (settings["shell_flags"] as? [String] ?? []).joined(separator: " "),
+          scope: scope))
+      state.startRun()
+      activeRunID = runID
+      selectedHistoryRunID = runID
+      activeRunIsLive = true
+      showLiveTerminal()
+      status.stringValue = "Approved prepared run; controller owns advancement"
+      loadRuns()
+    }
   }
 
   private func updateApprovalControls() {
@@ -3503,7 +3604,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
         status.stringValue = "Live view bounded: older bytes dropped; capture history retained"
       }
     }
-    request(["type": "run_detail", "run_id": runID], reportErrors: false) { [weak self] value in
+    request(["type": "run_snapshot", "run_id": runID], reportErrors: false) { [weak self] value in
       self?.renderRunState(dictionary(value))
     }
   }
@@ -3744,6 +3845,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   func rangeChanged(source: TerminalView, startY: Int, endY: Int) {}
 
   func windowShouldClose(_ sender: NSWindow) -> Bool {
+    if endingRunsBeforeClose { return false }
     let active = activeRunIsLive ? [activeRunID].compactMap { $0 } : []
     let knownLiveRuns = Set(state.liveRunIDs + active)
     if closingAfterEndingRuns || knownLiveRuns.isEmpty {
@@ -3755,16 +3857,35 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     alert.alertStyle = .warning
     alert.messageText = "Runs are still live"
     alert.informativeText =
-      "Closing the window does not silently abandon or kill approved work. End all live runs, or keep the operator open."
+      "The supervised service can keep approved runs alive after this window closes. Choose whether to leave them running or request cancellation."
     alert.addButton(withTitle: "Keep Open")
-    alert.addButton(withTitle: "End Runs and Quit")
-    guard alert.runModal() == .alertSecondButtonReturn else { return false }
-    closingAfterEndingRuns = true
-    for runID in knownLiveRuns {
-      request(["type": "intent", "run_id": runID, "action": "cancel"])
+    alert.addButton(withTitle: "Quit; Keep Runs Running")
+    alert.addButton(withTitle: "Request Cancellation and Quit")
+    let choice = alert.runModal()
+    if choice == .alertSecondButtonReturn {
+      settingsWindow?.close()
+      bridge.stop()
+      return true
     }
-    DispatchQueue.main.asyncAfter(deadline: .now() + 0.4) { [weak self] in
-      self?.window.performClose(nil)
+    guard choice == .alertThirdButtonReturn else { return false }
+    endingRunsBeforeClose = true
+    var remaining = knownLiveRuns.count
+    var failure: String?
+    for runID in knownLiveRuns {
+      bridge.request(["type": "intent", "run_id": runID, "action": "cancel"]) {
+        [weak self] result in
+        guard let self else { return }
+        if case .failure(let error) = result { failure = error.localizedDescription }
+        remaining -= 1
+        guard remaining == 0 else { return }
+        endingRunsBeforeClose = false
+        if let failure {
+          status.stringValue = "Cancellation was not confirmed: \(failure)"
+        } else {
+          closingAfterEndingRuns = true
+          window.performClose(nil)
+        }
+      }
     }
     return false
   }

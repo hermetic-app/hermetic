@@ -55,8 +55,32 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-04 | Bound retained transcript reads and render them as neutral text; make the live terminal grid match the controller's initial size and exercise adverse output in the real UI. | Accepted for macOS prototype | [ADR 0014](docs/decisions/0014-tauri-bounded-retained-terminal.md), TAURI-004, and [validation](docs/validation/tauri-retained-terminal-hardening.md). |
 | SERVICE-04 | Serve bounded operator reads concurrently with one effect/controller owner, and journal effect request identities so ambiguous retries never execute again. | Accepted for macOS service prototype | [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), SERVICE-004, and [validation](docs/validation/operator-concurrent-reads-effects.md). |
 | TAURI-05 | Add typed review, prepare, and approval controls bound to the inspected immutable version and run revision. | Complete for first Tauri authority group | [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md), TAURI-005, and [validation](docs/validation/tauri-review-approval.md). |
+| SERVICE-05 | Move AppKit onto the supervised protocol 2 operator service so AppKit and Tauri share one effect/controller owner. | Complete for the disposable macOS prototype | [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md), SERVICE-005, and [validation](docs/validation/shared-appkit-tauri-service.md). |
 
 ## Change entries
+
+### SERVICE-005 — 2026-11-27T01:44:49Z — AppKit shared-service migration
+
+Objective: make the native AppKit and Tauri frontends attach to one supervised Rust operator service, retaining AppKit's full operator workflow while preventing independent effect owners and ambiguous effect retries.
+
+Status: complete for the disposable macOS prototype. The production service upgrade and installation path remain open.
+
+Planned scope: give AppKit a protocol 2 socket client with owner-only credential handling, stable effect identities and run revisions; align both apps on one service root and helper lifecycle including an explicit upgrade boundary; replace unbounded socket reads with bounded projections; preserve MCP pairing and live terminal behavior; validate AppKit/Tauri competing approvals, lost replies, frontend exit, and service restart with disposable fixtures. Record any unverified release gates.
+
+Decision checkpoint: [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md) selects one canonical macOS runtime root and one supervised helper for AppKit and Tauri. The helper serves both operator and MCP sockets. The frontends check its exact installed binary and LaunchAgent configuration before attaching, including when a socket responds. An older AppKit stdio process or Tauri app-local service requires a deliberate shutdown and data migration; opening a new window cannot replace it.
+
+Actual changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `crates/hermetic-service-supervision`, `operator-bridge`, Tauri Rust adapter | Extracted the LaunchAgent/bootstrap code into a shared Rust crate, added the helper `--ensure-service` entry point, aligned both frontends on the AppKit data root, served the MCP socket, and checked the helper/plist before any attach. | Give both UIs the same service/controller owner and fail closed across binary changes. |
+| `SharedBridgeClient.swift`, AppKit controller | Replaced the AppKit stdio child with a protocol 2 socket client, private credential checks, durable nonsecret effect identities, revision preconditions, inspected version/settings bindings, a pending-effect reconciliation command, bounded history/tail reads, and explicit close choices that wait for cancellation acknowledgment. | Preserve AppKit's operator workflow through one service while making ambiguous effects and partial history visible. |
+| `operator_service.rs` | Classified legacy `live_output` as a read. | AppKit polling must not create effect receipts. |
+| Supervision fixture, README, service contract, backend roadmap, ADR and validation report | Added a live-socket plist rejection check and recorded the migration/upgrade boundary. | Make the prototype evidence and limits reviewable. |
+
+Verification: AppKit and Tauri bundles built; engine/supervision and Tauri Clippy passed; the native smoke passed 24 Swift tests and the stdio compatibility probe; both operator socket tests passed; the supervision fixture passed run-after-exit, crash restart, and insecure plist rejection while connected. In a disposable approval fixture, AppKit reviewed the same version that Tauri displayed, Tauri prepared a run, AppKit approved that run after showing its exact settings/scope, and Tauri observed the active revision. AppKit exited with “Keep Runs Running” while the service run remained active. Both Tauri windows and the fixture exited cleanly. Rust/Swift formatting, shell syntax, and `git diff --check` passed. See [validation](docs/validation/shared-appkit-tauri-service.md).
+
+Limits: the GUI handoff was sequential, not a simultaneous approval race; AppKit's own journal was not fault-injected with a lost reply, and its terminal input and MCP pairing were not exercised through the supervised helper. Socket tests cover competing revisions and durable receipt replay. The normal root, Keychain, older-root migration, signed clean installation, login persistence, and deliberate helper upgrade remain unvalidated. The next backend step should implement the controlled upgrade/ownership procedure and frontend fault injection before broadening Tauri authority.
 
 ### TAURI-005 — 2026-11-27T01:12:43Z — typed review and approval
 

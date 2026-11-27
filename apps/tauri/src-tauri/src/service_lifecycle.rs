@@ -1,245 +1,31 @@
-use std::fs::{self, DirBuilder, OpenOptions};
-use std::io::Write;
-use std::os::unix::ffi::OsStrExt;
-use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
-use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
-use std::process::Command;
-use std::thread;
-use std::time::{Duration, Instant};
 
-use plist::{Dictionary, Value};
-use sha2::{Digest, Sha256};
+pub use hermetic_service_supervision::ServicePaths;
 
-pub struct ServicePaths {
-    pub socket: PathBuf,
-    pub credential: PathBuf,
-}
-
-fn private_directory(path: &Path) -> Result<(), String> {
-    if !path.exists() {
-        let mut builder = DirBuilder::new();
-        builder.recursive(true).mode(0o700);
-        builder
-            .create(path)
-            .map_err(|_| "operator directory could not be created")?;
-    }
-    let metadata = fs::symlink_metadata(path).map_err(|_| "operator directory is unavailable")?;
-    if !metadata.is_dir()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o077 != 0
-    {
-        return Err("operator directory is not private".into());
-    }
-    Ok(())
-}
-
-fn bundled_helper() -> Result<PathBuf, String> {
-    let executable = std::env::current_exe().map_err(|_| "Tauri executable path is unavailable")?;
+pub fn ensure_service(root: &Path, fake: bool) -> Result<ServicePaths, String> {
+    let executable = std::env::current_exe().map_err(|_| "Tauri executable is unavailable")?;
     let helper = executable
         .parent()
         .ok_or("Tauri executable has no parent")?
         .join("operator-bridge");
-    let metadata =
-        fs::symlink_metadata(&helper).map_err(|_| "bundled operator helper is absent")?;
-    if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o111 == 0
-    {
-        return Err("bundled operator helper is not a trusted executable file".into());
-    }
-    Ok(helper)
-}
-
-fn installed_helper(root: &Path) -> Result<PathBuf, String> {
-    let bundled = bundled_helper()?;
-    let bytes = fs::read(&bundled).map_err(|_| "bundled operator helper could not be read")?;
-    let digest = Sha256::digest(&bytes);
-    let suffix = digest[..12]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    let directory = root.join("helpers");
-    private_directory(&directory)?;
-    let destination = directory.join(format!("operator-bridge-{suffix}"));
-    if !destination.exists() {
-        let temporary = directory.join(format!(".install-{}", uuid::Uuid::new_v4()));
-        let mut file = OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .mode(0o700)
-            .open(&temporary)
-            .map_err(|_| "operator helper could not be installed")?;
-        file.write_all(&bytes)
-            .map_err(|_| "operator helper could not be installed")?;
-        file.sync_all()
-            .map_err(|_| "operator helper could not be synced")?;
-        fs::rename(&temporary, &destination)
-            .map_err(|_| "operator helper could not be installed")?;
-    }
-    let metadata = fs::symlink_metadata(&destination)
-        .map_err(|_| "installed operator helper is unavailable")?;
-    if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o077 != 0
-        || Sha256::digest(
-            fs::read(&destination).map_err(|_| "installed operator helper is unreadable")?,
-        ) != digest
-    {
-        return Err("installed operator helper is not private or does not match the bundle".into());
-    }
-    Ok(destination)
-}
-
-fn service_label(root: &Path) -> String {
-    let digest = Sha256::digest(root.as_os_str().as_bytes());
-    let suffix = digest[..8]
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    format!("com.hermetic.operator.prototype.{suffix}")
-}
-
-fn launch_agent_bytes(
-    label: &str,
-    helper: &Path,
-    root: &Path,
-    paths: &ServicePaths,
-    fake: bool,
-) -> Result<Vec<u8>, String> {
-    let mut arguments = vec![
-        helper.to_string_lossy().into_owned(),
-        root.join("hermetic.sqlite3").to_string_lossy().into_owned(),
-        root.join("captures").to_string_lossy().into_owned(),
-        "--operator-socket".into(),
-        paths.socket.to_string_lossy().into_owned(),
-        "--operator-credential-file".into(),
-        paths.credential.to_string_lossy().into_owned(),
-    ];
-    if fake {
-        arguments.push("--fake-secrets".into());
-    }
-    let mut dictionary = Dictionary::new();
-    dictionary.insert("Label".into(), Value::String(label.into()));
-    dictionary.insert(
-        "ProgramArguments".into(),
-        Value::Array(arguments.into_iter().map(Value::String).collect()),
-    );
-    dictionary.insert("RunAtLoad".into(), Value::Boolean(true));
-    dictionary.insert("KeepAlive".into(), Value::Boolean(true));
-    if fake && let Ok(bytes) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
-        let mut environment = Dictionary::new();
-        environment.insert("HERMETIC_FIXTURE_LIVE_RING_BYTES".into(), Value::String(bytes));
-        dictionary.insert("EnvironmentVariables".into(), Value::Dictionary(environment));
-    }
-    let mut bytes = Vec::new();
-    plist::to_writer_xml(&mut bytes, &Value::Dictionary(dictionary))
-        .map_err(|_| "launch agent configuration could not be encoded")?;
-    Ok(bytes)
-}
-
-fn ensure_plist(path: &Path, expected: &[u8]) -> Result<(), String> {
-    let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
-    let mut file = OpenOptions::new()
-        .write(true)
-        .create_new(true)
-        .mode(0o600)
-        .open(&temporary)
-        .map_err(|_| "launch agent configuration could not be created")?;
-    file.write_all(expected)
-        .map_err(|_| "launch agent configuration could not be written")?;
-    file.sync_all()
-        .map_err(|_| "launch agent configuration could not be synced")?;
-    match fs::hard_link(&temporary, path) {
-        Ok(()) => {}
-        Err(error) if error.kind() == std::io::ErrorKind::AlreadyExists => {}
-        Err(_) => return Err("launch agent configuration could not be installed".into()),
-    }
-    let _ = fs::remove_file(temporary);
-    let metadata =
-        fs::symlink_metadata(path).map_err(|_| "launch agent configuration is unavailable")?;
-    if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o077 != 0
-    {
-        return Err("launch agent configuration is not private".into());
-    }
-    if fs::read(path).map_err(|_| "launch agent configuration could not be read")? != expected {
-        return Err(
-            "launch agent configuration changed; explicit service upgrade is required".into(),
-        );
-    }
-    Ok(())
-}
-
-fn launchctl(args: &[&str]) -> Result<bool, String> {
-    let result = Command::new("/bin/launchctl")
-        .args(args)
-        .output()
-        .map_err(|_| "launchctl is unavailable")?;
-    Ok(result.status.success())
-}
-
-pub fn ensure_service(root: &Path, fake: bool) -> Result<ServicePaths, String> {
-    if !root.is_absolute() {
-        return Err("operator runtime root must be absolute".into());
-    }
-    private_directory(root)?;
-    let ipc = root.join("ipc");
-    private_directory(&ipc)?;
-    let paths = ServicePaths {
-        socket: ipc.join("operator.sock"),
-        credential: ipc.join("operator.credential"),
-    };
-    let label = service_label(root);
-    if UnixStream::connect(&paths.socket).is_ok() && paths.credential.exists() {
-        return Ok(paths);
-    }
-    let domain = format!("gui/{}", unsafe { libc::geteuid() });
-    let target = format!("{domain}/{label}");
-    if !launchctl(&["print", &target])? {
-        let helper = installed_helper(root)?;
-        let plist_path = root.join("launch-agent.plist");
-        let configuration = launch_agent_bytes(&label, &helper, root, &paths, fake)?;
-        ensure_plist(&plist_path, &configuration)?;
-        if !launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])?
-            && !launchctl(&["print", &target])?
-        {
-            return Err("per-user operator service could not be registered with launchd".into());
-        }
-    }
-    let deadline = Instant::now() + Duration::from_secs(8);
-    while Instant::now() < deadline {
-        if UnixStream::connect(&paths.socket).is_ok() && paths.credential.exists() {
-            return Ok(paths);
-        }
-        thread::sleep(Duration::from_millis(50));
-    }
-    Err("per-user operator service did not become ready".into())
+    hermetic_service_supervision::ensure_service(root, fake, &helper)
 }
 
 pub fn override_paths() -> Result<Option<ServicePaths>, String> {
-    match (
-        std::env::var_os("HERMETIC_OPERATOR_SOCKET"),
-        std::env::var_os("HERMETIC_OPERATOR_CREDENTIAL_FILE"),
-    ) {
-        (Some(socket), Some(credential)) => Ok(Some(ServicePaths {
-            socket: PathBuf::from(socket),
-            credential: PathBuf::from(credential),
-        })),
-        (None, None) => Ok(None),
-        _ => Err("operator socket and credential overrides must be set together".into()),
-    }
+    hermetic_service_supervision::override_paths()
 }
 
 pub fn test_runtime_root() -> Option<PathBuf> {
-    std::env::var_os("HERMETIC_OPERATOR_RUNTIME_ROOT").map(PathBuf::from)
+    hermetic_service_supervision::test_runtime_root()
 }
 
 pub fn fake_secrets_requested() -> bool {
-    test_runtime_root().is_some()
-        && std::env::var("HERMETIC_OPERATOR_FAKE_SECRETS")
-            .ok()
-            .as_deref()
-            == Some("1")
+    hermetic_service_supervision::fake_secrets_requested()
+}
+
+pub fn runtime_root() -> Result<PathBuf, String> {
+    match test_runtime_root() {
+        Some(root) => Ok(root),
+        None => hermetic_service_supervision::default_runtime_root(),
+    }
 }

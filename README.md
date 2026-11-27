@@ -78,7 +78,7 @@ make build-macos
 make run-operator
 ```
 
-The development app is assembled at `.build/Hermetic.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated fixture without Keychain writes, run the executable with `HERMETIC_FAKE_SECRETS=1` plus temporary `HERMETIC_DATABASE` and `HERMETIC_CAPTURE_ROOT` paths. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable.
+The development app is assembled at `.build/Hermetic.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated supervised fixture without Keychain writes, set `HERMETIC_OPERATOR_RUNTIME_ROOT` to a private temporary directory and `HERMETIC_OPERATOR_FAKE_SECRETS=1`. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable. The prior `HERMETIC_DATABASE`, `HERMETIC_CAPTURE_ROOT`, and `HERMETIC_FAKE_SECRETS` AppKit launch overrides no longer select a separate child service.
 
 ## Build and install the local release candidate
 
@@ -150,7 +150,7 @@ Use **Settings → Storage** to configure application-wide age/quota/per-run/fre
 
 - **SwiftTerm is not prepared:** run `make setup-terminal-prototype`. The release build intentionally refuses any commit or patch state other than the recorded pin.
 - **The unsigned app is blocked:** do not disable Gatekeeper. Build it locally, or have an authorized release operator sign and notarize it, then validate on a clean Mac.
-- **MCP reports `service_unavailable`:** launch Hermetic first and use the exact executable/socket/credential-file paths produced by **Settings… → Clients → Pair Client**. The app owns the local socket lifecycle.
+- **MCP reports `service_unavailable`:** start the shared Hermetic service by opening AppKit or Tauri, then use the exact executable/socket/credential-file paths produced by **Settings… → Clients → Pair Client** in AppKit. The supervised helper owns the local socket lifecycle.
 - **Pairing or IPC fails:** confirm the credential path still exists and was produced for that client. Hermetic expects owner-only directory/file/socket permissions; revoke and pair again rather than copying credential contents into logs.
 - **A secure value is missing, denied, or the Keychain is locked:** execution fails closed before starting the shell. Resolve access in macOS and retry startup; Hermetic does not expose the value through agent APIs.
 - **Capture/storage is unhealthy:** new dispatch pauses rather than silently discarding output. Use the visible capture/retention status, preserve evidence, and preview any cleanup before confirming it.
@@ -162,7 +162,7 @@ For packaging inspection, target coverage, and known release blockers, use the [
 
 ## Future operator frontend
 
-An [operator socket prototype](docs/operator-service-prototype.md) exposes the same Rust dispatcher through a versioned, authenticated local transport while preserving AppKit's existing stdio bridge. Protocol 2 adds [concurrent bounded reads and durable effect receipts](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md). The Tauri prototype bundles and supervises this helper with an on-demand per-user macOS LaunchAgent; [ADR 0010](docs/decisions/0010-shared-operator-service.md) records the shared Rust boundary and [ADR 0011](docs/decisions/0011-macos-supervised-operator.md) records its prototype lifecycle.
+An [operator socket prototype](docs/operator-service-prototype.md) exposes the Rust dispatcher through a versioned, authenticated local transport. Protocol 2 adds [concurrent bounded reads and durable effect receipts](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md). AppKit and Tauri now use one supervised helper and runtime root; [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md) records that migration and its explicit upgrade boundary. [ADR 0010](docs/decisions/0010-shared-operator-service.md) records the shared Rust boundary and [ADR 0011](docs/decisions/0011-macos-supervised-operator.md) records the initial prototype lifecycle.
 
 The [macOS Tauri prototype](apps/tauri/README.md) provides React navigation, immutable source inspection, a reconnecting run-event view, a [read-only live terminal](docs/decisions/0013-tauri-read-only-terminal-recovery.md), and [typed review and approval](docs/decisions/0016-tauri-reviewed-approval.md) over the shared service. The service offers [independent event and live-output cursors](docs/decisions/0012-operator-observation-cursors.md); its [backend roadmap](docs/future/tauri-operator-backend.md) covers remaining lifecycle, competing-client, and operator-action work.
 

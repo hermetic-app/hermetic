@@ -405,7 +405,8 @@ impl ReadBridge {
 fn owner_read(command: &Command) -> bool {
     matches!(
         command,
-        Command::LiveOutputPage { .. }
+        Command::LiveOutput { .. }
+            | Command::LiveOutputPage { .. }
             | Command::MaskedTranscript { .. }
             | Command::MaskedTranscriptTail { .. }
             | Command::LiveRuns

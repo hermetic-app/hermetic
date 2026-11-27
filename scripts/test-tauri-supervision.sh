@@ -21,6 +21,13 @@ trap cleanup EXIT HUP INT TERM
 label=$(plutil -extract Label raw -o - "$temporary/launch-agent.plist")
 "$executable" --ensure-service
 launchctl print "gui/$(id -u)/$label" >/dev/null
+test -S "$temporary/agent-service.sock"
+chmod 644 "$temporary/launch-agent.plist"
+if "$executable" --ensure-service >/dev/null 2>&1; then
+  echo "a connected service bypassed its insecure launch agent configuration" >&2
+  exit 1
+fi
+chmod 600 "$temporary/launch-agent.plist"
 
 python3 - "$temporary" <<'PY'
 import json

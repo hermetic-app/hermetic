@@ -6,6 +6,7 @@ members = [
     "crates/hermetic-ffi",
     "crates/hermetic-mcp",
     "crates/hermetic-shell",
+    "crates/hermetic-service-supervision",
 ]
 resolver = "3"
 

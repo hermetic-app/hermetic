@@ -6,7 +6,9 @@ Status: next implementation slices; not yet completed or validated for a Tauri r
 
 The prototype now bundles the helper and bootstraps a per-user LaunchAgent on first Tauri read. A disposable fake-secret test confirmed that a run completes after the frontend exits, launchd restarts a crashed helper, and an insecure agent configuration is rejected. The service owns its socket credential and keeps it separate from MCP credentials. See [ADR 0011](../decisions/0011-macos-supervised-operator.md) and [validation](../validation/tauri-macos-supervision.md).
 
-Before production use, define a deliberate helper upgrade and shutdown procedure, login persistence if desired, stale-socket recovery, and clean-install credential provisioning. Validate the real app-local data and Keychain path on a clean signed installation. Migrate AppKit only after its approval and terminal tests pass over the same service; verify its exit during a live run. Reconnect after a service crash must report durable run state without replaying an uncertain step.
+The supervision code is now shared by AppKit and Tauri. Both use the existing AppKit root, `~/Library/Application Support/Hermetic`, and the helper serves both operator and MCP sockets. A reachable socket no longer bypasses the helper and plist compatibility check. A disposable two-frontend fixture verified AppKit exit while a run stayed active. See [ADR 0017](../decisions/0017-shared-appkit-operator-service.md) and [validation](../validation/shared-appkit-tauri-service.md).
+
+Before production use, define a deliberate helper upgrade and shutdown procedure, login persistence if desired, stale-socket recovery, and clean-install credential provisioning. Migrate older Tauri app-local roots deliberately, reconcile any uncertain effects, and validate the real Keychain path on a clean signed installation. Reconnect after a service crash must report durable run state without replaying an uncertain step.
 
 ## 2. Make observations resumable and bounded
 
@@ -20,7 +22,7 @@ The Tauri prototype consumes `run_snapshot` and paged events in a read-only run 
 
 The socket now serves bounded project/version/run snapshot/event-page reads through independent read-only SQLite connections, with eight connection workers and one serialized effect/controller owner. Protocol 2 requires durable idempotency keys for socket effects and a run revision for approve, retry, and lifecycle intents. A completed receipt can be replayed after a lost response; a pending receipt remains uncertain after restart. See [ADR 0015](../decisions/0015-concurrent-operator-reads-effect-receipts.md) and [validation](../validation/operator-concurrent-reads-effects.md).
 
-Still needed: move bounded live-output and retained-tail reads off the owner with an explicit shared-state contract, add paged replacements for remaining large result views, and test competing Tauri windows plus AppKit against approval, manual-input, disclosure, and cleanup races. AppKit still owns a separate stdio child and has not been moved onto the shared service. A request timeout or disconnect must not cause a frontend to create a new effect key automatically.
+AppKit now uses protocol 2 over the same helper as Tauri. It stores nonsecret effect identities and revisions before dispatch, and a disposable fixture proved a Tauri-prepared run could be approved in AppKit and observed as active in Tauri. Still needed: move bounded live-output and retained-tail reads off the owner with an explicit shared-state contract, add paged replacements for remaining large result views, and stress simultaneous competing effects, manual-input, disclosure, and cleanup races. A request timeout or disconnect must not cause a frontend to create a new effect key automatically.
 
 ## 4. Add operator actions in authority groups
 

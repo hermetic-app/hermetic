@@ -16,6 +16,5 @@ serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.150"
 uuid = { version = "=1.23.2", features = ["v4"] }
 libc = "=0.2.186"
-plist = "=1.10.4"
-sha2 = "=0.11.2"
+hermetic-service-supervision = { path = "../../../crates/hermetic-service-supervision" }
 

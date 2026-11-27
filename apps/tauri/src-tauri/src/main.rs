@@ -11,7 +11,6 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
-use tauri::Manager;
 
 use service_lifecycle::ServicePaths;
 
@@ -209,7 +208,9 @@ fn call_service(
             page["latest_sequence"]
                 .as_u64()
                 .ok_or("operator output sequence is invalid")?;
-            page["gap"].as_bool().ok_or("operator output gap is invalid")?;
+            page["gap"]
+                .as_bool()
+                .ok_or("operator output gap is invalid")?;
             page["frames"]
                 .as_array()
                 .ok_or("operator output frames are invalid")?;
@@ -226,18 +227,12 @@ fn call_service(
 }
 
 #[tauri::command]
-async fn operator_read(app: tauri::AppHandle, request: ReadRequest) -> Result<Value, String> {
+async fn operator_read(request: ReadRequest) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let paths = match service_lifecycle::override_paths()? {
             Some(paths) => paths,
             None => {
-                let root = match service_lifecycle::test_runtime_root() {
-                    Some(root) => root,
-                    None => app
-                        .path()
-                        .app_local_data_dir()
-                        .map_err(|_| "operator data directory is unavailable")?,
-                };
+                let root = service_lifecycle::runtime_root()?;
                 service_lifecycle::ensure_service(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
@@ -253,29 +248,22 @@ async fn operator_read(app: tauri::AppHandle, request: ReadRequest) -> Result<Va
 }
 
 #[tauri::command]
-async fn operator_effect(
-    app: tauri::AppHandle,
-    request: EffectRequest,
-    idempotency_key: String,
-) -> Result<Value, String> {
+async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
         let paths = match service_lifecycle::override_paths()? {
             Some(paths) => paths,
             None => {
-                let root = match service_lifecycle::test_runtime_root() {
-                    Some(root) => root,
-                    None => app
-                        .path()
-                        .app_local_data_dir()
-                        .map_err(|_| "operator data directory is unavailable")?,
-                };
+                let root = service_lifecycle::runtime_root()?;
                 service_lifecycle::ensure_service(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
                 )?
             }
         };
-        let needs_operator = matches!(&request, EffectRequest::MarkReviewed { .. } | EffectRequest::Approve { .. });
+        let needs_operator = matches!(
+            &request,
+            EffectRequest::MarkReviewed { .. } | EffectRequest::Approve { .. }
+        );
         let mut message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
         if needs_operator {
             let operator = std::env::var("USER").unwrap_or_else(|_| "local-operator".into());
