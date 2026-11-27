@@ -56,6 +56,12 @@ def private(path, expected):
 
 
 if mode == "seed":
+    with (root / "Hermetic Keychain Fixture.app/Contents/Info.plist").open("rb") as file:
+        app_info = plistlib.load(file)
+    assert app_info["CFBundleIdentifier"].startswith("com.hermetic.operator.keychainfixture.")
+    assert app_info["LSEnvironment"]["HERMETIC_OPERATOR_RUNTIME_ROOT"] == str(root)
+    assert app_info["LSEnvironment"]["HERMETIC_OPERATOR_SOCKET"] == str(socket_path)
+    assert app_info["LSEnvironment"]["HERMETIC_OPERATOR_CREDENTIAL_FILE"] == str(credential_path)
     private(root, 0o700)
     private(root / "ipc", 0o700)
     private(root / "helpers", 0o700)

@@ -6,7 +6,8 @@ temporary=$(mktemp -d /private/tmp/hermetic-tauri-keychain.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE=1
 unset HERMETIC_OPERATOR_FAKE_SECRETS
-bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+bundle="$temporary/Hermetic Keychain Fixture.app"
 executable="$bundle/Contents/MacOS/hermetic-tauri-prototype"
 keychain_service=$(python3 - "$temporary" <<'PY'
 import hashlib
@@ -38,6 +39,30 @@ cd "$repository_root/apps/tauri"
 if [ "${HERMETIC_TAURI_SKIP_BUILD:-0}" != 1 ]; then
   npm run tauri build -- --bundles app
 fi
+
+ditto "$source_bundle" "$bundle"
+python3 - "$bundle/Contents/Info.plist" "$temporary" "$keychain_service" <<'PY'
+import pathlib
+import plistlib
+import sys
+
+info_path = pathlib.Path(sys.argv[1])
+root = pathlib.Path(sys.argv[2])
+suffix = sys.argv[3].rsplit(".", 1)[1]
+with info_path.open("rb") as file:
+    info = plistlib.load(file)
+info["CFBundleIdentifier"] = f"com.hermetic.operator.keychainfixture.{suffix}"
+info["CFBundleName"] = "Hermetic Keychain Fixture"
+info["CFBundleDisplayName"] = "Hermetic Keychain Fixture"
+info["LSEnvironment"] = {
+    "HERMETIC_OPERATOR_RUNTIME_ROOT": str(root),
+    "HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE": "1",
+    "HERMETIC_OPERATOR_SOCKET": str(root / "ipc/operator.sock"),
+    "HERMETIC_OPERATOR_CREDENTIAL_FILE": str(root / "ipc/operator.credential"),
+}
+with info_path.open("wb") as file:
+    plistlib.dump(info, file)
+PY
 
 "$executable" --ensure-service >/dev/null
 export HERMETIC_OPERATOR_SOCKET="$temporary/ipc/operator.sock"
@@ -71,6 +96,7 @@ while ! "$executable" --ensure-service >/dev/null 2>&1; do
 done
 python3 "$repository_root/scripts/tauri-keychain-fixture.py" "$temporary" verify
 echo "real-Keychain fixture root: $temporary"
+echo "fixture app bundle: $bundle"
 echo "Keychain namespace: $keychain_service"
 echo "packaged app is open for UI inspection; quit it to remove the fixture"
 wait "$app_pid"

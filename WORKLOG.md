@@ -65,8 +65,65 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-11 | Reconcile competing and crash-window Tauri actions through shared-service preconditions, durable receipts, and exact-plan job lookup. | Complete for macOS prototype | [ADR 0024](docs/decisions/0024-tauri-fault-reconciliation.md), TAURI-011, and [validation](docs/validation/tauri-concurrent-faults.md). |
 | TAURI-12 | Verify packaged Tauri pending-effect recovery after an adapter reply loss and probe manual-gate and disclosure races. | Complete for macOS prototype | [ADR 0025](docs/decisions/0025-tauri-ipc-reply-loss-fixture.md), TAURI-012, and [validation](docs/validation/tauri-ipc-manual-disclosure-faults.md). |
 | TAURI-13 | Validate a fresh isolated packaged macOS helper with the real Keychain and restart decryption. | Complete for one development host | [ADR 0026](docs/decisions/0026-isolated-real-keychain-fixture.md), TAURI-013, and [validation](docs/validation/tauri-real-keychain-install.md). |
+| TAURI-14 | Bind packaged UI inspection to the disposable real-Keychain fixture and recheck retained-output polling. | Complete for one development host | TAURI-014, [ADR 0026](docs/decisions/0026-isolated-real-keychain-fixture.md), and [validation](docs/validation/tauri-real-keychain-install.md). |
+| TAURI-15 | Package the unsigned Tauri macOS app as a verified local ZIP for a clean-account installation test. | Complete for local arm64 artifact | [ADR 0027](docs/decisions/0027-unsigned-tauri-zip-candidate.md), TAURI-015, and [validation](docs/validation/tauri-unsigned-zip.md). |
+| SERVICE-06 | Diagnose and explicitly switch an unreleased development LaunchAgent to the ZIP's bundled helper without resetting retained data. | Complete for development account | [ADR 0028](docs/decisions/0028-unreleased-macos-service-switch.md), SERVICE-006, and [validation](docs/validation/tauri-same-account-service-switch.md). |
 
 ## Change entries
+
+### SERVICE-006 — 2026-11-27T06:04:16Z — same-account service compatibility repair
+
+Objective: resolve the installed unsigned Tauri app's `launch agent configuration changed` error on the existing development account while preserving its database, captures, credentials, and Keychain state.
+
+Status: complete for the current development account; installed Tauri app reconnected.
+
+Planned scope: inspect the loaded agent and new bundled helper, check for active runs and pending receipts/jobs, make a private backup, test an explicit service switch against disposable state, then switch the account's agent only if the preconditions hold. Verify the installed app reconnects and document the upgrade boundary for the unsigned test ZIP.
+
+Decision checkpoint: [ADR 0028](docs/decisions/0028-unreleased-macos-service-switch.md) keeps exact-plist fail-closed behavior and adds an explicit development-only switch. It requires terminal runs and no pending receipts/jobs; stops the old agent, backs up SQLite/captures/client files/credential/plist privately, retires the plist, and asks the installed Tauri executable to provision its bundled helper at the same root. On a failed switch it restores and reboots the old plist. The root and Keychain item are not reset.
+
+Actual changes: `scripts/upgrade-tauri-macos-service.sh` provides preflight and controlled switch/rollback; `scripts/test-tauri-service-upgrade.sh` exercises a fake-secret disposable agent with an intentionally older helper path. ADR 0028, Tauri README, service contract, backend roadmap, and validation report document the same-account case. No Rust service/domain change was needed.
+
+Verification: the loaded normal LaunchAgent pointed to `operator-bridge-a3fde9d7158151af1711fb5a`, while the installed ZIP app bundled `operator-bridge-4b8841630590562a977312ff`. Read-only database checks found 67 runs (18 finished, 49 interrupted), six projects, eight environments, no nonterminal runs, no pending receipts, and no pending deletion jobs. `./scripts/upgrade-tauri-macos-service.sh --check` passed. The disposable fake-secret upgrade test passed outside the sandbox and removed its test root and backup. The normal switch then passed outside the sandbox and kept a private backup at `~/Library/Application Support/Hermetic-service-backups/upgrade.stA6he`. `launchctl print` showed the new helper running; database counts were unchanged. In the installed Tauri UI, **Retry** changed the service state to connected and listed six existing projects. Shell syntax and diff whitespace checks passed. See [validation](docs/validation/tauri-same-account-service-switch.md).
+
+Limits: this repairs the existing development account, not a clean install or signed release. We did not execute a new run or test decrypting an older capture through the newly loaded helper in this slice. The backup contains sensitive local state and is retained for recovery. An older AppKit reference bundle may now fail its exact helper check until rebuilt. Future helper changes will require another explicit switch until a versioned production upgrade flow exists.
+
+Next action: continue the operator's unsigned same-account app test, especially historical transcript access and a harmless newly approved run. Correct any observed compatibility issues before signing/notarization. Independently validate a clean account/target and design a production upgrade policy before beta.
+
+### TAURI-015 — 2026-11-27T05:54:48Z — unsigned Tauri ZIP candidate
+
+Objective: produce an installable local ZIP of the Tauri app for the operator's clean-account test, without signing, notarization, or publication.
+
+Status: complete for a local unsigned arm64 ZIP; operator clean-account testing is pending.
+
+Planned scope: align the app's declared minimum macOS version with its bundled binaries; add a dedicated Tauri archive and verification path that checks identity, architecture, bundled helper/MCP executable, archive integrity, and a disposable helper smoke request; build and record the exact artifact and SHA-256. Document how to copy/install it and what the unsigned test does not prove.
+
+Decision checkpoint: [ADR 0027](docs/decisions/0027-unsigned-tauri-zip-candidate.md) keeps the prototype app identity for the unsigned local test, sets the bundle and all three executables to a macOS 13.0 minimum, and uses a ZIP rather than a DMG for the first clean-account handoff. The archive gets a SHA-256 sidecar and manifest. Signing, notarization, and final release identity remain separate gates.
+
+Actual changes: `apps/tauri/src-tauri/tauri.conf.json` sets `macOS.minimumSystemVersion` to `13.0`, matching the bundled MCP minimum observed before this slice. `scripts/package-tauri-macos-zip.sh` builds with `MACOSX_DEPLOYMENT_TARGET=13.0` and creates a timestamped local archive, checksum, and manifest. `scripts/verify-tauri-macos-zip.sh` checks the checksum and ZIP integrity, extracts the app, verifies identity and all three Mach-O executables, and runs a fake-secret helper smoke. ADR 0027, the Tauri README, backend roadmap, and validation report describe this artifact and installation boundary.
+
+Verification: `./scripts/package-tauri-macos-zip.sh` passed on arm64 macOS 26.3.1. Its built-in verifier passed SHA-256, archive extraction, plist identity/version/minimum, all three arm64 `minos 13.0` binaries with system-only dynamic dependencies, and extracted-helper `bootstrap_demo`/`projects` responses. Artifact: `.build/tauri-release/Hermetic-Tauri-0.1.0-macos-arm64-unsigned-20261127T055659Z.zip` (7.2 MiB), SHA-256 `e41731fe84fc39dd9e97910703f16b34a459f2f46033f3ea704692dc3574d8ad`; adjacent checksum and manifest files were created. Source state is `modified` in the manifest because the archive includes uncommitted work. Shell syntax and diff whitespace checks passed. See [validation](docs/validation/tauri-unsigned-zip.md).
+
+Limits: the operator has not yet copied or launched this archive in a clean account or on a second target. It is unsigned for distribution and unnotarized; no Gatekeeper or final release identity claim follows. The earlier real-Keychain fixture did not use this ZIP. There is no public release.
+
+Next action: have the operator install and test this exact ZIP on a clean macOS 13+ arm64 account or machine, recording first-launch helper and Keychain behavior. Use that evidence to correct installation issues before a separate Developer ID signing/notarization and signed-artifact retest.
+
+### TAURI-014 — 2026-11-27T05:45:08Z — fixture-bound packaged UI recheck
+
+Objective: make the packaged Tauri window used for inspection reliably connect to the disposable real-Keychain service, then verify one retained-output card through repeated polling and helper restart.
+
+Status: complete for the disposable packaged UI on one macOS development host.
+
+Planned scope: isolate the GUI app identity and fixture connection from any existing host installation; run the existing synthetic real-Keychain flow; inspect the packaged run view, retained output, and post-restart state; fix observed UI behavior and update exact validation evidence. Keep all fixture data and Keychain items disposable.
+
+Decision checkpoint: [ADR 0026](docs/decisions/0026-isolated-real-keychain-fixture.md) now copies the unsigned app into the private fixture root with a root-derived bundle ID, distinct display name, and `LSEnvironment` pointing at the exact disposable socket and credential path. The script exports the same paths for direct launch. The source bundle and production service configuration are unchanged; this copied bundle is only for local unsigned validation.
+
+Actual changes: `scripts/run-tauri-keychain-fixture.sh` creates the uniquely named app copy and records its path; `scripts/tauri-keychain-fixture.py` checks the copied app's identity and connection paths. ADR 0026, the Tauri README, backend roadmap, and the real-Keychain validation report now identify the fixture-bound visual evidence. No Rust domain or React code changed in this slice.
+
+Verification: `HERMETIC_TAURI_SKIP_BUILD=1 ./scripts/run-tauri-keychain-fixture.sh` passed outside the repository sandbox with the previously built unsigned bundle. The unique app's Source showed the `Real Keychain fixture` version, its finished run showed capture `healthy`, one succeeded attempt with exit 0, and **Show last 64 KiB** displayed `keychain fixture output`. After repeated polling there was one retained-output card. A second forced helper kill while the window stayed open was followed by a connected UI; **Refresh tail** decrypted the same output, still with one card. A screenshot showed one card immediately above result controls. Quitting the copied app returned fixture exit code 0; the temporary root and exact derived Keychain item were absent. Fixture shell/Python syntax and diff whitespace checks passed. See [validation](docs/validation/tauri-real-keychain-install.md).
+
+Limits: the bundle is unsigned and tested on the same existing development account. Clean-account/clean-target installation, signing/notarization, other macOS targets, and simultaneous UI fault clicks remain open. Modifying the bundle ID or plist is limited to this disposable unsigned copy, not a signed release artifact.
+
+Next action: exercise a signed and notarized Tauri build on a clean macOS account or target, including first-launch Keychain and helper permissions. If credentials or a clean target are unavailable, record that gate explicitly and continue only independent release preparation; keep Linux/Windows adapters separate.
 
 ### TAURI-013 — 2026-11-27T05:25:51Z — isolated real-Keychain supervised install
 
