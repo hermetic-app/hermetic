@@ -4,6 +4,8 @@ This React/Tauri operator frontend uses the shared Rust operator service. It sho
 
 The Source tab colors Markdown structure and common Bash syntax inside fenced shell blocks. This is display-only; the stored Markdown, source hash, and Rust parser determine what is reviewed and executable.
 
+The sidebar keeps project, environment, session, and runbook navigation in a scrollable upper area. MCP clients and Retention sit in a separate Management section above the connection status.
+
 The macOS bundle uses the same icon as the AppKit app, generated from `apps/macos/Assets/HermeticIcon-paper-master.png`. After changing that master, run `./scripts/sync-tauri-icon.sh` from the repository root to regenerate the Tauri `.icns` and RGBA PNG. This regeneration command requires macOS `sips` and ImageMagick; normal builds use the checked-in assets.
 
 ## Local synthetic fixture

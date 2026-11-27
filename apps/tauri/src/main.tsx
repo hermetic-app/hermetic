@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import "./sidebar.css";
 import "./run-observations.css";
 import "./approval-controls.css";
 import { ApprovalControls } from "./approval-controls";
@@ -225,19 +226,23 @@ function App() {
   return <div className="app-shell">
     <aside className="sidebar">
       <div className="brand"><span className="brand-mark">H</span><div><strong>Hermetic</strong><small>Operator prototype</small></div></div>
+      <nav className="sidebar-primary" aria-label="Projects and runbooks">
       <div className="sidebar-section"><div className="section-heading">PROJECTS <span>{projects.length}</span></div>
         {projects.map(item => <button key={item.id} className={`nav-row ${item.id === projectId ? "selected" : ""}`} onClick={() => { setProjectId(item.id); setSessionId(""); setRunbookId(""); setVersionId(""); setRunId(""); }}><span className="nav-symbol">▣</span><span>{item.name}</span></button>)}
         {!projects.length && !error && <div className="small-empty">No projects found</div>}
       </div>
       {projectId && <div className="sidebar-section"><button className={`nav-row ${tab === "environments" ? "selected" : ""}`} onClick={() => setTab("environments")}><span className="nav-symbol">◇</span><span>Environments</span></button></div>}
-      {projectId && <div className="sidebar-section"><button className={`nav-row ${tab === "clients" ? "selected" : ""}`} onClick={() => setTab("clients")}><span className="nav-symbol">◈</span><span>MCP clients</span></button></div>}
-      {projectId && <div className="sidebar-section"><button className={`nav-row ${tab === "retention" ? "selected" : ""}`} onClick={() => setTab("retention")}><span className="nav-symbol">◷</span><span>Retention</span></button></div>}
       <div className="sidebar-section"><div className="section-heading">SESSIONS <span>{sessions.length}</span></div>
         {sessions.map(item => <button key={item.id} className={`nav-row indent ${item.id === sessionId ? "selected" : ""}`} onClick={() => { setSessionId(item.id); setRunbookId(""); setVersionId(""); setRunId(""); }}><span className="nav-symbol">⌗</span><span>{item.title}</span></button>)}
       </div>
-      <div className="sidebar-section grow"><div className="section-heading">RUNBOOKS <span>{runbooks.length}</span></div>
+      <div className="sidebar-section"><div className="section-heading">RUNBOOKS <span>{runbooks.length}</span></div>
         {runbooks.map(item => <button key={item.id} className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`} onClick={() => { setRunbookId(item.id); setVersionId(""); setRunId(""); setTab("source"); }}><span className="nav-symbol">▤</span><span>{item.title}</span></button>)}
       </div>
+      </nav>
+      {projectId && <nav className="sidebar-secondary" aria-label="Management"><div className="section-heading">MANAGEMENT</div>
+        <button className={`nav-row ${tab === "clients" ? "selected" : ""}`} onClick={() => setTab("clients")}><span className="nav-symbol">◈</span><span>MCP clients</span></button>
+        <button className={`nav-row ${tab === "retention" ? "selected" : ""}`} onClick={() => setTab("retention")}><span className="nav-symbol">◷</span><span>Retention</span></button>
+      </nav>}
       <div className="sidebar-footer"><span className={`status-dot ${error || runOffline ? "offline" : ""}`} />{error || runOffline ? "Service unavailable" : "Local service connected"}</div>
     </aside>
 

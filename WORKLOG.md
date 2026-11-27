@@ -71,8 +71,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-07 | Let the Tauri app manage a guarded, backed-up helper upgrade on startup while preserving active or uncertain work. | Complete for disposable macOS fixtures | SERVICE-007, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-16 | Give the Tauri macOS bundle the same application icon as the AppKit reference app. | Complete for local macOS bundle | TAURI-016. |
 | TAURI-17 | Add syntax highlighting to the immutable Tauri Source view. | Complete for local macOS bundle | TAURI-017. |
+| TAURI-18 | Anchor MCP clients and Retention below a sidebar divider while the project navigation scrolls independently. | Complete for local macOS bundle | TAURI-018. |
 
 ## Change entries
+
+### TAURI-018 — 2026-11-27T07:11:51Z — bottom sidebar management section
+
+Objective: place MCP clients and Retention in a distinct bottom sidebar section and keep the project, environment, session, and runbook navigation scrollable when it exceeds the window height.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: change the Tauri sidebar structure and CSS layout, verify the frontend build and packaged app, and record the result. No service or data changes.
+
+Decision and changes: `apps/tauri/src/main.tsx` wraps Projects, Environments, Sessions, and Runbooks in a labeled primary navigation area and moves MCP clients and Retention into a labeled Management area above the service status. `apps/tauri/src/sidebar.css` gives the upper area the remaining sidebar height and vertical scrolling, while the brand, Management area, and status remain anchored. The Tauri README describes the layout. No request or service behavior changed.
+
+Verification: `npm run build` and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. The rebuilt app at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app` was opened and visually inspected: the Management divider and both buttons were at the bottom above the status, and project/session/runbook navigation appeared in the upper region. `git diff --check` passed. Overflow scrolling follows from the upper region's `min-height: 0; overflow-y: auto` layout; it was not exercised with an oversized navigation fixture in this entry.
+
+Next action: continue operator UI review with the rebuilt app and adjust spacing or overflow behavior if the operator finds a crowded account case.
 
 ### TAURI-017 — 2026-11-27T06:56:41Z — source syntax highlighting
 
