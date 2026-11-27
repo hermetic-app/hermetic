@@ -88,6 +88,38 @@ enum ReadRequest {
     PreviewExport {
         run_id: String,
     },
+    RetentionSettings,
+    RetentionPressure,
+    DeletionJob {
+        job_id: String,
+    },
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct RetentionSettings {
+    maximum_age_days: Option<u64>,
+    transcript_soft_limit_bytes: u64,
+    per_run_warning_bytes: u64,
+    free_space_warning_bytes: u64,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+#[serde(rename_all = "snake_case")]
+enum CleanupMode {
+    OutputOnly,
+    FullRecord,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct CleanupItem {
+    run_id: String,
+    mode: CleanupMode,
+    delete_disclosures: bool,
+}
+
+#[derive(serde::Deserialize, Serialize)]
+struct CleanupRequest {
+    items: Vec<CleanupItem>,
 }
 
 #[derive(serde::Deserialize, Serialize)]
@@ -137,6 +169,16 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    UpdateRetentionSettings {
+        settings: RetentionSettings,
+    },
+    PlanCleanup {
+        request: CleanupRequest,
+    },
+    ConfirmCleanup {
+        request: CleanupRequest,
+        plan_digest: String,
+    },
     PairClient {
         display_name: String,
         project_ids: Vec<String>,

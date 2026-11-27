@@ -61,8 +61,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-07 | Manage local environments through narrow shared-service reads and effects, keeping stored values concealed and binding mutations to the inspected revision. | Complete for macOS prototype | [ADR 0020](docs/decisions/0020-tauri-environment-editing.md), TAURI-007, and [validation](docs/validation/tauri-environment-editing.md). |
 | TAURI-08 | Preview and release client-bound result snapshots, revoke future retrieval, and write hash-bound Markdown exports through typed Tauri requests. | Complete for macOS prototype | [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md), TAURI-008, and [validation](docs/validation/tauri-result-disclosure-export.md). |
 | TAURI-09 | Pair MCP installations, manage exact project grants, and revoke access in Tauri while credential bytes stay in owner-only files. | Complete for macOS prototype | [ADR 0022](docs/decisions/0022-tauri-mcp-client-management.md), TAURI-009, and [validation](docs/validation/tauri-mcp-client-management.md). |
+| TAURI-10 | Expose retention policy, pressure, exact dependency plans, and digest-confirmed cleanup in Tauri while Rust remains the deletion authority. | Complete for macOS prototype | [ADR 0023](docs/decisions/0023-tauri-confirmed-retention.md), TAURI-010, and [validation](docs/validation/tauri-confirmed-retention.md). |
 
 ## Change entries
+
+### TAURI-010 — 2026-11-27T04:30:23Z — confirmed retention
+
+Objective: expose the shared Rust retention settings, pressure, dependency preview, confirmed cleanup, and durable job status in Tauri without silent deletion.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: inspect the Stage 07 Rust and AppKit contracts; add narrow typed Tauri reads/effects; present exact cleanup mode, target runs, disclosure-copy choice, dependencies, estimates, digest and final confirmation; retain effect identity across uncertain responses; validate cancellation, active-run protection, stale plans, and a disposable confirmed cleanup. Keep the Rust deletion engine authoritative.
+
+Decision checkpoint: [ADR 0023](docs/decisions/0023-tauri-confirmed-retention.md) uses the existing Rust retention planner and deletion jobs without a schema or domain change. Tauri plans one run at a time, displays all returned dependencies and the digest, and requires a separate checkbox to send confirmation. Nonsecret request and effect key survive uncertain replies for same-key retry; the last known job ID is stored per project. Limits remain advisory, and external Keychain entries and backups are outside cleanup.
+
+Actual changes: `apps/tauri/src-tauri/src/main.rs` adds typed retention settings, pressure, job reads, and settings, plan, confirmation effects. `apps/tauri/src/retention-controls.tsx` and CSS add policy editing, pressure, run and mode selection, exact dependency preview, cancellation, confirmation, uncertain-reply recovery, and job status; `main.tsx` adds Retention navigation. `scripts/run-tauri-retention-fixture.sh` creates disposable finished and active-protected runs. README, the service contract, backend roadmap, ADR, and validation report describe the boundary and remaining gates. The Rust deletion engine was unchanged.
+
+Verification: `npm run build`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`, Tauri Clippy with `--all-targets -- -D warnings`, `cargo test -p hermetic-engine --test disclosure_retention --locked` (2 tests), Rust formatting, and fixture shell syntax passed. The packaged fixture showed both runs and exact previews; active confirmation was disabled and cancelling the finished-run preview left it intact. Direct authenticated confirmation of the disposable finished run completed a durable job, reduced transcript bytes from 184 to 0, and preserved the runbook version. The temporary root was removed. See [validation](docs/validation/tauri-confirmed-retention.md).
+
+Limits: the packaged UI did not click final cleanup confirmation, change policy, or reopen a job; service and engine checks cover the deletion path. Multiwindow races, ambiguous reply/reload reconciliation, real Keychain, clean installation, signed packaging, and non-macOS targets remain unverified. This is not a beta release.
+
+Next action: validate cross-window and crash-window fault paths for the complete Tauri workflow, then close the macOS clean-install and release gates before platform claims.
 
 ### TAURI-009 — 2026-11-27T04:11:55Z — MCP client pairing and grant management
 

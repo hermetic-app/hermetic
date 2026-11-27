@@ -1,0 +1,18 @@
+.retention-panel{max-width:850px;color:#d3dfd2}
+.retention-panel h2{font:normal 29px Georgia,serif;color:#f1f4ed;margin:9px 0}
+.retention-panel h3{font:normal 20px Georgia,serif;color:#edf2e9;margin:0 0 10px}
+.retention-panel h4{font:normal 16px Georgia,serif;color:#edf2e9;margin:0 0 12px}
+.retention-panel p{font-size:12px;line-height:1.6;color:#aabdab}
+.retention-section,.retention-plan{border:1px solid #3b5140;border-radius:8px;background:#203027;padding:20px 23px;margin:18px 0}
+.retention-plan{background:#322c25;border-color:#8c6750}
+.retention-panel label{display:block;color:#b8cdb9;font-size:11px;margin:11px 0}
+.retention-panel input:not([type=checkbox]),.retention-panel select{display:block;width:100%;margin-top:6px;padding:8px 9px;border:1px solid #4a6350;border-radius:5px;background:#142019;color:#e2eee0;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
+.retention-panel input[type=checkbox]{accent-color:#9bd6a1;margin-right:8px}
+.retention-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.retention-check{display:flex!important;align-items:center;font-size:12px!important}
+.retention-actions{display:flex;flex-wrap:wrap;gap:8px;margin:13px 0}
+.retention-panel button{padding:7px 11px;border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;font-size:12px}
+.retention-panel button:disabled{opacity:.45;cursor:not-allowed}
+.retention-panel button.danger{border-color:#a76a5e;background:#593630;color:#f4c8bd}
+.retention-panel code{overflow-wrap:anywhere;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
+.retention-error{color:#f0b9ab!important}
