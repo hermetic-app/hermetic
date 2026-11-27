@@ -528,6 +528,11 @@ fn cleanup_requires_current_confirmation_protects_active_runs_and_resumes_jobs()
     let resumed = reopened.resume_confirmed_jobs().unwrap();
     assert_eq!(resumed.len(), 1);
     assert_eq!(resumed[0].state, "completed");
+    assert_eq!(
+        reopened.jobs_for_plan(&current_plan.plan_digest).unwrap(),
+        resumed
+    );
+    assert!(reopened.jobs_for_plan("invalid-digest").is_err());
     let deleted = agent
         .handle(
             &client.credential,

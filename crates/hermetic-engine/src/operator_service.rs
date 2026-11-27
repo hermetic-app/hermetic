@@ -272,6 +272,9 @@ enum Command {
     DeletionJob {
         job_id: String,
     },
+    DeletionJobsForPlan {
+        plan_digest: String,
+    },
 }
 
 #[derive(Deserialize)]
@@ -431,6 +434,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::RetentionSettings
             | Command::RetentionPressure
             | Command::DeletionJob { .. }
+            | Command::DeletionJobsForPlan { .. }
             | Command::EnvironmentChoices { .. }
             | Command::EnvironmentDescriptors { .. }
     )
@@ -1018,6 +1022,9 @@ impl Bridge {
                 plan_digest,
             } => value(self.results()?.confirm_cleanup(&request, &plan_digest)),
             Command::DeletionJob { job_id } => value(self.results()?.get_job(&job_id)),
+            Command::DeletionJobsForPlan { plan_digest } => {
+                value(self.results()?.jobs_for_plan(&plan_digest))
+            }
         }
     }
 

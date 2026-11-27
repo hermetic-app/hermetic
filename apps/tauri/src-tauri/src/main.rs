@@ -93,6 +93,9 @@ enum ReadRequest {
     DeletionJob {
         job_id: String,
     },
+    DeletionJobsForPlan {
+        plan_digest: String,
+    },
 }
 
 #[derive(serde::Deserialize, Serialize)]

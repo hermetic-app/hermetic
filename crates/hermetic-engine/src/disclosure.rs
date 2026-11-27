@@ -1023,6 +1023,26 @@ impl ResultService {
             .ok_or(ResultError::NotFoundOrForbidden)
     }
 
+    pub fn jobs_for_plan(&self, plan_digest: &str) -> Result<Vec<DeletionJob>, ResultError> {
+        if plan_digest.len() != 64 || !plan_digest.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+            return Err(ResultError::Invalid("invalid cleanup plan digest".into()));
+        }
+        let connection = self.connection()?;
+        let mut statement = connection.prepare(
+            "SELECT id, plan_digest, state, error FROM deletion_jobs WHERE plan_digest = ?1 ORDER BY created_at DESC, id DESC LIMIT 20",
+        )?;
+        Ok(statement
+            .query_map([plan_digest], |row| {
+                Ok(DeletionJob {
+                    id: row.get(0)?,
+                    plan_digest: row.get(1)?,
+                    state: row.get(2)?,
+                    error: row.get(3)?,
+                })
+            })?
+            .collect::<Result<Vec<_>, _>>()?)
+    }
+
     fn delete_item(
         &self,
         run_id: &str,

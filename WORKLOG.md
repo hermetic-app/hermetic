@@ -62,8 +62,27 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-08 | Preview and release client-bound result snapshots, revoke future retrieval, and write hash-bound Markdown exports through typed Tauri requests. | Complete for macOS prototype | [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md), TAURI-008, and [validation](docs/validation/tauri-result-disclosure-export.md). |
 | TAURI-09 | Pair MCP installations, manage exact project grants, and revoke access in Tauri while credential bytes stay in owner-only files. | Complete for macOS prototype | [ADR 0022](docs/decisions/0022-tauri-mcp-client-management.md), TAURI-009, and [validation](docs/validation/tauri-mcp-client-management.md). |
 | TAURI-10 | Expose retention policy, pressure, exact dependency plans, and digest-confirmed cleanup in Tauri while Rust remains the deletion authority. | Complete for macOS prototype | [ADR 0023](docs/decisions/0023-tauri-confirmed-retention.md), TAURI-010, and [validation](docs/validation/tauri-confirmed-retention.md). |
+| TAURI-11 | Reconcile competing and crash-window Tauri actions through shared-service preconditions, durable receipts, and exact-plan job lookup. | Complete for macOS prototype | [ADR 0024](docs/decisions/0024-tauri-fault-reconciliation.md), TAURI-011, and [validation](docs/validation/tauri-concurrent-faults.md). |
 
 ## Change entries
+
+### TAURI-011 — 2026-11-27T04:45:00Z — concurrent and crash-window reconciliation
+
+Objective: validate the complete Tauri operator boundary under competing windows, lost replies, and supervised-service restart, then repair concrete reconciliation gaps without expanding UI authority.
+
+Status: complete for the macOS Tauri prototype slice.
+
+Planned scope: inspect existing socket receipt, run revision, disclosure preview, and cleanup digest checks; add a disposable concurrent/fault fixture and focused assertions for competing approvals and cleanup, lost effect replies with same-key recovery, and restart of a confirmed deletion job; exercise two packaged Tauri windows where meaningful. Record exact results and remaining limits in a validation report and update the backend roadmap.
+
+Decision checkpoint: [ADR 0024](docs/decisions/0024-tauri-fault-reconciliation.md) preserves one Rust effect owner and adds a bounded owner-only `deletion_jobs_for_plan` read to reconcile a lost confirmation reply from the pending plan digest. It validates a 64-character hex digest and returns at most 20 job summaries without creating or resuming work. Tauri shows matching jobs during pending-request inspection and keeps the pending effect tied to its original project; it does not automatically reconfirm deletion.
+
+Actual changes: `crates/hermetic-engine/src/disclosure.rs` adds exact-plan durable job lookup; `operator_service.rs` routes the owner-only read. `apps/tauri/src-tauri/src/main.rs` allowlists that typed read. `retention-controls.tsx` inspects matching jobs after an unresolved confirmation and prevents reconciliation under another project. `scripts/run-tauri-fault-fixture.sh` and `tauri-fault-fixture.py` build and run a disposable two-window, two-client fault scenario. The Rust retention test covers the new lookup and invalid digest. ADR, validation report, README, service contract, and backend roadmap record behavior and limits.
+
+Verification: `npm run build`, Tauri `cargo check` and Clippy with `--all-targets -- -D warnings`, `cargo test -p hermetic-engine --test disclosure_retention --locked` (2 tests), `cargo test -p hermetic-engine --test operator_socket --locked` (2 tests), `cargo fmt --all -- --check`, shell and Python syntax checks, and `git diff --check` passed. The packaged fixture produced one accepted and one stale approval with one attempt; an exact-key retry after a dropped pairing reply produced one client and a changed request was rejected; competing cleanup confirmations produced one completed job and one stale-plan rejection; a restarted service completed a durably confirmed job and reduced transcript bytes from 191 to 0. Both packaged windows refreshed to two durable runs after restart. The disposable root was removed. See [validation](docs/validation/tauri-concurrent-faults.md).
+
+Limits: competing requests came from authenticated socket clients while both packaged UI windows were open, not from simultaneous UI button presses. The confirmed job was injected while the service was stopped to reproduce the committed-before-execution state. A lost Tauri IPC reply and the new pending-plan reconciliation controls were not driven in the packaged UI. Manual-input and disclosure races, production multiwindow fairness, real Keychain, signed clean installation, and non-macOS targets remain open. This is not a beta release.
+
+Next action: exercise Tauri's ambiguous IPC/reload controls and manual-input/disclosure races in disposable GUI fixtures, then complete macOS clean-install and signed distribution gates.
 
 ### TAURI-010 — 2026-11-27T04:30:23Z — confirmed retention
 

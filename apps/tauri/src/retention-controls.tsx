@@ -14,7 +14,7 @@ type Effect =
   | { type: "update_retention_settings"; settings: Settings }
   | { type: "plan_cleanup"; request: CleanupRequest }
   | { type: "confirm_cleanup"; request: CleanupRequest; plan_digest: string };
-type Pending = { key: string; label: string; request: Effect };
+type Pending = { key: string; label: string; project_id?: string; request: Effect };
 type Envelope = { ok: boolean; data?: unknown; error?: string };
 
 const prefix = "hermetic.pendingRetentionEffect.v1:";
@@ -54,12 +54,14 @@ export function RetentionControls({ projectId }: { projectId: string }) {
   const [planned, setPlanned] = useState<{ request: CleanupRequest; plan: Plan } | null>(null);
   const [confirmed, setConfirmed] = useState(false);
   const [job, setJob] = useState<Job | null>(null);
+  const [matchingJobs, setMatchingJobs] = useState<Job[]>([]);
   const [pending, setPending] = useState<Pending | null>(savedPending);
   const [inspectedPending, setInspectedPending] = useState(false);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
 
   const locked = busy || !!pending;
+  const pendingOtherProject = !!pending?.project_id && pending.project_id !== projectId;
   const item = planned?.plan.items[0];
   const ageNumber = age.trim() ? positive(age) : null;
   const candidate: Settings | null = (age.trim() && ageNumber === null) || positive(softLimit) === null || positive(perRun) === null || positive(freeSpace) === null
@@ -121,7 +123,7 @@ export function RetentionControls({ projectId }: { projectId: string }) {
       } else if (effect.request.type === "confirm_cleanup") {
         const next = reply.data as Job;
         localStorage.setItem(jobKey(projectId), next.id);
-        setJob(next); setPlanned(null); setConfirmed(false);
+        setJob(next); setMatchingJobs([]); setPlanned(null); setConfirmed(false);
         setStatus(`Confirmed cleanup job ${next.id}: ${next.state}.`);
         await load();
       } else {
@@ -137,7 +139,7 @@ export function RetentionControls({ projectId }: { projectId: string }) {
     if (locked) return;
     const existing = savedPending();
     if (existing) { setPending(existing); return; }
-    const effect = { key: crypto.randomUUID(), label, request };
+    const effect = { key: crypto.randomUUID(), label, project_id: projectId, request };
     try {
       localStorage.setItem(prefix + effect.key, JSON.stringify(effect));
       setPending(effect); setInspectedPending(false);
@@ -146,17 +148,34 @@ export function RetentionControls({ projectId }: { projectId: string }) {
   }
 
   async function inspectPending() {
-    if (await load()) {
-      if (job) await loadJob(job.id);
-      setInspectedPending(true);
-      setStatus("Current runs, policy, pressure, and known job loaded. Compare the target before clearing an uncertain request.");
+    if (pendingOtherProject) {
+      setStatus("This request belongs to another project. Select that project before reconciling it.");
+      return;
     }
+    if (!pending || !await load()) return;
+    try {
+      if (job) await loadJob(job.id);
+      if (pending.request.type === "confirm_cleanup") {
+        const matches = await read<Job[]>({ type: "deletion_jobs_for_plan", plan_digest: pending.request.plan_digest });
+        setMatchingJobs(matches);
+        if (matches[0]) {
+          setJob(matches[0]);
+          localStorage.setItem(jobKey(projectId), matches[0].id);
+        }
+        setStatus(matches.length
+          ? `${matches.length} durable job(s) match this exact cleanup plan. Inspect their states before clearing the unresolved request.`
+          : "No job matches this cleanup plan. The request outcome remains uncertain; compare current run data before clearing it.");
+      } else {
+        setStatus("Current runs, policy, pressure, and known job loaded. Compare the target before clearing an uncertain request.");
+      }
+      setInspectedPending(true);
+    } catch (reason) { setStatus(`Retention reconciliation unavailable: ${errorText(reason)}`); }
   }
 
   function clearAfterInspection() {
     if (!pending || !inspectedPending || !window.confirm("You inspected current retention state. A lost reply may already have changed data. Clear this request and permit a new one?")) return;
     localStorage.removeItem(prefix + pending.key);
-    setPending(savedPending()); setInspectedPending(false); setPlanned(null); setConfirmed(false);
+    setPending(savedPending()); setInspectedPending(false); setMatchingJobs([]); setPlanned(null); setConfirmed(false);
     setStatus("Unresolved retention request cleared after inspection. Preview a new plan before deletion.");
   }
 
@@ -170,7 +189,7 @@ export function RetentionControls({ projectId }: { projectId: string }) {
   return <section className="retention-panel" aria-label="Retention and cleanup">
     <div className="eyebrow">LOCAL RETENTION</div><h2>Retention and cleanup</h2>
     <p>Policy limits show pressure and may pause new work; they never delete automatically. Cleanup needs a fresh dependency plan and a separate confirmation.</p>
-    {pending && <div className="observation-alert"><strong>{pending.label} has an unresolved request.</strong> Retry the same key or inspect durable state before clearing it.<div className="retention-actions"><button disabled={busy} onClick={() => void send(pending)}>Retry same request</button><button disabled={busy} onClick={() => void inspectPending()}>Inspect current state</button><button disabled={busy || !inspectedPending} onClick={clearAfterInspection}>Clear after inspection</button></div></div>}
+    {pending && <div className="observation-alert"><strong>{pending.label} has an unresolved request.</strong> {pendingOtherProject ? "Select its original project before reconciling it." : "Retry the same key or inspect durable state before clearing it."}<div className="retention-actions"><button disabled={busy || pendingOtherProject} onClick={() => void send(pending)}>Retry same request</button><button disabled={busy || pendingOtherProject} onClick={() => void inspectPending()}>Inspect current state</button><button disabled={busy || pendingOtherProject || !inspectedPending} onClick={clearAfterInspection}>Clear after inspection</button></div></div>}
     {status && <div className="observation-note" role="status">{status}</div>}
     <div className="retention-section"><h3>Pressure and policy</h3>
       {pressure && <p>Stored transcript: {pressure.transcript_bytes.toLocaleString()} bytes · over soft limit: {pressure.over_soft_limit ? "yes" : "no"} · oversized runs: {pressure.oversized_run_count} · free space: {pressure.free_space_available_bytes?.toLocaleString() ?? "unavailable"} bytes · below free-space warning: {pressure.below_free_space_warning ? "yes" : "no"} · cleanup required: {pressure.cleanup_required ? "yes" : "no"} · automatic deletion: {pressure.automatic_deletion ? "yes" : "no"}</p>}
@@ -186,5 +205,6 @@ export function RetentionControls({ projectId }: { projectId: string }) {
       {!runs.length && <p>No runs are listed for this project.</p>}
     </div>
     {job && <div className="retention-section"><h3>Last known deletion job</h3><p>Job <code>{job.id}</code> · state {job.state} · digest <code>{job.plan_digest}</code></p>{job.error && <p className="retention-error">{job.error}</p>}<button disabled={busy} onClick={() => void loadJob(job.id)}>Refresh job status</button></div>}
+    {matchingJobs.length > 1 && <div className="retention-section"><h3>Jobs matching the unresolved plan</h3>{matchingJobs.map(match => <p key={match.id}>Job <code>{match.id}</code> · {match.state}{match.error ? ` · ${match.error}` : ""}</p>)}</div>}
   </section>;
 }
