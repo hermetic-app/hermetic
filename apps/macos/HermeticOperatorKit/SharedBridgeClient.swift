@@ -42,11 +42,7 @@ public final class SharedBridgeClient: @unchecked Sendable {
       throw BridgeClientError.unavailable("socket and credential overrides must be set together")
     }
     if let overrideSocket, let overrideCredential {
-      socketPath = overrideSocket
-      credential = try Self.loadCredential(overrideCredential)
-      journalPath =
-        URL(fileURLWithPath: overrideCredential).deletingLastPathComponent()
-        .appendingPathComponent("appkit-effect-journal.json").path
+      try attach(socketPath: overrideSocket, credentialFile: overrideCredential)
     } else {
       let root = URL(fileURLWithPath: runtimeRoot, isDirectory: true)
       guard root.path.hasPrefix("/") else {
@@ -69,21 +65,28 @@ public final class SharedBridgeClient: @unchecked Sendable {
       guard helper.terminationStatus == 0 else {
         throw BridgeClientError.unavailable("shared operator helper could not be started")
       }
-      socketPath = root.appendingPathComponent("ipc/operator.sock").path
-      let credentialPath = root.appendingPathComponent("ipc/operator.credential").path
-      credential = try Self.loadCredential(credentialPath)
-      journalPath = root.appendingPathComponent("ipc/appkit-effect-journal.json").path
+      try attach(
+        socketPath: root.appendingPathComponent("ipc/operator.sock").path,
+        credentialFile: root.appendingPathComponent("ipc/operator.credential").path)
     }
+  }
+
+  func attach(socketPath: String, credentialFile: String) throws {
     try Self.requirePrivateSocket(socketPath)
+    self.socketPath = socketPath
+    credential = try Self.loadCredential(credentialFile)
+    journalPath =
+      URL(fileURLWithPath: credentialFile).deletingLastPathComponent()
+      .appendingPathComponent("appkit-effect-journal.json").path
     pending = try Self.loadPending(journalPath)
   }
 
   public func request(_ object: [String: Any], completion: @escaping Completion) {
     let item = SharedRequest(object, completion)
-    queue.async { [weak self] in
+    queue.async { [self] in
       let result: Result<Any, Error>
       do {
-        result = .success(try self?.perform(item.object) ?? NSNull())
+        result = .success(try perform(item.object))
       } catch {
         result = .failure(error)
       }

@@ -1,12 +1,12 @@
 # Hermetic for macOS
 
-This guide covers the current AppKit application: connecting an MCP client, reviewing agent-submitted runbooks, approving local execution, handling interactive commands, and deliberately releasing or removing retained results.
+This guide covers the AppKit reference application: connecting an MCP client, reviewing agent-submitted runbooks, approving local execution, handling interactive commands, and deliberately releasing or removing retained results. Tauri is the sole planned release frontend; see [ADR 0018](decisions/0018-tauri-release-appkit-reference.md).
 
 > Hermetic separates four actions: **submission**, **review**, **execution approval**, and **result disclosure**. Pairing an MCP client authorizes submission and bounded metadata access. It never authorizes command execution.
 
 ## Current release status
 
-Hermetic 0.1.0 is presently an unsigned, unnotarized arm64 macOS release candidate tested on one macOS 26.3.1 host. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised. Do not weaken Gatekeeper to launch it; use a local build or an artifact signed and notarized by an authorized release operator.
+The earlier AppKit 0.1.0 candidate was unsigned, unnotarized, and tested on one macOS 26.3.1 host. It was never publicly released. The development build is locally ad hoc signed so it can be exercised as a reference client; that does not establish a distributable release. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised.
 
 Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
 

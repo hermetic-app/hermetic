@@ -36,5 +36,7 @@ cp "$repository_root/apps/macos/Packaging/HermeticOperator-Info.plist" "$app/Con
 cp "$swift_state/scratch/debug/hermetic" "$app/Contents/MacOS/hermetic"
 cp "$repository_root/target/debug/operator-bridge" "$app/Contents/Helpers/operator-bridge"
 cp "$repository_root/target/debug/hermetic-mcp" "$app/Contents/Helpers/hermetic-mcp"
+codesign --force --deep --sign - "$app"
+codesign --verify --deep --strict "$app"
 echo "built $app"
 

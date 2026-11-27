@@ -1,6 +1,6 @@
 # Backend work after the first Tauri prototype
 
-Status: next implementation slices; not yet completed or validated for a Tauri release. The macOS prototype is a React interface over the version 2 operator socket with typed review, prepare, and approval actions. It does not own the Rust engine, the PTY, or credentials in JavaScript.
+Status: next implementation slices; not yet completed or validated for a Tauri release. Tauri is the sole planned release frontend, with AppKit retained as a macOS reference client under [ADR 0018](../decisions/0018-tauri-release-appkit-reference.md). The macOS prototype is a React interface over the version 2 operator socket with typed review, prepare, and approval actions. It does not own the Rust engine, the PTY, or credentials in JavaScript.
 
 ## 1. Supervise the service
 
@@ -8,7 +8,7 @@ The prototype now bundles the helper and bootstraps a per-user LaunchAgent on fi
 
 The supervision code is now shared by AppKit and Tauri. Both use the existing AppKit root, `~/Library/Application Support/Hermetic`, and the helper serves both operator and MCP sockets. A reachable socket no longer bypasses the helper and plist compatibility check. A disposable two-frontend fixture verified AppKit exit while a run stayed active. See [ADR 0017](../decisions/0017-shared-appkit-operator-service.md) and [validation](../validation/shared-appkit-tauri-service.md).
 
-Before production use, define a deliberate helper upgrade and shutdown procedure, login persistence if desired, stale-socket recovery, and clean-install credential provisioning. Migrate older Tauri app-local roots deliberately, reconcile any uncertain effects, and validate the real Keychain path on a clean signed installation. Reconnect after a service crash must report durable run state without replaying an uncertain step.
+Before a Tauri release, validate clean-install credential provisioning, the real Keychain path, service crash recovery, and supported-target packaging. There is no public AppKit installation to upgrade; a manual reset is sufficient for current development fixtures. Once beta users hold real data, define deliberate helper and storage upgrades before changing their installations. Reconnect after a service crash must report durable run state without replaying an uncertain step.
 
 ## 2. Make observations resumable and bounded
 

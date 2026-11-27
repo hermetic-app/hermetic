@@ -44,7 +44,7 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | MCP-01 | Use the official `rmcp` SDK over stdio and authenticate every bounded request to the app-owned owner-only socket with a per-installation credential file; the MCP process has no direct storage or engine authority. | Accepted for Stage 06 | [ADR 0007](docs/decisions/0007-paired-mcp-boundary.md) and [Stage 06 validation](docs/validation/stage-06-mcp-integration.md). |
 | RET-01 | Freeze every release as a client-bound sanitized payload; keep retention limits non-destructive and execute only digest-confirmed durable deletion jobs. | Accepted for Stage 07 | [ADR 0008](docs/decisions/0008-frozen-disclosure-confirmed-retention.md) and [Stage 07 validation](docs/validation/stage-07-disclosure-retention.md). |
 | RELEASE-01 | Produce a self-describing unsigned local candidate and keep signing, notarization, clean-target validation, and publication as separate explicit gates. | Accepted for Stage 08 | [ADR 0009](docs/decisions/0009-local-unsigned-release-candidate.md) and [Stage 08 release report](docs/validation/stage-08-release-candidate.md). |
-| FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | Accepted post-release direction; not Stage 08 scope | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
+| FUTURE-01 | After the AppKit-first release, build `hermetic-tui` as a separate terminal-only frontend over the shared operator service; parse child-terminal state instead of forwarding raw PTY bytes by default. | AppKit-first release assumption superseded by RELEASE-02; TUI remains exploratory | [Hermetic TUI future direction](docs/future/hermetic-tui.md). |
 | FUTURE-02 | Investigate a desktop-local VS Code operator frontend over a separately supervised Hermetic service; do not place durable execution authority in the extension host. | Feasible with prerequisites; operator socket prototype begun | [Hermetic VS Code extension direction](docs/future/hermetic-vscode-extension.md) and [ADR 0010](docs/decisions/0010-shared-operator-service.md). |
 | SERVICE-01 | Share the Rust operator dispatcher across frontend transports; preserve the existing AppKit bridge and add a versioned, authenticated local service prototype. | Accepted for first post-release slice | [ADR 0010](docs/decisions/0010-shared-operator-service.md) and SERVICE-001. |
 | TAURI-01 | Prototype a macOS read-only React/Tauri frontend over the shared operator socket; keep credentials and an explicit read-request allowlist in Rust. | Accepted for first Tauri slice | TAURI-001 and [Tauri prototype validation](docs/validation/tauri-macos-prototype.md). |
@@ -56,8 +56,32 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-04 | Serve bounded operator reads concurrently with one effect/controller owner, and journal effect request identities so ambiguous retries never execute again. | Accepted for macOS service prototype | [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), SERVICE-004, and [validation](docs/validation/operator-concurrent-reads-effects.md). |
 | TAURI-05 | Add typed review, prepare, and approval controls bound to the inspected immutable version and run revision. | Complete for first Tauri authority group | [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md), TAURI-005, and [validation](docs/validation/tauri-review-approval.md). |
 | SERVICE-05 | Move AppKit onto the supervised protocol 2 operator service so AppKit and Tauri share one effect/controller owner. | Complete for the disposable macOS prototype | [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md), SERVICE-005, and [validation](docs/validation/shared-appkit-tauri-service.md). |
+| RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Accepted product direction | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
 
 ## Change entries
+
+### APPKIT-001 — 2026-11-27T02:20:02Z — supervised reference-client validation
+
+Objective: keep AppKit as a stable macOS reference client for the shared Rust service while Tauri becomes the only planned release frontend.
+
+Status: complete for the disposable macOS reference fixture.
+
+Decision checkpoint: [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) makes Tauri the sole planned release frontend and retains AppKit as an internal macOS reference. No public AppKit release exists, so automated migration of unreleased development installations is deferred. Fail-closed helper compatibility remains in place; a deliberate upgrade path is required once beta users hold real data.
+
+Actual changes:
+
+| File/module | Behavior changed | Why |
+| --- | --- | --- |
+| `SharedBridgeClient.swift`, `SharedBridgeClientTests.swift` | Added a testable socket attach path and a lost-reply socket test that restarts the client, rejects a changed pending effect, retries the identical effect key, and clears its journal only after success; queued requests retain the client until completion. | Check AppKit's ambiguous-effect behavior at its own protocol boundary. |
+| `apps/macos/HermeticOperatorApp/main.swift` | Reattached the live terminal when selecting an already-active service run, serialized observation polling, and waited for manual-input service acknowledgement and snapshot before showing gate state. | Make an independently started supervised run usable in AppKit without stale or optimistic UI state. |
+| `scripts/build-macos.sh`, `scripts/run-appkit-reference-fixture.sh` | Ad hoc signed the local development bundle after copying binaries and added a disposable fake-secret supervised interactive run fixture. | macOS rejected the rebuilt unsigned bundle; the fixture gives AppKit a stable service run to inspect without user data. |
+| ADR 0018, README, Tauri/AppKit guides, backend roadmap, validation report | Recorded Tauri-only release direction, AppKit reference scope, deferred pre-release migration, and exact fixture outcomes. | Keep product and implementation plans aligned with current release intent. |
+
+Verification: Swift strict lint, shell syntax, and `git diff --check` passed. The focused smoke passed 25 Swift tests and the legacy bridge probe outside the managed sandbox; the sandbox could not bind its temporary Unix socket. A locally ad hoc signed AppKit build passed `codesign --verify --deep --strict`. In the disposable GUI fixture, AppKit attached an active run and rendered `READY FOR INPUT`; off-gate keyboard input was blocked, on-gate input reached the synthetic Bash `read` and rendered `RECEIVED:HELLO_FROM_APPKIT`, then turning the gate off required explicit resume. AppKit paired a disposable MCP client to the synthetic project, exposing only paths and writing an owner-only `0600` credential. See [reference validation](docs/validation/appkit-supervised-reference.md).
+
+Limits: the GUI fixture used one AppKit window and one active run; concurrent windows and high-rate output were not exercised. The paired MCP executable was not driven through a fresh SDK round trip in this fixture. The normal user root, clean installation, and a controlled helper upgrade remain unvalidated. No public AppKit release or automated migration path is planned.
+
+Next action: implement the remaining Tauri operator authority groups over the shared service, starting with the manual terminal input and lifecycle controls already exercised in the AppKit reference client.
 
 ### SERVICE-005 — 2026-11-27T01:44:49Z — AppKit shared-service migration
 

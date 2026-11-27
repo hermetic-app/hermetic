@@ -1,0 +1,12 @@
+# AppKit supervised reference-client validation
+
+Date: 27 November 2026. Host: arm64 macOS development machine. All interactive checks used a disposable fake-secret LaunchAgent root under `/private/tmp` and a synthetic runbook. The fixture removed its service and data after the window closed.
+
+| Check | Result |
+| --- | --- |
+| `./scripts/smoke-macos.sh` with socket access | Passed 25 Swift tests and the legacy bridge smoke. The new socket test dropped an effect reply, reloaded AppKit's saved journal in a new client, rejected a changed command locally, retried the identical command with the same idempotency key and a new request ID, and cleared the journal after success. A sandboxed run could not bind the temporary socket; the approved unsandboxed run passed. |
+| `./scripts/build-macos.sh`; `codesign --verify --deep --strict .build/Hermetic.app` | Passed. The development bundle is locally ad hoc signed after copying its binaries. Before this fix, macOS terminated the rebuilt bundle at launch with `SIGKILL (Code Signature Invalid)`; no terminal code executed in that failure. This is local test signing, not Developer ID signing or notarization. |
+| `./scripts/run-appkit-reference-fixture.sh` and macOS UI inspection | Passed. AppKit selected a run prepared before its window opened, attached the live terminal, and displayed `READY FOR INPUT`. Keyboard input while the manual gate was off was blocked. After the service acknowledged `manual_on`, input reached the synthetic `read` step and `RECEIVED:HELLO_FROM_APPKIT` appeared. Turning the gate off required explicit resume, and the durable run recorded one manual interval. The operator then finished the run. |
+| AppKit **Settings → Clients → Pair Client** in the same fixture | Passed. AppKit paired a disposable client to the synthetic project through the supervised helper; the configuration sheet contained only executable/socket/credential-file paths, the settings list showed one project grant, and the credential file had mode `0600`. No credential contents were read or logged. |
+
+This validates AppKit as a macOS reference client, not as a release candidate. The paired MCP executable was not driven through an official SDK round trip in this fixture; earlier MCP integration tests cover the protocol boundary. The UI exercise used one window and one active run, so concurrent AppKit windows and high-rate terminal output remain untested here. The Tauri frontend remains the sole planned release UI under [ADR 0018](../decisions/0018-tauri-release-appkit-reference.md).

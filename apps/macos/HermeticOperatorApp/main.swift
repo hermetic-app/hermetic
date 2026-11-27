@@ -505,6 +505,8 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   private var showingHistoricalTranscript = false
   private var selectedHistoryRunID: String?
   private var activeRunIsLive = false
+  private var observationInFlight = false
+  private var manualIntentInFlight = false
   private var terminalAutoRevealState = TerminalAutoRevealState()
   private var clientSuggestedCWD: String?
   private var timer: Timer?
@@ -1129,7 +1131,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       activeRunID.map {
         "Live Terminal — \(OperatorDisplayFormat.identifier($0).prefix(8))"
       } ?? "Live Terminal"
-    manual.isEnabled = state.serviceAvailable
+    manual.isEnabled = false  // Enable only after the selected run snapshot arrives.
   }
 
   private func inspectorSection(title: String, views: [NSView]) -> NSView {
@@ -1492,9 +1494,23 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   private func updateTerminalForHistorySelection() {
     guard let runID = selectedHistoryRunID else { return }
-    if runID == activeRunID {
+    let selectedRun =
+      runs.first(where: { string($0, "id") == runID })
+      ?? sessionRuns.first(where: { string($0, "id") == runID })
+    if let selectedRun, string(selectedRun, "lifecycle") == "active" {
+      if activeRunID != runID {
+        activeRunID = runID
+        activeRunIsLive = true
+        state.synchronizeManualInput(enabled: false, resumeRequired: false)
+        manual.state = .off
+        terminal.feed(byteArray: [0x1B, 0x63][...])  // Reset the previous run's screen.
+      }
       showLiveTerminal()
     } else {
+      if activeRunID == runID {
+        activeRunID = nil
+        activeRunIsLive = false
+      }
       showHistoricalTranscript(
         runID: runID, text: "Loading retained transcript…", disclosureAvailable: false)
     }
@@ -2391,6 +2407,9 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
       runHistoryPopup.selectItem(at: index)
     } else {
       runHistoryPopup.select(nil)
+    }
+    if previousSelection != selectedHistoryRunID {
+      updateTerminalForHistorySelection()
     }
     if mode.selectedSegment == 3, previousSelection != selectedHistoryRunID { loadHistory() }
   }
@@ -3548,12 +3567,32 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
 
   @objc private func manualChanged() {
     let enabled = manual.state == .on
-    state.setManualInput(enabled)
-    manual.setAccessibilityValue(state.manualAccessibilityLabel)
-    resume.isEnabled = !enabled
-    suspendPrimaryRunActionForManualInput()
-    sendIntent(enabled ? "manual_on" : "manual_off")
-    status.stringValue = state.manualAccessibilityLabel
+    guard let runID = activeRunID else { return }
+    manualIntentInFlight = true
+    manual.isEnabled = false
+    status.stringValue = enabled ? "Requesting manual input…" : "Disabling manual input…"
+    bridge.request([
+      "type": "intent", "run_id": runID, "action": enabled ? "manual_on" : "manual_off",
+    ]) { [weak self] result in
+      guard let self else { return }
+      manualIntentInFlight = false
+      guard activeRunID == runID else { return }
+      switch result {
+      case .success:
+        status.stringValue =
+          enabled ? "Manual input enabled by service" : "Manual input disabled by service"
+        bridge.request(["type": "run_snapshot", "run_id": runID]) { [weak self] snapshot in
+          guard let self, activeRunID == runID,
+            case .success(let value) = snapshot
+          else { return }
+          renderRunState(dictionary(value))
+        }
+      case .failure(let error):
+        manual.state = state.acceptsKeyboardOrPaste ? .on : .off
+        manual.isEnabled = activeRunIsLive && state.serviceAvailable
+        status.stringValue = error.localizedDescription
+      }
+    }
   }
   @objc private func resumeAutomation() {
     state.confirmResume()
@@ -3583,29 +3622,39 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
   }
 
   private func poll() {
-    guard state.serviceAvailable else { return }
+    guard state.serviceAvailable, !observationInFlight else { return }
     if Date().timeIntervalSince(lastCatalogRefresh) >= 2 {
       refreshCatalogNow()
     }
-    request(["type": "poll", "milliseconds": 0], reportErrors: false)
-    request(["type": "live_runs"], reportErrors: false) { [weak self] value in
-      self?.state.setLiveRuns(value as? [String] ?? [])
-    }
-    guard let runID = activeRunID else { return }
-    request(["type": "live_output", "run_id": runID], reportErrors: false) { [weak self] value in
+    observationInFlight = true
+    bridge.request(["type": "live_runs"]) { [weak self] result in
       guard let self else { return }
-      let batch = dictionary(value)
-      if let encoded = batch["bytes_base64"] as? String, let data = Data(base64Encoded: encoded),
-        !data.isEmpty
-      {
-        terminal.feed(byteArray: Array(data)[...])
+      if case .success(let value) = result { state.setLiveRuns(value as? [String] ?? []) }
+      guard let runID = activeRunID else {
+        observationInFlight = false
+        return
       }
-      if batch["older_bytes_dropped_from_live_view"] as? Bool == true {
-        status.stringValue = "Live view bounded: older bytes dropped; capture history retained"
+      bridge.request(["type": "live_output", "run_id": runID]) { [weak self] output in
+        guard let self else { return }
+        if activeRunID == runID, case .success(let value) = output {
+          let batch = dictionary(value)
+          if let encoded = batch["bytes_base64"] as? String,
+            let data = Data(base64Encoded: encoded), !data.isEmpty
+          {
+            terminal.feed(byteArray: Array(data)[...])
+          }
+          if batch["older_bytes_dropped_from_live_view"] as? Bool == true {
+            status.stringValue = "Live view bounded: older bytes dropped; capture history retained"
+          }
+        }
+        bridge.request(["type": "run_snapshot", "run_id": runID]) { [weak self] snapshot in
+          guard let self else { return }
+          observationInFlight = false
+          if activeRunID == runID, case .success(let value) = snapshot {
+            renderRunState(dictionary(value))
+          }
+        }
       }
-    }
-    request(["type": "run_snapshot", "run_id": runID], reportErrors: false) { [weak self] value in
-      self?.renderRunState(dictionary(value))
     }
   }
 
@@ -3630,6 +3679,7 @@ final class OperatorController: NSObject, NSWindowDelegate, NSTableViewDataSourc
     historyLabel.stringValue =
       "run=\(OperatorDisplayFormat.identifier(string(run, "id")).prefix(8)) state=\(lifecycle)/\(advancement) attempts=\(attempts.count) manual-intervals=\(intervals.count) · \(state.captureLabel)"
     activeRunIsLive = lifecycle != "finished" && lifecycle != "interrupted"
+    manual.isEnabled = activeRunIsLive && state.serviceAvailable && !manualIntentInFlight
     let readiness = string(run, "controller_readiness")
     let attemptRunning = attempts.contains { string($0, "lifecycle") == "running" }
     let manualEnabled = run["manual_enabled"] as? Bool == true

@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Stages 00–08 are implemented for a local arm64 macOS release candidate. All 26 product criteria pass on the tested macOS 26.3.1 host. The candidate is unsigned and unnotarized; no clean second machine, x86_64 Mac, older supported macOS runtime, or public distribution was tested. It is not a public release. See the [acceptance matrix](docs/validation/acceptance-matrix.md) and [release-candidate report](docs/validation/stage-08-release-candidate.md).
+**Current status:** The earlier AppKit implementation passed all 26 product criteria on one tested arm64 macOS host as a local unsigned candidate. It has never been publicly released. Tauri is now the sole planned release frontend; AppKit remains a macOS reference client for the shared Rust service. Tauri is still a prototype and needs its remaining operator workflows and platform validation before beta. See [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md), the historical [acceptance matrix](docs/validation/acceptance-matrix.md), and [AppKit candidate report](docs/validation/stage-08-release-candidate.md).
 
 ## Intended behavior
 
@@ -70,7 +70,7 @@ make build-macos
 make smoke-macos
 ```
 
-Prepare the pinned SwiftTerm checkout once, build the unsigned native operator app, and run it:
+Prepare the pinned SwiftTerm checkout once, build the locally ad hoc signed AppKit reference app, and run it:
 
 ```sh
 make setup-terminal-prototype
@@ -80,7 +80,9 @@ make run-operator
 
 The development app is assembled at `.build/Hermetic.app`. It uses `~/Library/Application Support/Hermetic` by default and the real macOS Keychain. For an isolated supervised fixture without Keychain writes, set `HERMETIC_OPERATOR_RUNTIME_ROOT` to a private temporary directory and `HERMETIC_OPERATOR_FAKE_SECRETS=1`. `HERMETIC_OPERATOR_BRIDGE` can override the local bridge executable. The prior `HERMETIC_DATABASE`, `HERMETIC_CAPTURE_ROOT`, and `HERMETIC_FAKE_SECRETS` AppKit launch overrides no longer select a separate child service.
 
-## Build and install the local release candidate
+For a repeatable AppKit terminal and MCP pairing check against disposable synthetic data, build the app and run `./scripts/run-appkit-reference-fixture.sh`. The fixture ends and removes its service when the window closes. See [reference-client validation](docs/validation/appkit-supervised-reference.md).
+
+## Inspect the historical AppKit candidate
 
 The tested release toolchain is listed above. Prepare SwiftTerm once, then build, inspect, and archive the candidate:
 
@@ -160,13 +162,13 @@ Use **Settings → Storage** to configure application-wide age/quota/per-run/fre
 
 For packaging inspection, target coverage, and known release blockers, use the [Stage 08 report](docs/validation/stage-08-release-candidate.md). Future platform work is bounded in [portability notes](docs/portability.md); Linux and Windows builds do not exist yet.
 
-## Future operator frontend
+## Shared service and planned release frontend
 
 An [operator socket prototype](docs/operator-service-prototype.md) exposes the Rust dispatcher through a versioned, authenticated local transport. Protocol 2 adds [concurrent bounded reads and durable effect receipts](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md). AppKit and Tauri now use one supervised helper and runtime root; [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md) records that migration and its explicit upgrade boundary. [ADR 0010](docs/decisions/0010-shared-operator-service.md) records the shared Rust boundary and [ADR 0011](docs/decisions/0011-macos-supervised-operator.md) records the initial prototype lifecycle.
 
 The [macOS Tauri prototype](apps/tauri/README.md) provides React navigation, immutable source inspection, a reconnecting run-event view, a [read-only live terminal](docs/decisions/0013-tauri-read-only-terminal-recovery.md), and [typed review and approval](docs/decisions/0016-tauri-reviewed-approval.md) over the shared service. The service offers [independent event and live-output cursors](docs/decisions/0012-operator-observation-cursors.md); its [backend roadmap](docs/future/tauri-operator-backend.md) covers remaining lifecycle, competing-client, and operator-action work.
 
-After the AppKit-first release is validated, the accepted roadmap includes a separate terminal-only `hermetic-tui` frontend over the same operator service and engine. It will preserve platform secure-store and process adapters, render parsed child-terminal state rather than forwarding raw PTY output by default, and keep human input, protocol replies, approvals, capture, and disclosure under the existing authority boundaries. This is post-release work and does not expand Stage 08. See [the Hermetic TUI future direction](docs/future/hermetic-tui.md).
+The earlier [terminal-only TUI direction](docs/future/hermetic-tui.md) remains exploratory. It is outside the current Tauri release plan.
 
 Run the paired agent checks independently:
 

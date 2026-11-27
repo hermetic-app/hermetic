@@ -1,13 +1,13 @@
 # Future direction — Hermetic TUI
 
-Status: accepted post-AppKit roadmap direction  
+Status: exploratory direction; AppKit-first release assumptions superseded by [ADR 0018](../decisions/0018-tauri-release-appkit-reference.md).
 Recorded: 28 October 2026
 
 ## Intent
 
-After the AppKit application has completed release validation, build `hermetic-tui` as an additional operator frontend whose interactive workflow runs entirely inside a terminal.
+If a separate terminal frontend is later chosen, build `hermetic-tui` over the shared operator service so its interactive workflow runs entirely inside a terminal.
 
-The TUI is not a replacement for, prerequisite of, or addition to the current macOS release scope. It follows the AppKit first release and reuses the same engine and authority boundaries.
+Tauri is the sole planned release frontend. The TUI is outside that plan and would reuse the same engine and authority boundaries if pursued.
 
 ## Agreed architecture
 
@@ -88,8 +88,8 @@ Accessibility, keyboard discoverability, reduced-colour operation, small-termina
 
 ## Suggested sequence
 
-1. Complete the AppKit release-validation stage and preserve its acceptance evidence.
-2. Formalize a frontend-neutral operator-service contract from the existing bridge.
+1. Preserve AppKit's historical validation evidence and the shared service contract.
+2. Reassess TUI value after the Tauri release workflow is validated.
 3. Add a read-only TUI for navigation, review, diffs, and retained history.
 4. Add environment editing and confirmation-bound operator actions.
 5. Add safely neutralized captured-output presentation.
@@ -100,4 +100,4 @@ Accessibility, keyboard discoverability, reduced-colour operation, small-termina
 
 ## Scope boundary
 
-No `hermetic-tui` implementation belongs in Stage 08. Stage 08 remains responsible for validating and distributing the AppKit-first macOS release. TUI implementation begins only through a separately authorized plan after that release work.
+Stage 08 records historical AppKit candidate evidence. TUI implementation requires a separate plan if this exploratory direction is adopted.
