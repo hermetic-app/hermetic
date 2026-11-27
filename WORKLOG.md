@@ -69,8 +69,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-15 | Package the unsigned Tauri macOS app as a verified local ZIP for a clean-account installation test. | Complete for local arm64 artifact | [ADR 0027](docs/decisions/0027-unsigned-tauri-zip-candidate.md), TAURI-015, and [validation](docs/validation/tauri-unsigned-zip.md). |
 | SERVICE-06 | Diagnose and explicitly switch an unreleased development LaunchAgent to the ZIP's bundled helper without resetting retained data. | Complete for development account | [ADR 0028](docs/decisions/0028-unreleased-macos-service-switch.md), SERVICE-006, and [validation](docs/validation/tauri-same-account-service-switch.md). |
 | SERVICE-07 | Let the Tauri app manage a guarded, backed-up helper upgrade on startup while preserving active or uncertain work. | Complete for disposable macOS fixtures | SERVICE-007, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
+| TAURI-16 | Give the Tauri macOS bundle the same application icon as the AppKit reference app. | Complete for local macOS bundle | TAURI-016. |
 
 ## Change entries
+
+### TAURI-016 — 2026-11-27T06:48:47Z — shared macOS application icon
+
+Objective: use the AppKit app's paper-master icon in the Tauri macOS app bundle and Dock.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: generate Tauri icon assets from the existing AppKit source, configure the Tauri bundle to include them, verify the packaged icon, and record the result. No service or data changes.
+
+Decision and changes: the installed AppKit app at `/Applications/Hermetic.app` has the `HermeticIcon-paper-master.png` variant. `scripts/sync-tauri-icon.sh` uses the existing AppKit generator to write the same `.icns` into `apps/tauri/src-tauri/icons/`, and produces an RGBA `icon.png` for Tauri's compile-time icon requirement. `tauri.conf.json` lists both assets. The Tauri README documents regeneration; ImageMagick is needed only when regenerating the checked-in PNG.
+
+Verification: `npm run tauri build -- --bundles app` passed from `apps/tauri` after an initial failed build identified Tauri's RGBA PNG requirement. The resulting bundle's `CFBundleIconFile` is `HermeticOperator.icns`; its resource SHA-256 exactly matches `/Applications/Hermetic.app/Contents/Resources/HermeticOperator.icns` (`2203df180add4bbf62c6da0d2c6f494cabbee67980700ab2b9afa6083dd72cca`). `file` confirms the checked-in PNG is 512×512 RGBA. The built Tauri app was not installed or opened for this check. `git diff --check` passed.
+
+Next action: continue Tauri UI review with the local bundle. A release ZIP or installed app will show this icon only after it is rebuilt from these changes; the earlier installed ZIP still has its previous icon.
 
 ### SERVICE-007 — 2026-11-27T06:15:56Z — app-managed helper upgrade
 
