@@ -3,12 +3,24 @@ use std::path::{Path, PathBuf};
 pub use hermetic_service_supervision::ServicePaths;
 
 pub fn ensure_service(root: &Path, fake: bool) -> Result<ServicePaths, String> {
+    service_with(root, fake, false)
+}
+
+pub fn ensure_service_managed(root: &Path, fake: bool) -> Result<ServicePaths, String> {
+    service_with(root, fake, true)
+}
+
+fn service_with(root: &Path, fake: bool, managed: bool) -> Result<ServicePaths, String> {
     let executable = std::env::current_exe().map_err(|_| "Tauri executable is unavailable")?;
     let helper = executable
         .parent()
         .ok_or("Tauri executable has no parent")?
         .join("operator-bridge");
-    hermetic_service_supervision::ensure_service(root, fake, &helper)
+    if managed {
+        hermetic_service_supervision::ensure_service_managed(root, fake, &helper)
+    } else {
+        hermetic_service_supervision::ensure_service(root, fake, &helper)
+    }
 }
 
 pub fn override_paths() -> Result<Option<ServicePaths>, String> {

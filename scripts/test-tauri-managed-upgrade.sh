@@ -1,0 +1,128 @@
+#!/bin/sh
+set -eu
+
+old_app=${1:-/Applications/Hermetic Operator Prototype.app}
+new_app=${2:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app}
+old_executable="$old_app/Contents/MacOS/hermetic-tauri-prototype"
+new_executable="$new_app/Contents/MacOS/hermetic-tauri-prototype"
+root=$(mktemp -d /private/tmp/hermetic-tauri-managed.XXXXXX)
+backup="${root}-service-backups"
+bad_app=$(mktemp -d /private/tmp/hermetic-tauri-bad-upgrade.XXXXXX)
+label=
+fresh_root=
+fresh_label=
+cleanup() {
+  result=$?
+  if [ -n "$fresh_label" ]; then
+    launchctl bootout "gui/$(id -u)/$fresh_label" >/dev/null 2>&1 || true
+  fi
+  if [ -n "$label" ]; then
+    launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
+  fi
+  rm -rf "$root" "$backup" "$bad_app"
+  if [ -n "$fresh_root" ]; then rm -rf "$fresh_root"; fi
+  exit "$result"
+}
+trap cleanup EXIT HUP INT TERM
+
+export HERMETIC_OPERATOR_RUNTIME_ROOT="$root"
+export HERMETIC_OPERATOR_FAKE_SECRETS=1
+"$old_executable" --ensure-service >/dev/null
+label=$(plutil -extract Label raw -o - "$root/launch-agent.plist")
+old_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
+
+python3 - "$root/hermetic.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("""INSERT INTO runs(id, version_id, environment_revision_id, host_id,
+    shell_path, shell_version, shell_flags_json, initial_cwd, synthetic_disposable,
+    lifecycle, controller_readiness, advancement, capture_state, manual_enabled, created_at)
+    VALUES ('upgrade-active-fixture', 'fixture-version', 'fixture-environment', 'fixture-host',
+    '/bin/bash', 'fixture', '[]', '/private/tmp', 1,
+    'active', 'ready', 'paused', 'limited', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))""")
+connection.commit()
+PY
+if "$new_executable" --ensure-service-managed >"$root/active.out" 2>&1; then
+  echo 'nonterminal run did not defer update' >&2
+  exit 1
+fi
+grep -q 'service update waiting:' "$root/active.out"
+test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
+python3 - "$root/hermetic.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("DELETE FROM runs WHERE id = 'upgrade-active-fixture'")
+connection.commit()
+PY
+
+python3 - "$root/hermetic.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("INSERT INTO operator_effect_receipts(idempotency_key, command_sha256, state, created_at) VALUES ('upgrade-fixture', 'fixture', 'pending', strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))")
+connection.commit()
+PY
+if "$new_executable" --ensure-service-managed >"$root/deferred.out" 2>&1; then
+  echo 'pending receipt did not defer update' >&2
+  exit 1
+fi
+grep -q 'service update waiting:' "$root/deferred.out"
+test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
+python3 - "$root/hermetic.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("DELETE FROM operator_effect_receipts WHERE idempotency_key = 'upgrade-fixture'")
+connection.commit()
+PY
+
+"$new_executable" --ensure-service-managed >/dev/null
+new_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
+test "$new_helper" != "$old_helper"
+test -f "$backup"/upgrade-*/hermetic.sqlite3
+test -f "$backup"/upgrade-*/launch-agent.plist
+test -f "$backup"/upgrade-*/operator.credential
+"$new_executable" --ensure-service-managed >/dev/null
+
+ditto "$new_app" "$bad_app/Hermetic Operator Prototype.app"
+bad_helper="$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/operator-bridge"
+printf '#!/bin/sh\nexit 1\n' > "$bad_helper"
+chmod 700 "$bad_helper"
+if "$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype" --ensure-service-managed >"$root/failed.out" 2>&1; then
+  echo 'unhealthy helper update unexpectedly succeeded' >&2
+  exit 1
+fi
+grep -q 'old helper restored' "$root/failed.out"
+test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$new_helper"
+"$new_executable" --ensure-service-managed >/dev/null
+
+cp "$root/launch-agent.plist" "$root/saved-agent.plist"
+python3 - "$root/launch-agent.plist" <<'PY'
+import plistlib
+import sys
+
+with open(sys.argv[1], 'rb') as file:
+    agent = plistlib.load(file)
+agent['RunAtLoad'] = False
+with open(sys.argv[1], 'wb') as file:
+    plistlib.dump(agent, file)
+PY
+if "$new_executable" --ensure-service-managed >"$root/tampered.out" 2>&1; then
+  echo 'edited launch agent was accepted' >&2
+  exit 1
+fi
+grep -q 'manual review is required' "$root/tampered.out"
+mv "$root/saved-agent.plist" "$root/launch-agent.plist"
+"$new_executable" --ensure-service-managed >/dev/null
+fresh_root=$(mktemp -d /private/tmp/hermetic-tauri-fresh.XXXXXX)
+export HERMETIC_OPERATOR_RUNTIME_ROOT="$fresh_root"
+"$new_executable" --ensure-service-managed >/dev/null
+fresh_label=$(plutil -extract Label raw -o - "$fresh_root/launch-agent.plist")
+test -S "$fresh_root/ipc/operator.sock"
+echo 'disposable managed service fresh install, upgrade, defer, rollback, tamper refusal, and repeat attach passed'

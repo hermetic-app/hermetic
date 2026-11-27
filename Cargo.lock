@@ -486,6 +486,8 @@ version = "0.1.0"
 dependencies = [
  "libc",
  "plist",
+ "rusqlite",
+ "serde_json",
  "sha2",
  "uuid",
 ]

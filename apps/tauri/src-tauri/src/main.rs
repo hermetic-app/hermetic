@@ -407,7 +407,7 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
             Some(paths) => paths,
             None => {
                 let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service(
+                service_lifecycle::ensure_service_managed(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
                 )?
@@ -446,7 +446,7 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
             Some(paths) => paths,
             None => {
                 let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service(
+                service_lifecycle::ensure_service_managed(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
                 )?
@@ -487,6 +487,19 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
 }
 
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--ensure-service-managed") {
+        let root = service_lifecycle::test_runtime_root()
+            .expect("--ensure-service-managed requires HERMETIC_OPERATOR_RUNTIME_ROOT");
+        if let Err(error) = service_lifecycle::ensure_service_managed(
+            &root,
+            service_lifecycle::fake_secrets_requested(),
+        ) {
+            eprintln!("operator service: {error}");
+            std::process::exit(1);
+        }
+        println!("operator service ready");
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--ensure-service") {
         let root = service_lifecycle::test_runtime_root()
             .expect("--ensure-service requires HERMETIC_OPERATOR_RUNTIME_ROOT");

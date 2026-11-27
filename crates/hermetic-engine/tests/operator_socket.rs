@@ -87,6 +87,10 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         "unsupported operator protocol version"
     );
     assert_eq!(unsupported["protocol_version"], 2);
+    let service_info = call(&socket, &credential, json!({"type": "service_info"}));
+    assert_eq!(service_info["ok"], true);
+    assert_eq!(service_info["data"]["protocol_version"], 2);
+    assert_eq!(service_info["data"]["upgrade_contract_version"], 1);
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];

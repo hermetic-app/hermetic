@@ -242,7 +242,7 @@ function App() {
 
     <main className="main">
       <header className="topbar"><div className="breadcrumbs">{selectedProject?.name ?? "Project"}<span>/</span>{selectedSession?.title ?? "Session"}<span>/</span><strong>{selectedRunbook?.title ?? "Runbook"}</strong></div><button className="refresh" onClick={() => setRefresh(value => value + 1)}>↻ <span>Refresh</span></button></header>
-      {error && <div className="error-banner"><strong>Cannot reach the operator service.</strong><span>{error}</span><button onClick={() => setRefresh(value => value + 1)}>Retry</button></div>}
+      {error && <div className="error-banner"><strong>{error.startsWith("service update waiting:") ? "Service update pending." : "Cannot reach the operator service."}</strong><span>{error}</span><button onClick={() => setRefresh(value => value + 1)}>Retry</button></div>}
       <div className="workspace">
         <section className="reader">
           <div className="reader-header"><div className="eyebrow">{tab === "environments" ? "RUN CONFIGURATION" : tab === "clients" ? "MCP ACCESS" : tab === "retention" ? "LOCAL HISTORY" : "IMMUTABLE REVIEW"}</div><h1>{tab === "environments" ? "Project environments" : tab === "clients" ? "Client installations" : tab === "retention" ? "Retention and cleanup" : selectedRunbook?.title ?? "Select a runbook"}</h1><div className="reader-subtitle">{tab === "environments" || tab === "clients" || tab === "retention" ? selectedProject?.name ?? "Select a project" : version ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}` : "Choose a project and runbook to inspect its history."}</div></div>

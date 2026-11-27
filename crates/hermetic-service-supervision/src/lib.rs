@@ -12,6 +12,10 @@ use std::time::{Duration, Instant};
 use plist::{Dictionary, Value};
 use sha2::{Digest, Sha256};
 
+mod upgrade;
+
+pub use upgrade::ensure_service_managed;
+
 pub struct ServicePaths {
     pub socket: PathBuf,
     pub credential: PathBuf,
@@ -107,6 +111,24 @@ fn service_label(root: &Path) -> String {
 fn fixture_keychain_service(root: &Path) -> String {
     let digest = Sha256::digest(root.as_os_str().as_bytes());
     format!("com.hermetic.operator.fixture.{}", hex_prefix(&digest[..8]))
+}
+
+fn keychain_service_for(root: &Path, fake: bool) -> Result<Option<String>, String> {
+    if std::env::var("HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE").as_deref() != Ok("1") {
+        return Ok(None);
+    }
+    let disposable_name = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .is_some_and(|name| name.starts_with("hermetic-tauri-keychain."));
+    if fake
+        || test_runtime_root().as_deref() != Some(root)
+        || root.parent() != Some(Path::new("/private/tmp"))
+        || !disposable_name
+    {
+        return Err("real-Keychain fixture requires an isolated temporary runtime root".into());
+    }
+    Ok(Some(fixture_keychain_service(root)))
 }
 
 fn hex_prefix(bytes: &[u8]) -> String {
@@ -227,24 +249,7 @@ pub fn ensure_service(
     if !root.is_absolute() {
         return Err("operator runtime root must be absolute".into());
     }
-    let keychain_service = if std::env::var("HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE").as_deref()
-        == Ok("1")
-    {
-        let disposable_name = root
-            .file_name()
-            .and_then(|name| name.to_str())
-            .is_some_and(|name| name.starts_with("hermetic-tauri-keychain."));
-        if fake
-            || test_runtime_root().as_deref() != Some(root)
-            || root.parent() != Some(Path::new("/private/tmp"))
-            || !disposable_name
-        {
-            return Err("real-Keychain fixture requires an isolated temporary runtime root".into());
-        }
-        Some(fixture_keychain_service(root))
-    } else {
-        None
-    };
+    let keychain_service = keychain_service_for(root, fake)?;
     private_directory(root)?;
     let ipc = root.join("ipc");
     private_directory(&ipc)?;

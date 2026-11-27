@@ -53,6 +53,7 @@ struct OperatorRequest {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum Command {
     BootstrapDemo,
+    ServiceInfo,
     Projects,
     CreateProject {
         name: String,
@@ -329,7 +330,8 @@ impl ReadBridge {
     fn supports(command: &Command) -> bool {
         matches!(
             command,
-            Command::Projects
+            Command::ServiceInfo
+                | Command::Projects
                 | Command::Sessions { .. }
                 | Command::Runbooks { .. }
                 | Command::Versions { .. }
@@ -350,6 +352,11 @@ impl ReadBridge {
 
     fn handle(&mut self, command: Command) -> Result<Value, String> {
         match command {
+            Command::ServiceInfo => Ok(json!({
+                "protocol_version": OPERATOR_PROTOCOL_VERSION,
+                "upgrade_contract_version": 1,
+                "helper_version": env!("CARGO_PKG_VERSION"),
+            })),
             Command::Projects => value(self.versions.list_projects()),
             Command::Sessions { project_id } => value(self.versions.list_sessions(&project_id)),
             Command::Runbooks { session_id } => value(self.versions.list_runbooks(&session_id)),
@@ -522,6 +529,11 @@ impl Bridge {
     fn handle(&mut self, command: Command) -> Result<Value, String> {
         match command {
             Command::BootstrapDemo => self.bootstrap_demo(),
+            Command::ServiceInfo => Ok(json!({
+                "protocol_version": OPERATOR_PROTOCOL_VERSION,
+                "upgrade_contract_version": 1,
+                "helper_version": env!("CARGO_PKG_VERSION"),
+            })),
             Command::Projects => value(self.engine.list_projects()),
             Command::CreateProject { name } => value(
                 Repository::open(&self.database)
