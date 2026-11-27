@@ -1290,10 +1290,10 @@ fn configured_connection(path: &Path) -> Result<Connection, AgentError> {
 
 fn require_schema(connection: &Connection) -> Result<(), AgentError> {
     let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-    if version != 8 {
+    if version != 9 {
         return Err(AgentError::new(
             "service_unavailable",
-            format!("agent service requires schema version 8, found {version}"),
+            format!("agent service requires schema version 9, found {version}"),
         ));
     }
     Ok(())

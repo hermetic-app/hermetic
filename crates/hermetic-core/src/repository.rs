@@ -3,7 +3,7 @@ use std::path::Path;
 use std::sync::{Mutex, MutexGuard};
 use std::time::Duration;
 
-use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, TransactionBehavior, params};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
@@ -24,7 +24,8 @@ const MIGRATION_5: &str = include_str!("../migrations/0005_mcp_authorization.sql
 const MIGRATION_6: &str = include_str!("../migrations/0006_disclosure_retention.sql");
 const MIGRATION_7: &str = include_str!("../migrations/0007_version_cwd_suggestion.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_shell_context.sql");
-const SCHEMA_VERSION: i64 = 8;
+const MIGRATION_9: &str = include_str!("../migrations/0009_operator_effect_receipts.sql");
+const SCHEMA_VERSION: i64 = 9;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -115,6 +116,26 @@ impl Repository {
         Self::from_connection(connection)
     }
 
+    /// Open an already-migrated repository without acquiring a metadata write transaction.
+    ///
+    /// # Errors
+    ///
+    /// Fails when the database cannot be opened or its schema is not current.
+    pub fn open_read_only(path: impl AsRef<Path>) -> Result<Self, RepositoryError> {
+        let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
+        connection.busy_timeout(Duration::from_secs(5))?;
+        let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
+        if version != SCHEMA_VERSION {
+            return Err(RepositoryError::InvalidRequest(format!(
+                "read-only repository requires schema version {SCHEMA_VERSION}, found {version}"
+            )));
+        }
+        Ok(Self {
+            connection: Mutex::new(connection),
+            limits: ParseLimits::default(),
+        })
+    }
+
     /// Create a migrated in-memory repository.
     ///
     /// # Errors
@@ -160,6 +181,9 @@ impl Repository {
             }
             if version < 8 {
                 transaction.execute_batch(MIGRATION_8)?;
+            }
+            if version < 9 {
+                transaction.execute_batch(MIGRATION_9)?;
             }
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;

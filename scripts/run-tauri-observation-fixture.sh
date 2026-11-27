@@ -47,8 +47,8 @@ credential = (root / "ipc" / "operator.credential").read_text()
 
 def call(kind, **fields):
     request_id = str(uuid.uuid4())
-    request = dict(type=kind, protocol_version=1, request_id=request_id,
-                   credential=credential, **fields)
+    request = dict(type=kind, protocol_version=2, request_id=request_id,
+                   credential=credential, idempotency_key=str(uuid.uuid4()), **fields)
     with socket.socket(socket.AF_UNIX) as client:
         client.settimeout(5)
         client.connect(str(path))
@@ -76,7 +76,8 @@ run = call("prepare_run", version_id=version_id,
            environment_revision_id=ids["environment_revision_id"],
            initial_cwd=str(root))
 call("approve", run_id=run["id"], operator_id="fixture",
-     scope={"scope": "one", "step_id": "observe"})
+     scope={"scope": "one", "step_id": "observe"},
+     expected_run_revision=run["revision"])
 if mode == "normal":
     time.sleep(2)
     detail = call("run_snapshot", run_id=run["id"])

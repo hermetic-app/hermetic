@@ -7,8 +7,12 @@ use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt,
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::PathBuf;
 use std::sync::Arc;
+use std::sync::atomic::{AtomicUsize, Ordering};
+use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::time::Duration;
 
+use crate::operator_receipts::{BeginReceipt, OperatorReceipts};
+use crate::store::ExecutionStore;
 use crate::{
     CleanupRequest, DisclosureRequest, EnvironmentEntry, EnvironmentService, EnvironmentValue,
     ExecutionEngine, FakeSecretStore, KeychainSecretStore, OperatorIntent, ResultService,
@@ -16,6 +20,7 @@ use crate::{
 };
 use base64::Engine as _;
 use hermetic_agent::{AgentService, serve_socket};
+use hermetic_core::diff::ComparisonScope;
 use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
 use hermetic_core::repository::Repository;
 use serde::Deserialize;
@@ -23,8 +28,11 @@ use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 use uuid::Uuid;
 
-const OPERATOR_PROTOCOL_VERSION: u32 = 1;
+const OPERATOR_PROTOCOL_VERSION: u32 = 2;
 const MAX_OPERATOR_REQUEST_BYTES: u64 = 4 * 1024 * 1024;
+const MAX_OPERATOR_RESPONSE_BYTES: usize = 8 * 1024 * 1024;
+const MAX_SOCKET_WORKERS: usize = 8;
+const MAX_OWNER_QUEUE: usize = 32;
 
 #[derive(Deserialize)]
 struct OperatorRequest {
@@ -33,6 +41,10 @@ struct OperatorRequest {
     protocol_version: Option<u32>,
     #[serde(default)]
     credential: Option<String>,
+    #[serde(default)]
+    idempotency_key: Option<String>,
+    #[serde(default)]
+    expected_run_revision: Option<u64>,
     #[serde(flatten)]
     command: Command,
 }
@@ -268,6 +280,121 @@ enum IntentAction {
     Finish,
     Terminate,
     ForceKill,
+}
+
+struct ReadBridge {
+    versions: Repository,
+    store: ExecutionStore,
+}
+
+impl ReadBridge {
+    fn supports(command: &Command) -> bool {
+        matches!(
+            command,
+            Command::Projects
+                | Command::Sessions { .. }
+                | Command::Runbooks { .. }
+                | Command::Versions { .. }
+                | Command::Version { .. }
+                | Command::Compare { .. }
+                | Command::Runs { .. }
+                | Command::RunSnapshot { .. }
+                | Command::EventsPage { .. }
+        )
+    }
+
+    fn open(database: &std::path::Path) -> Result<Self, String> {
+        Ok(Self {
+            versions: Repository::open_read_only(database).map_err(display)?,
+            store: ExecutionStore::open_read_only(database).map_err(display)?,
+        })
+    }
+
+    fn handle(&mut self, command: Command) -> Result<Value, String> {
+        match command {
+            Command::Projects => value(self.versions.list_projects()),
+            Command::Sessions { project_id } => value(self.versions.list_sessions(&project_id)),
+            Command::Runbooks { session_id } => value(self.versions.list_runbooks(&session_id)),
+            Command::Versions { runbook_id } => value(self.versions.list_versions(&runbook_id)),
+            Command::Version { version_id } => value(self.versions.load_version(&version_id)),
+            Command::Compare {
+                before_id,
+                after_id,
+            } => value(
+                self.versions
+                    .compare(&before_id, &after_id, ComparisonScope::SameRunbook),
+            ),
+            Command::Runs {
+                project_id,
+                session_id,
+            } => match session_id {
+                Some(session_id) => value(self.store.list_runs_for_session(&session_id)),
+                None => value(self.store.list_runs_for_project(&project_id)),
+            },
+            Command::RunSnapshot { run_id } => {
+                self.store.begin_read_snapshot().map_err(display)?;
+                let result = (|| {
+                    Ok(json!({
+                        "run": self.store.get_run(&run_id).map_err(display)?,
+                        "attempts": self.store.list_attempts(&run_id).map_err(display)?,
+                        "manual_intervals": self.store.list_manual_intervals(&run_id).map_err(display)?,
+                        "annotations": self.store.list_annotations(&run_id).map_err(display)?,
+                    }))
+                })();
+                if result.is_ok() {
+                    self.store.end_read_snapshot().map_err(display)?;
+                }
+                result
+            }
+            Command::EventsPage {
+                run_id,
+                after_sequence,
+                limit,
+            } => {
+                if !(1..=100).contains(&limit) {
+                    return Err("event page limit must be between 1 and 100".into());
+                }
+                self.store.begin_read_snapshot().map_err(display)?;
+                let result = (|| {
+                    let run = self.store.get_run(&run_id).map_err(display)?;
+                    let mut events = self
+                        .store
+                        .list_events_after(&run_id, after_sequence, limit + 1)
+                        .map_err(display)?;
+                    let has_more = events.len() > limit as usize;
+                    events.truncate(limit as usize);
+                    let next_sequence =
+                        events.last().map_or(after_sequence, |event| event.sequence);
+                    Ok(
+                        json!({ "run": run, "events": events, "next_sequence": next_sequence, "has_more": has_more }),
+                    )
+                })();
+                if result.is_ok() {
+                    self.store.end_read_snapshot().map_err(display)?;
+                }
+                result
+            }
+            _ => Err("command is not a parallel read".into()),
+        }
+    }
+}
+
+fn owner_read(command: &Command) -> bool {
+    matches!(
+        command,
+        Command::LiveOutputPage { .. }
+            | Command::MaskedTranscript { .. }
+            | Command::MaskedTranscriptTail { .. }
+            | Command::LiveRuns
+            | Command::Clients
+            | Command::Disclosures { .. }
+            | Command::PreviewDisclosure { .. }
+            | Command::PreviewExport { .. }
+            | Command::PreviewRunbookExport { .. }
+            | Command::RetentionSettings
+            | Command::RetentionPressure
+            | Command::DeletionJob { .. }
+    )
 }
 
 struct Bridge {
@@ -1162,13 +1289,200 @@ impl Drop for SocketGuard {
     }
 }
 
+struct WorkerSlot(Arc<AtomicUsize>);
+
+impl Drop for WorkerSlot {
+    fn drop(&mut self) {
+        self.0.fetch_sub(1, Ordering::AcqRel);
+    }
+}
+
+struct OwnerRequest {
+    request: OperatorRequest,
+    command_digest: String,
+    reply: SyncSender<Value>,
+}
+
+fn socket_error(request_id: Option<&str>, message: &str) -> Value {
+    json!({
+        "request_id": request_id,
+        "protocol_version": OPERATOR_PROTOCOL_VERSION,
+        "ok": false,
+        "error": message,
+    })
+}
+
+fn socket_response(request_id: &str, result: Result<Value, String>) -> Value {
+    match result {
+        Ok(data) => {
+            json!({"request_id": request_id, "protocol_version": OPERATOR_PROTOCOL_VERSION, "ok": true, "data": data})
+        }
+        Err(error) => socket_error(Some(request_id), &error),
+    }
+}
+
+fn parse_socket_request(line: &str, credential: &str) -> Result<OperatorRequest, Value> {
+    let request: OperatorRequest =
+        serde_json::from_str(line).map_err(|_| socket_error(None, "invalid operator request"))?;
+    if request.request_id.is_empty() || request.request_id.len() > 128 {
+        return Err(socket_error(None, "invalid request ID"));
+    }
+    let supplied = request.credential.as_deref().unwrap_or_default();
+    let expected_key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, credential.as_bytes());
+    let supplied_key = ring::hmac::Key::new(ring::hmac::HMAC_SHA256, supplied.as_bytes());
+    let supplied_tag = ring::hmac::sign(&supplied_key, b"operator-service-v1");
+    if ring::hmac::verify(&expected_key, b"operator-service-v1", supplied_tag.as_ref()).is_err() {
+        return Err(socket_error(
+            Some(&request.request_id),
+            "operator authentication failed",
+        ));
+    }
+    if request.protocol_version != Some(OPERATOR_PROTOCOL_VERSION) {
+        return Err(socket_error(
+            Some(&request.request_id),
+            "unsupported operator protocol version",
+        ));
+    }
+    Ok(request)
+}
+
+fn socket_command_digest(line: &str) -> Result<String, String> {
+    let mut command: Value = serde_json::from_str(line).map_err(display)?;
+    let object = command.as_object_mut().ok_or("invalid operator request")?;
+    for field in [
+        "request_id",
+        "protocol_version",
+        "credential",
+        "idempotency_key",
+    ] {
+        object.remove(field);
+    }
+    Ok(sha256(&serde_json::to_vec(&command).map_err(display)?))
+}
+
+fn dispatch_owner(
+    bridge: &mut Bridge,
+    receipts: &mut OperatorReceipts,
+    request: OperatorRequest,
+    digest: &str,
+) -> Value {
+    let request_id = request.request_id;
+    if owner_read(&request.command) {
+        return socket_response(&request_id, bridge.handle(request.command));
+    }
+    let Some(key) = request.idempotency_key else {
+        return socket_error(
+            Some(&request_id),
+            "socket effects require an idempotency key",
+        );
+    };
+    if key.is_empty()
+        || key.len() > 128
+        || !key
+            .bytes()
+            .all(|byte| byte.is_ascii_alphanumeric() || b"._:-".contains(&byte))
+    {
+        return socket_error(Some(&request_id), "invalid idempotency key");
+    }
+    match receipts.begin(&key, digest) {
+        Ok(BeginReceipt::Conflict) => socket_error(
+            Some(&request_id),
+            "idempotency key was used for a different command",
+        ),
+        Ok(BeginReceipt::Pending) => socket_error(
+            Some(&request_id),
+            "effect outcome is uncertain; inspect durable state before any new request",
+        ),
+        Ok(BeginReceipt::Completed(body)) => {
+            let result = if body["ok"] == true {
+                Ok(body["data"].clone())
+            } else {
+                Err(body["error"]
+                    .as_str()
+                    .unwrap_or("recorded effect failed")
+                    .to_string())
+            };
+            socket_response(&request_id, result)
+        }
+        Ok(BeginReceipt::New) => {
+            let result =
+                check_run_revision(bridge, &request.command, request.expected_run_revision)
+                    .and_then(|()| bridge.handle(request.command));
+            let body = match &result {
+                Ok(data) => json!({"ok": true, "data": data}),
+                Err(error) => json!({"ok": false, "error": error}),
+            };
+            if let Err(error) = receipts.complete(&key, digest, &body) {
+                return socket_error(
+                    Some(&request_id),
+                    &format!("effect outcome is uncertain; receipt completion failed: {error}"),
+                );
+            }
+            socket_response(&request_id, result)
+        }
+        Err(error) => socket_error(
+            Some(&request_id),
+            &format!("effect receipt unavailable: {error}"),
+        ),
+    }
+}
+
+fn check_run_revision(
+    bridge: &Bridge,
+    command: &Command,
+    expected: Option<u64>,
+) -> Result<(), String> {
+    if expected.is_none()
+        && matches!(
+            command,
+            Command::Approve { .. } | Command::Retry { .. } | Command::Intent { .. }
+        )
+    {
+        return Err("run revision precondition is required for this effect".into());
+    }
+    let Some(expected) = expected else {
+        return Ok(());
+    };
+    let (Command::Approve { run_id, .. }
+    | Command::Retry { run_id, .. }
+    | Command::Intent { run_id, .. }
+    | Command::HumanInput { run_id, .. }
+    | Command::ProtocolReply { run_id, .. }
+    | Command::Resize { run_id, .. }
+    | Command::AddAnnotation { run_id, .. }) = command
+    else {
+        return Err("run revision precondition is not valid for this command".into());
+    };
+    let actual = bridge.engine.get_run(run_id).map_err(display)?.revision;
+    if actual != expected {
+        return Err(format!(
+            "run revision changed: expected {expected}, current {actual}"
+        ));
+    }
+    Ok(())
+}
+
+fn write_socket_response(stream: &mut UnixStream, response: Value) -> Result<(), String> {
+    let mut encoded = serde_json::to_vec(&response).map_err(display)?;
+    if encoded.len() >= MAX_OPERATOR_RESPONSE_BYTES {
+        let request_id = response["request_id"].as_str();
+        encoded = serde_json::to_vec(&socket_error(
+            request_id,
+            "operator response exceeded limit; use a bounded page",
+        ))
+        .map_err(display)?;
+    }
+    encoded.push(b'\n');
+    stream.write_all(&encoded).map_err(display)
+}
+
 fn serve_operator_socket(
     bridge: &mut Bridge,
     socket: &std::path::Path,
     credential_file: &std::path::Path,
 ) -> Result<(), String> {
     secure_parent(socket)?;
-    let credential = operator_credential(credential_file)?;
+    let credential = Arc::new(operator_credential(credential_file)?);
     if let Ok(metadata) = fs::symlink_metadata(socket) {
         if !metadata.file_type().is_socket()
             || metadata.uid() != unsafe { libc::geteuid() }
@@ -1182,26 +1496,59 @@ fn serve_operator_socket(
     let _guard = SocketGuard(socket.to_path_buf());
     fs::set_permissions(socket, Permissions::from_mode(0o600)).map_err(display)?;
     listener.set_nonblocking(true).map_err(display)?;
+    let mut receipts = OperatorReceipts::open(&bridge.database)?;
+    let (owner_tx, owner_rx) = mpsc::sync_channel::<OwnerRequest>(MAX_OWNER_QUEUE);
+    let worker_count = Arc::new(AtomicUsize::new(0));
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
-                let _ = handle_operator_stream(bridge, stream, &credential);
+                if worker_count
+                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                        (count < MAX_SOCKET_WORKERS).then_some(count + 1)
+                    })
+                    .is_ok()
+                {
+                    let slot = WorkerSlot(Arc::clone(&worker_count));
+                    let database = bridge.database.clone();
+                    let credential = Arc::clone(&credential);
+                    let sender = owner_tx.clone();
+                    std::thread::Builder::new()
+                        .name("hermetic-operator-read".into())
+                        .spawn(move || {
+                            let _slot = slot;
+                            let _ = handle_socket_worker(stream, &database, &credential, &sender);
+                        })
+                        .map_err(display)?;
+                }
             }
             Err(error) if error.kind() == io::ErrorKind::WouldBlock => {}
             Err(error) => return Err(error.to_string()),
+        }
+        for _ in 0..MAX_SOCKET_WORKERS {
+            let Ok(request) = owner_rx.try_recv() else {
+                break;
+            };
+            let response = dispatch_owner(
+                bridge,
+                &mut receipts,
+                request.request,
+                &request.command_digest,
+            );
+            let _ = request.reply.send(response);
         }
         bridge.engine.poll(Duration::ZERO).map_err(display)?;
         std::thread::sleep(Duration::from_millis(20));
     }
 }
 
-fn handle_operator_stream(
-    bridge: &mut Bridge,
+fn handle_socket_worker(
     mut stream: UnixStream,
+    database: &std::path::Path,
     credential: &str,
+    owner_tx: &SyncSender<OwnerRequest>,
 ) -> Result<(), String> {
     stream
-        .set_read_timeout(Some(Duration::from_millis(100)))
+        .set_read_timeout(Some(Duration::from_secs(2)))
         .map_err(display)?;
     stream
         .set_write_timeout(Some(Duration::from_secs(2)))
@@ -1215,16 +1562,54 @@ fn handle_operator_stream(
         return Ok(());
     }
     let response = if read as u64 > MAX_OPERATOR_REQUEST_BYTES || !bytes.ends_with(b"\n") {
-        json!({"request_id": null, "protocol_version": OPERATOR_PROTOCOL_VERSION, "ok": false, "error": "operator request limit exceeded or incomplete"})
+        socket_error(None, "operator request limit exceeded or incomplete")
     } else {
         match std::str::from_utf8(&bytes) {
-            Ok(line) => dispatch_request(bridge, line, Some(credential)),
-            Err(_) => {
-                json!({"request_id": null, "protocol_version": OPERATOR_PROTOCOL_VERSION, "ok": false, "error": "invalid operator request"})
-            }
+            Ok(line) => match parse_socket_request(line, credential) {
+                Ok(request) if ReadBridge::supports(&request.command) => {
+                    let result = ReadBridge::open(database)
+                        .and_then(|mut reader| reader.handle(request.command));
+                    socket_response(&request.request_id, result)
+                }
+                Ok(request)
+                    if matches!(
+                        &request.command,
+                        Command::RunDetail { .. } | Command::MaskedTranscript { .. }
+                    ) =>
+                {
+                    socket_error(
+                        Some(&request.request_id),
+                        "unbounded socket read is unavailable; use snapshot, pages, or transcript tail",
+                    )
+                }
+                Ok(request) => {
+                    let digest = socket_command_digest(line)?;
+                    let (reply, answer) = mpsc::sync_channel(1);
+                    let request_id = request.request_id.clone();
+                    match owner_tx.try_send(OwnerRequest {
+                        request,
+                        command_digest: digest,
+                        reply,
+                    }) {
+                        Ok(()) => match answer.recv_timeout(Duration::from_secs(30)) {
+                            Ok(response) => response,
+                            Err(_) => socket_error(
+                                Some(&request_id),
+                                "operator request timed out; effect outcome may be uncertain",
+                            ),
+                        },
+                        Err(TrySendError::Full(_)) => {
+                            socket_error(Some(&request_id), "operator effect queue is full")
+                        }
+                        Err(TrySendError::Disconnected(_)) => {
+                            socket_error(Some(&request_id), "operator service is unavailable")
+                        }
+                    }
+                }
+                Err(response) => response,
+            },
+            Err(_) => socket_error(None, "invalid operator request"),
         }
     };
-    serde_json::to_writer(&mut stream, &response).map_err(display)?;
-    stream.write_all(b"\n").map_err(display)?;
-    Ok(())
+    write_socket_response(&mut stream, response)
 }

@@ -1,11 +1,13 @@
 #![cfg(target_os = "macos")]
 
 use std::io::{BufRead, BufReader, Write};
+use std::net::Shutdown;
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rusqlite::Connection;
 use serde_json::{Value, json};
 
 struct Service(Child);
@@ -19,8 +21,11 @@ impl Drop for Service {
 
 fn call(socket: &std::path::Path, credential: &str, mut request: Value) -> Value {
     request["request_id"] = json!(uuid::Uuid::new_v4().to_string());
+    if request.get("idempotency_key").is_none() {
+        request["idempotency_key"] = json!(uuid::Uuid::new_v4().to_string());
+    }
     if request.get("protocol_version").is_none() {
-        request["protocol_version"] = json!(1);
+        request["protocol_version"] = json!(2);
     }
     request["credential"] = json!(credential);
     let mut stream = UnixStream::connect(socket).expect("operator service socket");
@@ -54,7 +59,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         .unwrap();
     let mut service = Service(child);
     let deadline = Instant::now() + Duration::from_secs(10);
-    while !socket.exists() && Instant::now() < deadline {
+    while UnixStream::connect(&socket).is_err() && Instant::now() < deadline {
         if let Some(status) = service.0.try_wait().unwrap() {
             panic!("operator service exited early: {status}");
         }
@@ -68,14 +73,14 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let unsupported = call(
         &socket,
         &credential,
-        json!({"type": "projects", "protocol_version": 2}),
+        json!({"type": "projects", "protocol_version": 3}),
     );
     assert_eq!(unsupported["ok"], false);
     assert_eq!(
         unsupported["error"],
         "unsupported operator protocol version"
     );
-    assert_eq!(unsupported["protocol_version"], 1);
+    assert_eq!(unsupported["protocol_version"], 2);
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
@@ -114,15 +119,64 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     );
     assert_eq!(prepared["ok"], true, "{prepared}");
     let run_id = prepared["data"]["id"].as_str().unwrap();
+    let revision = prepared["data"]["revision"].as_u64().unwrap();
+    let missing_revision = call(
+        &socket,
+        &credential,
+        json!({
+            "type": "approve", "run_id": run_id, "operator_id": "test-operator",
+            "scope": {"scope": "one", "step_id": "wait"},
+        }),
+    );
+    assert_eq!(missing_revision["ok"], false);
+    assert!(
+        missing_revision["error"]
+            .as_str()
+            .unwrap()
+            .contains("precondition is required")
+    );
+    let stale = call(
+        &socket,
+        &credential,
+        json!({
+            "type": "approve", "run_id": run_id, "operator_id": "test-operator",
+            "scope": {"scope": "one", "step_id": "wait"},
+            "expected_run_revision": revision + 1,
+        }),
+    );
+    assert_eq!(stale["ok"], false);
+    assert!(
+        stale["error"]
+            .as_str()
+            .unwrap()
+            .contains("run revision changed")
+    );
     let approved = call(
         &socket,
         &credential,
         json!({
             "type": "approve", "run_id": run_id, "operator_id": "test-operator",
-            "scope": {"scope": "one", "step_id": "wait"}
+            "scope": {"scope": "one", "step_id": "wait"},
+            "expected_run_revision": revision,
         }),
     );
     assert_eq!(approved["ok"], true, "{approved}");
+    let competing = call(
+        &socket,
+        &credential,
+        json!({
+            "type": "approve", "run_id": run_id, "operator_id": "other-window",
+            "scope": {"scope": "one", "step_id": "wait"},
+            "expected_run_revision": revision,
+        }),
+    );
+    assert_eq!(competing["ok"], false);
+    assert!(
+        competing["error"]
+            .as_str()
+            .unwrap()
+            .contains("run revision changed")
+    );
     let invalid_page = call(
         &socket,
         &credential,
@@ -188,24 +242,22 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         service.0.try_wait().unwrap().is_none(),
         "service exited on disconnect"
     );
-    let detail = call(
+    let unbounded = call(
         &socket,
         &credential,
         json!({"type": "run_detail", "run_id": run_id}),
     );
-    assert_eq!(detail["ok"], true, "{detail}");
+    assert_eq!(unbounded["ok"], false);
     let snapshot = call(
         &socket,
         &credential,
         json!({"type": "run_snapshot", "run_id": run_id}),
     );
     assert_eq!(snapshot["ok"], true, "{snapshot}");
-    assert_eq!(snapshot["data"]["run"], detail["data"]["run"]);
-    assert_eq!(snapshot["data"]["attempts"], detail["data"]["attempts"]);
     assert!(snapshot["data"].get("events").is_none());
     assert_eq!(
-        detail["data"]["attempts"][0]["reported_status"], 0,
-        "{detail}"
+        snapshot["data"]["attempts"][0]["reported_status"], 0,
+        "{snapshot}"
     );
     let mut cursor = 0;
     let mut received = Vec::new();
@@ -223,7 +275,13 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             break;
         }
     }
-    assert_eq!(received, *detail["data"]["events"].as_array().unwrap());
+    assert!(!received.is_empty());
+    assert!(
+        received
+            .windows(2)
+            .all(|pair| pair[0]["sequence"].as_u64().unwrap()
+                < pair[1]["sequence"].as_u64().unwrap())
+    );
 
     service.0.kill().unwrap();
     service.0.wait().unwrap();
@@ -257,7 +315,161 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         restarted["data"]["events"]
             .as_array()
             .unwrap()
-            .starts_with(detail["data"]["events"].as_array().unwrap()),
+            .starts_with(&received),
         "previously observed events must survive service restart"
+    );
+}
+
+#[test]
+fn socket_effect_receipts_survive_lost_replies_and_restarts() {
+    let temporary = tempfile::tempdir().unwrap();
+    let database = temporary.path().join("hermetic.sqlite3");
+    let private = temporary.path().join("private");
+    let socket = private.join("operator.sock");
+    let credential_file = private.join("operator.credential");
+    let launch = || {
+        Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
+            .arg(&database)
+            .arg(temporary.path().join("captures"))
+            .arg("--fake-secrets")
+            .arg("--operator-socket")
+            .arg(&socket)
+            .arg("--operator-credential-file")
+            .arg(&credential_file)
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap()
+    };
+    let mut service = Service(launch());
+    let deadline = Instant::now() + Duration::from_secs(10);
+    while UnixStream::connect(&socket).is_err() && Instant::now() < deadline {
+        thread::sleep(Duration::from_millis(20));
+    }
+    assert!(socket.exists());
+    let credential = std::fs::read_to_string(&credential_file).unwrap();
+
+    let key = uuid::Uuid::new_v4().to_string();
+    let command =
+        json!({"type": "create_project", "name": "receipt-project", "idempotency_key": key});
+    let first = call(&socket, &credential, command.clone());
+    assert_eq!(first["ok"], true, "{first}");
+    let replay = call(&socket, &credential, command.clone());
+    assert_eq!(replay["ok"], true, "{replay}");
+    assert_eq!(first["data"], replay["data"]);
+    assert_ne!(first["request_id"], replay["request_id"]);
+    let conflict = call(
+        &socket,
+        &credential,
+        json!({"type": "create_project", "name": "different", "idempotency_key": key}),
+    );
+    assert_eq!(conflict["ok"], false);
+    assert!(
+        conflict["error"]
+            .as_str()
+            .unwrap()
+            .contains("different command")
+    );
+    let missing_key = call(
+        &socket,
+        &credential,
+        json!({"type": "create_project", "name": "unkeyed", "idempotency_key": null}),
+    );
+    assert_eq!(missing_key["ok"], false);
+
+    let mut slow = UnixStream::connect(&socket).unwrap();
+    slow.write_all(b"{").unwrap();
+    let began = Instant::now();
+    let projects = call(&socket, &credential, json!({"type": "projects"}));
+    assert_eq!(projects["ok"], true, "{projects}");
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "slow client blocked a parallel read"
+    );
+    let began = Instant::now();
+    let annotation = call(
+        &socket,
+        &credential,
+        json!({"type": "create_project", "name": "beside-slow-reader"}),
+    );
+    assert_eq!(annotation["ok"], true, "{annotation}");
+    assert!(
+        began.elapsed() < Duration::from_secs(1),
+        "slow client blocked the effect owner"
+    );
+    drop(slow);
+
+    let lost_key = uuid::Uuid::new_v4().to_string();
+    let lost_command =
+        json!({"type": "create_project", "name": "lost-reply", "idempotency_key": lost_key});
+    let mut wire = lost_command.clone();
+    wire["request_id"] = json!(uuid::Uuid::new_v4().to_string());
+    wire["protocol_version"] = json!(2);
+    wire["credential"] = json!(credential);
+    let mut stream = UnixStream::connect(&socket).unwrap();
+    serde_json::to_writer(&mut stream, &wire).unwrap();
+    stream.write_all(b"\n").unwrap();
+    stream.shutdown(Shutdown::Write).unwrap();
+    thread::sleep(Duration::from_millis(50));
+    drop(stream);
+    let deadline = Instant::now() + Duration::from_secs(3);
+    loop {
+        let listed = call(&socket, &credential, json!({"type": "projects"}));
+        if listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .any(|item| item["name"] == "lost-reply")
+        {
+            break;
+        }
+        assert!(
+            Instant::now() < deadline,
+            "effect did not finish after reply disconnect"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let recovered = call(&socket, &credential, lost_command.clone());
+    assert_eq!(recovered["ok"], true, "{recovered}");
+    let listed = call(&socket, &credential, json!({"type": "projects"}));
+    assert_eq!(
+        listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["name"] == "lost-reply")
+            .count(),
+        1
+    );
+
+    service.0.kill().unwrap();
+    service.0.wait().unwrap();
+    let connection = Connection::open(&database).unwrap();
+    connection.execute("UPDATE operator_effect_receipts SET state = 'pending', response_json = NULL, completed_at = NULL WHERE idempotency_key = ?1", [&key]).unwrap();
+    drop(connection);
+    service.0 = launch();
+    let deadline = Instant::now() + Duration::from_secs(10);
+    loop {
+        if UnixStream::connect(&socket).is_ok() {
+            break;
+        }
+        assert!(Instant::now() < deadline, "service did not restart");
+        thread::sleep(Duration::from_millis(20));
+    }
+    let uncertain = call(&socket, &credential, command);
+    assert_eq!(uncertain["ok"], false);
+    assert!(uncertain["error"].as_str().unwrap().contains("uncertain"));
+    let durable_replay = call(&socket, &credential, lost_command);
+    assert_eq!(durable_replay["ok"], true);
+    assert_eq!(durable_replay["data"], recovered["data"]);
+    let listed = call(&socket, &credential, json!({"type": "projects"}));
+    assert_eq!(
+        listed["data"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .filter(|item| item["name"] == "receipt-project")
+            .count(),
+        1
     );
 }

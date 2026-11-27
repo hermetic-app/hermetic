@@ -11,6 +11,7 @@ mod masking;
 mod model;
 #[cfg(target_os = "macos")]
 mod observation;
+mod operator_receipts;
 #[cfg(target_os = "macos")]
 pub mod operator_service;
 mod secure_store;

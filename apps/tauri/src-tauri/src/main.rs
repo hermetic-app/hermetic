@@ -15,7 +15,7 @@ use tauri::Manager;
 
 use service_lifecycle::ServicePaths;
 
-const PROTOCOL_VERSION: u32 = 1;
+const PROTOCOL_VERSION: u32 = 2;
 const MAX_RESPONSE_BYTES: u64 = 8 * 1024 * 1024;
 
 fn private_parent(path: &Path) -> Result<(), String> {

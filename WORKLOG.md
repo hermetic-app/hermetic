@@ -53,8 +53,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-02 | Show a reconnecting read-only run view with paged events, current attempts, and an explicit live-output gap state. | Accepted for macOS prototype | TAURI-002 and [run-view validation](docs/validation/tauri-run-observations.md). |
 | TAURI-03 | Render bounded masked live frames in a read-only xterm view and reset to a visibly partial state after an output gap. | Accepted for macOS prototype | [ADR 0013](docs/decisions/0013-tauri-read-only-terminal-recovery.md), TAURI-003, and [terminal validation](docs/validation/tauri-read-only-terminal.md). |
 | TAURI-04 | Bound retained transcript reads and render them as neutral text; make the live terminal grid match the controller's initial size and exercise adverse output in the real UI. | Accepted for macOS prototype | [ADR 0014](docs/decisions/0014-tauri-bounded-retained-terminal.md), TAURI-004, and [validation](docs/validation/tauri-retained-terminal-hardening.md). |
+| SERVICE-04 | Serve bounded operator reads concurrently with one effect/controller owner, and journal effect request identities so ambiguous retries never execute again. | Accepted for macOS service prototype | [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), SERVICE-004, and [validation](docs/validation/operator-concurrent-reads-effects.md). |
 
 ## Change entries
+
+### SERVICE-004 — 2026-11-27T00:22:17Z — concurrent reads and effect receipts
+
+Objective: keep local operator observations responsive across frontends while retaining one serialized effect/controller owner and make effect retries after disconnect or timeout safe to reconcile.
+
+Status: complete for the bounded socket-read and durable effect-receipt slice.
+
+Planned scope: classify socket reads versus effects; add bounded concurrent read processing with independent database handles and bounded connection work; add durable effect request receipts that bind an idempotency key to a canonical command digest, return completed responses, and hold uncertain operations after a crash; test duplicate, conflicting, lost-response, pending-after-restart, and slow-reader cases. Preserve the AppKit stdio request shape and do not expose Tauri effects yet.
+
+Decision checkpoint: [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md) selects protocol version 2, eight bounded socket workers, independent read-only SQLite handles for the frequent durable projections, and one owner queue for effects and live state. Schema 9 records an effect as pending before execution and stores its response afterward. New socket effects require stable idempotency keys; approve, retry, and lifecycle intents also require a run revision. Legacy unbounded detail/transcript reads remain on stdio and are refused on the socket. A pending receipt after a crash is deliberately uncertain, never automatically replayed.
+
+Actual changes: the socket now reads and authenticates requests on at most eight workers with a 32-request owner queue, independent read-only SQLite connections for durable projections, request/response bounds, and timeouts. Schema 9 stores effect receipts before dispatch and their result afterward; matching completed requests replay the recorded body, while conflicting or pending identities cannot execute. Protocol 2 carries the idempotency key and optional run revision. The Tauri Rust adapter and packaged test fixtures use protocol 2; the existing AppKit stdio path remains compatible. [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), the [service contract](docs/operator-service-prototype.md), and the [backend roadmap](docs/future/tauri-operator-backend.md) record the behavior.
+
+Verification: core and agent tests passed (4 + 12 and 5); engine lifecycle, secure-capture, and disclosure tests passed (13, 8, and 2); both operator socket integration tests passed, including slow partial clients, concurrent reads/effects, duplicate and conflicting keys, lost reply, restart replay, and a pending receipt after restart. Engine and Tauri checks and Clippy passed; the Tauri app bundle built. Packaged supervision passed after rebuilding the protocol 2 bundle, and the observation fixture displayed the synthetic run, events, and live terminal in two Tauri windows before clean exit. Shell syntax, formatting, and diff checks passed. Details: [concurrent read/effect validation](docs/validation/operator-concurrent-reads-effects.md).
+
+Limits: the live-output ring, retained transcript tail, and some owner-state reads still serialize through the owner. This validation did not exercise AppKit and Tauri applying competing effects. A pending receipt is an uncertain outcome requiring inspection; it cannot guarantee exactly-once shell effects. Installed protocol 1 helpers need an upgrade procedure. The next backend slice should move remaining expensive reads behind bounded projections and define cross-frontend effect reconciliation before Tauri adds operator controls.
 
 ### TAURI-004 — 2026-11-26T08:07:06Z — terminal hardening and retained output
 
