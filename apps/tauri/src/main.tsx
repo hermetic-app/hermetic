@@ -461,11 +461,15 @@ function App() {
                 key={item.id}
                 className={`nav-row ${item.id === projectId ? "selected" : ""}`}
                 onClick={() => {
-                  setProjectId(item.id);
-                  setSessionId("");
-                  setRunbookId("");
-                  setVersionId("");
-                  setRunId("");
+                  if (item.id !== projectId) {
+                    setProjectId(item.id);
+                    setSessionId("");
+                    setRunbookId("");
+                    setVersionId("");
+                    setVersion(null);
+                    setComparison(null);
+                    setRunId("");
+                  }
                 }}
               >
                 <span className="nav-symbol">▣</span>
@@ -494,10 +498,14 @@ function App() {
                 key={item.id}
                 className={`nav-row indent ${item.id === sessionId ? "selected" : ""}`}
                 onClick={() => {
-                  setSessionId(item.id);
-                  setRunbookId("");
-                  setVersionId("");
-                  setRunId("");
+                  if (item.id !== sessionId) {
+                    setSessionId(item.id);
+                    setRunbookId("");
+                    setVersionId("");
+                    setVersion(null);
+                    setComparison(null);
+                    setRunId("");
+                  }
                 }}
               >
                 <span className="nav-symbol">⌗</span>
@@ -514,8 +522,14 @@ function App() {
                 key={item.id}
                 className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`}
                 onClick={() => {
-                  setRunbookId(item.id);
-                  setVersionId("");
+                  if (item.id !== runbookId) {
+                    setRunbookId(item.id);
+                    setVersionId("");
+                    setVersion(null);
+                    setComparison(null);
+                  } else if (!versionId) {
+                    setVersionId(item.head_version_id);
+                  }
                   setRunId("");
                   setTab("source");
                 }}

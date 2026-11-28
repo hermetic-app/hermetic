@@ -76,8 +76,24 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-20 | Show whole MB values in Retention without changing stored bytes until a field is edited. | Complete for local macOS bundle | TAURI-020. |
 | TAURI-21 | Increase select control text size slightly throughout the Tauri reader. | Complete for local macOS bundle | TAURI-021. |
 | TAURI-22 | Add a pinned TS/TSX formatter and a repeatable pre-handoff format check for the Tauri frontend. | Complete for the frontend source | TAURI-022. |
+| TAURI-23 | Keep runbook version selection valid when returning from management views. | Complete for local macOS bundle | TAURI-023. |
 
 ## Change entries
+
+### TAURI-023 — 2026-11-28T03:09:48Z — runbook reselect loading repair
+
+Objective: fix a runbook selection that can stay on “Loading immutable version…” after leaving Retention or another view.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: trace runbook and version state transitions, preserve or reload the selected immutable version on reselect, verify navigation and the frontend build, format changed TS/TSX, and rebuild the local macOS app for direct testing.
+
+Decision and changes: `apps/tauri/src/main.tsx` no longer clears child IDs when an already selected project or session is clicked. Reselecting the current runbook retains its version ID, or restores the runbook head if the ID is empty; selecting a different runbook clears the old version and comparison while the new selection loads. Previously, clearing the version ID on an unchanged runbook ID left the version-loading effect without a changed dependency, so the reader could remain on “Loading immutable version…”. This changes only frontend navigation state; service and stored data are unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app` (all from `apps/tauri`), and `git diff --check` passed on the arm64 macOS host. In the rebuilt app, the selected runbook’s immutable version and Source content appeared after Retention was opened and the runbook reselected. Reselecting the active session and project left that version visible. This used navigation reads only; no runbook or policy was modified. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Next action: continue operator UI review in the rebuilt app. If a version read itself fails, use the existing error banner and Retry path; this fix addresses the selection state that could strand the loader without a request.
+
 
 ### TAURI-022 — 2026-11-28T03:03:38Z — Tauri TypeScript formatting
 
