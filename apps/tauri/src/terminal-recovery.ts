@@ -15,13 +15,19 @@ export type TerminalPlan =
 export function planTerminalPage(cursor: TerminalCursor, page: TerminalPage): TerminalPlan {
   const changedStream = cursor.streamId !== null && cursor.streamId !== page.stream_id;
   let expected = cursor.sequence + 1;
-  const contiguous = page.frames.every(frame => {
+  const contiguous = page.frames.every((frame) => {
     const valid = frame.sequence === expected;
     expected = frame.sequence + 1;
     return valid;
   });
   const matchingEnd = page.next_sequence === (page.frames.at(-1)?.sequence ?? cursor.sequence);
-  if (changedStream || page.gap || !contiguous || !matchingEnd || page.latest_sequence < page.next_sequence) {
+  if (
+    changedStream ||
+    page.gap ||
+    !contiguous ||
+    !matchingEnd ||
+    page.latest_sequence < page.next_sequence
+  ) {
     return {
       action: "reset_to_tail",
       frames: [],

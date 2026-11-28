@@ -17,14 +17,54 @@ import { SourceHighlight } from "./source-highlight";
 type Project = { id: string; name: string };
 type Session = { id: string; title: string };
 type Runbook = { id: string; title: string; head_version_id: string };
-type VersionSummary = { id: string; created_at: string; reviewed: boolean; valid: boolean; parent_version_id: string | null };
+type VersionSummary = {
+  id: string;
+  created_at: string;
+  reviewed: boolean;
+  valid: boolean;
+  parent_version_id: string | null;
+};
 type Step = { step_id: string; ordinal: number; execution_text: string; execution_sha256: string };
 type Finding = { severity: string; message: string };
-type Version = { id: string; source: string; source_sha256: string; parser_version: string; created_at: string; author: { kind: string; display_name: string | null }; revision_explanation: string | null; suggested_initial_cwd: string | null; steps: Step[]; findings: Finding[]; parent_version_id: string | null };
+type Version = {
+  id: string;
+  source: string;
+  source_sha256: string;
+  parser_version: string;
+  created_at: string;
+  author: { kind: string; display_name: string | null };
+  revision_explanation: string | null;
+  suggested_initial_cwd: string | null;
+  steps: Step[];
+  findings: Finding[];
+  parent_version_id: string | null;
+};
 type DiffLine = { kind: "equal" | "added" | "removed"; text: string };
-type Comparison = { source_diff: DiffLine[]; commands_changed: boolean; prose_only_change: boolean; steps: { step_id: string; presence: string; execution_changed: boolean }[] };
-type Run = { id: string; version_id: string; revision: number; lifecycle: string; controller_readiness: string; advancement: string; manual_enabled: boolean; created_at: string; finished_at: string | null; capture_state: string };
-type Attempt = { step_id: string; attempt_number: number; lifecycle: string; outcome: string | null; reported_status: number | null };
+type Comparison = {
+  source_diff: DiffLine[];
+  commands_changed: boolean;
+  prose_only_change: boolean;
+  steps: { step_id: string; presence: string; execution_changed: boolean }[];
+};
+type Run = {
+  id: string;
+  version_id: string;
+  revision: number;
+  lifecycle: string;
+  controller_readiness: string;
+  advancement: string;
+  manual_enabled: boolean;
+  created_at: string;
+  finished_at: string | null;
+  capture_state: string;
+};
+type Attempt = {
+  step_id: string;
+  attempt_number: number;
+  lifecycle: string;
+  outcome: string | null;
+  reported_status: number | null;
+};
 type RunSnapshot = { run: Run; attempts: Attempt[] };
 type RunEvent = { sequence: number; kind: string; observed_at: string };
 type EventsPage = { run: Run; events: RunEvent[]; next_sequence: number; has_more: boolean };
@@ -42,33 +82,74 @@ type ReadRequest =
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
 const short = (id: string) => id.slice(0, 8).toUpperCase();
-const date = (value: string | null) => value ? new Date(value).toLocaleString() : "—";
-const errorText = (error: unknown) => error instanceof Error ? error.message : String(error);
-const TerminalView = React.lazy(() => import("./terminal-view").then(module => ({ default: module.TerminalView })));
+const date = (value: string | null) => (value ? new Date(value).toLocaleString() : "—");
+const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const TerminalView = React.lazy(() =>
+  import("./terminal-view").then((module) => ({ default: module.TerminalView })),
+);
 
 function RetainedTranscript({ runId }: { runId: string }) {
   const [result, setResult] = useState<{ text: string; truncated: boolean } | null>(null);
   const [status, setStatus] = useState("");
-  useEffect(() => { setResult(null); setStatus(""); }, [runId]);
+  useEffect(() => {
+    setResult(null);
+    setStatus("");
+  }, [runId]);
   async function load() {
     setStatus("Loading retained output…");
     try {
-      const next = await read<{ text: string; truncated: boolean }>({ type: "masked_transcript_tail", run_id: runId });
+      const next = await read<{ text: string; truncated: boolean }>({
+        type: "masked_transcript_tail",
+        run_id: runId,
+      });
       setResult(next);
       setStatus("");
     } catch (reason) {
       setStatus(`Retained output unavailable: ${errorText(reason)}`);
     }
   }
-  return <section className="retained-transcript" aria-label="Retained transcript tail">
-    <div className="retained-heading"><strong>Retained output</strong><button type="button" onClick={() => void load()}>{result ? "Refresh tail" : "Show last 64 KiB"}</button></div>
-    <p>Plain text from encrypted capture · known secrets masked on a best-effort basis · terminal controls shown as text</p>
-    {status && <div className="observation-note">{status}</div>}
-    {result && <>{result.truncated && <div className="observation-note">Earlier retained bytes are omitted from this view.</div>}<pre className="retained-text">{result.text || "(No retained output)"}</pre></>}
-  </section>;
+  return (
+    <section className="retained-transcript" aria-label="Retained transcript tail">
+      <div className="retained-heading">
+        <strong>Retained output</strong>
+        <button type="button" onClick={() => void load()}>
+          {result ? "Refresh tail" : "Show last 64 KiB"}
+        </button>
+      </div>
+      <p>
+        Plain text from encrypted capture · known secrets masked on a best-effort basis · terminal
+        controls shown as text
+      </p>
+      {status && <div className="observation-note">{status}</div>}
+      {result && (
+        <>
+          {result.truncated && (
+            <div className="observation-note">
+              Earlier retained bytes are omitted from this view.
+            </div>
+          )}
+          <pre className="retained-text">{result.text || "(No retained output)"}</pre>
+        </>
+      )}
+    </section>
+  );
 }
 
-function RunObservations({ runId, projectId, refresh, onConnectionChange, onRunUpdate, onRestart }: { runId: string; projectId: string; refresh: number; onConnectionChange: (offline: boolean) => void; onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>; onRestart: (versionId: string) => void }) {
+function RunObservations({
+  runId,
+  projectId,
+  refresh,
+  onConnectionChange,
+  onRunUpdate,
+  onRestart,
+}: {
+  runId: string;
+  projectId: string;
+  refresh: number;
+  onConnectionChange: (offline: boolean) => void;
+  onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>;
+  onRestart: (versionId: string) => void;
+}) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
   const [connection, setConnection] = useState("Connecting to run observations…");
@@ -89,17 +170,22 @@ function RunObservations({ runId, projectId, refresh, onConnectionChange, onRunU
         const nextSnapshot = await read<RunSnapshot>({ type: "run_snapshot", run_id: runId });
         if (!active) return;
         setSnapshot(nextSnapshot);
-        onRunUpdate(current => current.map(run => run.id === runId ? nextSnapshot.run : run));
+        onRunUpdate((current) => current.map((run) => (run.id === runId ? nextSnapshot.run : run)));
         for (let pageCount = 0; pageCount < 5; pageCount++) {
-          const page = await read<EventsPage>({ type: "events_page", run_id: runId, after_sequence: eventCursor, limit: 100 });
+          const page = await read<EventsPage>({
+            type: "events_page",
+            run_id: runId,
+            after_sequence: eventCursor,
+            limit: 100,
+          });
           if (!active) return;
           eventCursor = page.next_sequence;
-          setSnapshot(current => current ? { ...current, run: page.run } : nextSnapshot);
-          onRunUpdate(current => current.map(run => run.id === runId ? page.run : run));
+          setSnapshot((current) => (current ? { ...current, run: page.run } : nextSnapshot));
+          onRunUpdate((current) => current.map((run) => (run.id === runId ? page.run : run)));
           if (page.events.length) {
             eventCount += page.events.length;
             if (eventCount > 200) setOlderHidden(true);
-            setEvents(current => [...current, ...page.events].slice(-200));
+            setEvents((current) => [...current, ...page.events].slice(-200));
           }
           if (!page.has_more) break;
         }
@@ -115,24 +201,92 @@ function RunObservations({ runId, projectId, refresh, onConnectionChange, onRunU
       }
     }
     void poll();
-    return () => { active = false; if (timer !== undefined) window.clearTimeout(timer); onConnectionChange(false); };
+    return () => {
+      active = false;
+      if (timer !== undefined) window.clearTimeout(timer);
+      onConnectionChange(false);
+    };
   }, [runId, refresh, onConnectionChange, onRunUpdate]);
 
-  return <div className="run-detail">
-    <div className="eyebrow">RUN {short(runId)} · SUPERVISED SERVICE</div>
-    {snapshot ? <><h3>{snapshot.run.lifecycle}</h3><p>Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} · Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}</p>
-      <div className="attempts">{snapshot.attempts.map(item => <div key={`${item.step_id}-${item.attempt_number}`}><strong>{item.step_id}</strong><span>Attempt {item.attempt_number}</span><span>{item.outcome ?? item.lifecycle}</span><span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span></div>)}</div>
-    </> : <p>Loading durable run state…</p>}
-    {connection && <div className="observation-alert">{connection} Last displayed state is retained for inspection; run status is unconfirmed until reconnection.</div>}
-    {snapshot && <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} onRestart={() => onRestart(snapshot.run.version_id)} />}
-    {snapshot?.run.finished_at === null && <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}><TerminalView runId={runId} inputEnabled={snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection} /></React.Suspense>}
-    {snapshot?.run.finished_at && <div className="observation-note">The live terminal has ended. Retained output is available below as neutral text.</div>}
-    {snapshot && <RetainedTranscript runId={runId} />}
-    {snapshot && <ResultControls runId={runId} projectId={projectId} />}
-    <div className="timeline-heading"><strong>Event timeline</strong><span>{events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}</span></div>
-    {olderHidden && <div className="observation-note">Showing the latest 200 events in this window.</div>}
-    {events.length ? <div className="event-list">{events.map(event => <div className="event-row" key={event.sequence}><span>#{event.sequence}</span><strong>{event.kind.replaceAll("_", " ")}</strong><time>{date(event.observed_at)}</time></div>)}</div> : <p>No events loaded yet.</p>}
-  </div>;
+  return (
+    <div className="run-detail">
+      <div className="eyebrow">RUN {short(runId)} · SUPERVISED SERVICE</div>
+      {snapshot ? (
+        <>
+          <h3>{snapshot.run.lifecycle}</h3>
+          <p>
+            Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} ·
+            Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}
+          </p>
+          <div className="attempts">
+            {snapshot.attempts.map((item) => (
+              <div key={`${item.step_id}-${item.attempt_number}`}>
+                <strong>{item.step_id}</strong>
+                <span>Attempt {item.attempt_number}</span>
+                <span>{item.outcome ?? item.lifecycle}</span>
+                <span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span>
+              </div>
+            ))}
+          </div>
+        </>
+      ) : (
+        <p>Loading durable run state…</p>
+      )}
+      {connection && (
+        <div className="observation-alert">
+          {connection} Last displayed state is retained for inspection; run status is unconfirmed
+          until reconnection.
+        </div>
+      )}
+      {snapshot && (
+        <RunControls
+          run={snapshot.run}
+          attempts={snapshot.attempts}
+          offline={!!connection}
+          onRestart={() => onRestart(snapshot.run.version_id)}
+        />
+      )}
+      {snapshot?.run.finished_at === null && (
+        <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
+          <TerminalView
+            runId={runId}
+            inputEnabled={
+              snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection
+            }
+          />
+        </React.Suspense>
+      )}
+      {snapshot?.run.finished_at && (
+        <div className="observation-note">
+          The live terminal has ended. Retained output is available below as neutral text.
+        </div>
+      )}
+      {snapshot && <RetainedTranscript runId={runId} />}
+      {snapshot && <ResultControls runId={runId} projectId={projectId} />}
+      <div className="timeline-heading">
+        <strong>Event timeline</strong>
+        <span>
+          {events.length ? `Through #${events[events.length - 1].sequence}` : "Waiting for events"}
+        </span>
+      </div>
+      {olderHidden && (
+        <div className="observation-note">Showing the latest 200 events in this window.</div>
+      )}
+      {events.length ? (
+        <div className="event-list">
+          {events.map((event) => (
+            <div className="event-row" key={event.sequence}>
+              <span>#{event.sequence}</span>
+              <strong>{event.kind.replaceAll("_", " ")}</strong>
+              <time>{date(event.observed_at)}</time>
+            </div>
+          ))}
+        </div>
+      ) : (
+        <p>No events loaded yet.</p>
+      )}
+    </div>
+  );
 }
 
 function App() {
@@ -151,122 +305,604 @@ function App() {
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
-  const [tab, setTab] = useState<"source" | "changes" | "steps" | "runs" | "operator" | "environments" | "clients" | "retention">("source");
+  const [tab, setTab] = useState<
+    "source" | "changes" | "steps" | "runs" | "operator" | "environments" | "clients" | "retention"
+  >("source");
 
   useEffect(() => {
     let active = true;
-    read<Project[]>({ type: "projects" }).then(items => {
-      if (!active) return;
-      setProjects(items);
-      setProjectId(current => items.some(item => item.id === current) ? current : items[0]?.id ?? "");
-      setError("");
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
+    read<Project[]>({ type: "projects" })
+      .then((items) => {
+        if (!active) return;
+        setProjects(items);
+        setProjectId((current) =>
+          items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""),
+        );
+        setError("");
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
   }, [refresh]);
 
   useEffect(() => {
-    if (!projectId) { setSessions([]); setRuns([]); return; }
+    if (!projectId) {
+      setSessions([]);
+      setRuns([]);
+      return;
+    }
     let active = true;
     Promise.all([
       read<Session[]>({ type: "sessions", project_id: projectId }),
       read<Run[]>({ type: "runs", project_id: projectId, session_id: null }),
-    ]).then(([nextSessions, nextRuns]) => {
-      if (!active) return;
-      setSessions(nextSessions);
-      setSessionId(current => nextSessions.some(item => item.id === current) ? current : nextSessions[0]?.id ?? "");
-      setRuns(nextRuns);
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
+    ])
+      .then(([nextSessions, nextRuns]) => {
+        if (!active) return;
+        setSessions(nextSessions);
+        setSessionId((current) =>
+          nextSessions.some((item) => item.id === current) ? current : (nextSessions[0]?.id ?? ""),
+        );
+        setRuns(nextRuns);
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
   }, [projectId, refresh]);
 
   useEffect(() => {
-    if (!sessionId) { setRunbooks([]); return; }
+    if (!sessionId) {
+      setRunbooks([]);
+      return;
+    }
     let active = true;
-    read<Runbook[]>({ type: "runbooks", session_id: sessionId }).then(items => {
-      if (!active) return;
-      setRunbooks(items);
-      setRunbookId(current => items.some(item => item.id === current) ? current : items[0]?.id ?? "");
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
+    read<Runbook[]>({ type: "runbooks", session_id: sessionId })
+      .then((items) => {
+        if (!active) return;
+        setRunbooks(items);
+        setRunbookId((current) =>
+          items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""),
+        );
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
   }, [sessionId, refresh]);
 
   useEffect(() => {
-    if (!runbookId) { setVersions([]); setVersionId(""); return; }
+    if (!runbookId) {
+      setVersions([]);
+      setVersionId("");
+      return;
+    }
     let active = true;
-    read<VersionSummary[]>({ type: "versions", runbook_id: runbookId }).then(items => {
-      if (!active) return;
-      setVersions(items);
-      const head = runbooks.find(item => item.id === runbookId)?.head_version_id;
-      setVersionId(current => items.some(item => item.id === current) ? current : head ?? items[0]?.id ?? "");
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
+    read<VersionSummary[]>({ type: "versions", runbook_id: runbookId })
+      .then((items) => {
+        if (!active) return;
+        setVersions(items);
+        const head = runbooks.find((item) => item.id === runbookId)?.head_version_id;
+        setVersionId((current) =>
+          items.some((item) => item.id === current) ? current : (head ?? items[0]?.id ?? ""),
+        );
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
   }, [runbookId, runbooks, refresh]);
 
   useEffect(() => {
-    if (!versionId) { setVersion(null); setComparison(null); return; }
-    let active = true;
-    read<Version>({ type: "version", version_id: versionId }).then(item => {
-      if (!active) return;
-      setVersion(item);
+    if (!versionId) {
+      setVersion(null);
       setComparison(null);
-      if (item.parent_version_id) {
-        read<Comparison>({ type: "compare", before_id: item.parent_version_id, after_id: item.id })
-          .then(diff => { if (active) setComparison(diff); })
-          .catch(reason => { if (active) setError(errorText(reason)); });
-      }
-    }).catch(reason => { if (active) setError(errorText(reason)); });
-    return () => { active = false; };
+      return;
+    }
+    let active = true;
+    read<Version>({ type: "version", version_id: versionId })
+      .then((item) => {
+        if (!active) return;
+        setVersion(item);
+        setComparison(null);
+        if (item.parent_version_id) {
+          read<Comparison>({
+            type: "compare",
+            before_id: item.parent_version_id,
+            after_id: item.id,
+          })
+            .then((diff) => {
+              if (active) setComparison(diff);
+            })
+            .catch((reason) => {
+              if (active) setError(errorText(reason));
+            });
+        }
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
   }, [versionId, refresh]);
 
-  const selectedProject = projects.find(item => item.id === projectId);
-  const selectedSession = sessions.find(item => item.id === sessionId);
-  const selectedRunbook = runbooks.find(item => item.id === runbookId);
-  const selectedSummary = versions.find(item => item.id === versionId);
-  const runbookRuns = runs.filter(run => versions.some(item => item.id === run.version_id));
+  const selectedProject = projects.find((item) => item.id === projectId);
+  const selectedSession = sessions.find((item) => item.id === sessionId);
+  const selectedRunbook = runbooks.find((item) => item.id === runbookId);
+  const selectedSummary = versions.find((item) => item.id === versionId);
+  const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
 
-  return <div className="app-shell">
-    <aside className="sidebar">
-      <div className="brand"><span className="brand-mark">H</span><div><strong>Hermetic</strong><small>Operator prototype</small></div></div>
-      <nav className="sidebar-primary" aria-label="Projects and runbooks">
-      <div className="sidebar-section"><div className="section-heading">PROJECTS <span>{projects.length}</span></div>
-        {projects.map(item => <button key={item.id} className={`nav-row ${item.id === projectId ? "selected" : ""}`} onClick={() => { setProjectId(item.id); setSessionId(""); setRunbookId(""); setVersionId(""); setRunId(""); }}><span className="nav-symbol">▣</span><span>{item.name}</span></button>)}
-        {!projects.length && !error && <div className="small-empty">No projects found</div>}
-      </div>
-      {projectId && <div className="sidebar-section"><button className={`nav-row ${tab === "environments" ? "selected" : ""}`} onClick={() => setTab("environments")}><span className="nav-symbol">◇</span><span>Environments</span></button></div>}
-      <div className="sidebar-section"><div className="section-heading">SESSIONS <span>{sessions.length}</span></div>
-        {sessions.map(item => <button key={item.id} className={`nav-row indent ${item.id === sessionId ? "selected" : ""}`} onClick={() => { setSessionId(item.id); setRunbookId(""); setVersionId(""); setRunId(""); }}><span className="nav-symbol">⌗</span><span>{item.title}</span></button>)}
-      </div>
-      <div className="sidebar-section"><div className="section-heading">RUNBOOKS <span>{runbooks.length}</span></div>
-        {runbooks.map(item => <button key={item.id} className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`} onClick={() => { setRunbookId(item.id); setVersionId(""); setRunId(""); setTab("source"); }}><span className="nav-symbol">▤</span><span>{item.title}</span></button>)}
-      </div>
-      </nav>
-      {projectId && <nav className="sidebar-secondary" aria-label="Management"><div className="section-heading">MANAGEMENT</div>
-        <button className={`nav-row ${tab === "clients" ? "selected" : ""}`} onClick={() => setTab("clients")}><span className="nav-symbol">◈</span><span>MCP clients</span></button>
-        <button className={`nav-row ${tab === "retention" ? "selected" : ""}`} onClick={() => setTab("retention")}><span className="nav-symbol">◷</span><span>Retention</span></button>
-      </nav>}
-      <div className="sidebar-footer"><span className={`status-dot ${error || runOffline ? "offline" : ""}`} />{error || runOffline ? "Service unavailable" : "Local service connected"}</div>
-    </aside>
+  return (
+    <div className="app-shell">
+      <aside className="sidebar">
+        <div className="brand">
+          <span className="brand-mark">H</span>
+          <div>
+            <strong>Hermetic</strong>
+            <small>Operator prototype</small>
+          </div>
+        </div>
+        <nav className="sidebar-primary" aria-label="Projects and runbooks">
+          <div className="sidebar-section">
+            <div className="section-heading">
+              PROJECTS <span>{projects.length}</span>
+            </div>
+            {projects.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-row ${item.id === projectId ? "selected" : ""}`}
+                onClick={() => {
+                  setProjectId(item.id);
+                  setSessionId("");
+                  setRunbookId("");
+                  setVersionId("");
+                  setRunId("");
+                }}
+              >
+                <span className="nav-symbol">▣</span>
+                <span>{item.name}</span>
+              </button>
+            ))}
+            {!projects.length && !error && <div className="small-empty">No projects found</div>}
+          </div>
+          {projectId && (
+            <div className="sidebar-section">
+              <button
+                className={`nav-row ${tab === "environments" ? "selected" : ""}`}
+                onClick={() => setTab("environments")}
+              >
+                <span className="nav-symbol">◇</span>
+                <span>Environments</span>
+              </button>
+            </div>
+          )}
+          <div className="sidebar-section">
+            <div className="section-heading">
+              SESSIONS <span>{sessions.length}</span>
+            </div>
+            {sessions.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-row indent ${item.id === sessionId ? "selected" : ""}`}
+                onClick={() => {
+                  setSessionId(item.id);
+                  setRunbookId("");
+                  setVersionId("");
+                  setRunId("");
+                }}
+              >
+                <span className="nav-symbol">⌗</span>
+                <span>{item.title}</span>
+              </button>
+            ))}
+          </div>
+          <div className="sidebar-section">
+            <div className="section-heading">
+              RUNBOOKS <span>{runbooks.length}</span>
+            </div>
+            {runbooks.map((item) => (
+              <button
+                key={item.id}
+                className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`}
+                onClick={() => {
+                  setRunbookId(item.id);
+                  setVersionId("");
+                  setRunId("");
+                  setTab("source");
+                }}
+              >
+                <span className="nav-symbol">▤</span>
+                <span>{item.title}</span>
+              </button>
+            ))}
+          </div>
+        </nav>
+        {projectId && (
+          <nav className="sidebar-secondary" aria-label="Management">
+            <div className="section-heading">MANAGEMENT</div>
+            <button
+              className={`nav-row ${tab === "clients" ? "selected" : ""}`}
+              onClick={() => setTab("clients")}
+            >
+              <span className="nav-symbol">◈</span>
+              <span>MCP clients</span>
+            </button>
+            <button
+              className={`nav-row ${tab === "retention" ? "selected" : ""}`}
+              onClick={() => setTab("retention")}
+            >
+              <span className="nav-symbol">◷</span>
+              <span>Retention</span>
+            </button>
+          </nav>
+        )}
+        <div className="sidebar-footer">
+          <span className={`status-dot ${error || runOffline ? "offline" : ""}`} />
+          {error || runOffline ? "Service unavailable" : "Local service connected"}
+        </div>
+      </aside>
 
-    <main className="main">
-      <header className="topbar"><div className="breadcrumbs">{selectedProject?.name ?? "Project"}<span>/</span>{selectedSession?.title ?? "Session"}<span>/</span><strong>{selectedRunbook?.title ?? "Runbook"}</strong></div><button className="refresh" onClick={() => setRefresh(value => value + 1)}>↻ <span>Refresh</span></button></header>
-      {error && <div className="error-banner"><strong>{error.startsWith("service update waiting:") ? "Service update pending." : "Cannot reach the operator service."}</strong><span>{error}</span><button onClick={() => setRefresh(value => value + 1)}>Retry</button></div>}
-      <div className="workspace">
-        <section className="reader">
-          <div className="reader-header"><div className="eyebrow">{tab === "environments" ? "RUN CONFIGURATION" : tab === "clients" ? "MCP ACCESS" : tab === "retention" ? "LOCAL HISTORY" : "IMMUTABLE REVIEW"}</div><h1>{tab === "environments" ? "Project environments" : tab === "clients" ? "Client installations" : tab === "retention" ? "Retention and cleanup" : selectedRunbook?.title ?? "Select a runbook"}</h1><div className="reader-subtitle">{tab === "environments" || tab === "clients" || tab === "retention" ? selectedProject?.name ?? "Select a project" : version ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}` : "Choose a project and runbook to inspect its history."}</div></div>
-          {tab === "environments" && projectId ? <div className="reader-body"><EnvironmentControls key={projectId} projectId={projectId} /></div> : tab === "clients" && projectId ? <div className="reader-body"><ClientControls key={projectId} projects={projects} projectId={projectId} /></div> : tab === "retention" && projectId ? <div className="reader-body"><RetentionControls key={projectId} projectId={projectId} /></div> : version && <><div className="version-strip"><div className="version-heading">Versions <span>{versions.length}</span></div><div className="version-list">{versions.map((item, index) => <button key={item.id} className={`version-pill ${item.id === versionId ? "active" : ""}`} onClick={() => setVersionId(item.id)}><span>v{versions.length - index}</span><small>{short(item.id)}</small>{item.reviewed && <i title="Reviewed">✓</i>}</button>)}</div></div>
-          <div className="tabs"><button className={tab === "source" ? "active" : ""} onClick={() => setTab("source")}>Source</button><button className={tab === "changes" ? "active" : ""} onClick={() => setTab("changes")}>Changes</button><button className={tab === "steps" ? "active" : ""} onClick={() => setTab("steps")}>Steps <span>{version.steps.length}</span></button><button className={tab === "runs" ? "active" : ""} onClick={() => setTab("runs")}>Run history <span>{runbookRuns.length}</span></button><button className={tab === "operator" ? "active" : ""} onClick={() => setTab("operator")}>Review &amp; approve</button></div>
-          <div className="reader-body">{tab === "source" && <><div className="content-note">Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…</div><SourceHighlight source={version.source} /></>}
-            {tab === "changes" && <>{comparison ? <><div className="content-note">Compared with parent version {short(version.parent_version_id ?? "")} · {comparison.commands_changed ? "Executable commands changed" : comparison.prose_only_change ? "Prose changed only" : "No command change"}</div><div className="diff">{comparison.source_diff.map((line, index) => <div key={index} className={`diff-line ${line.kind}`}><span>{line.kind === "added" ? "+" : line.kind === "removed" ? "−" : " "}</span><code>{line.text || " "}</code></div>)}</div></> : <div className="empty-panel">{version.parent_version_id ? "Loading comparison…" : "This is the first version of the runbook."}</div>}</>}
-            {tab === "steps" && <>{version.steps.length ? version.steps.map(step => <article className="step-card" key={step.step_id}><div className="step-heading"><span className="step-index">{String(step.ordinal + 1).padStart(2, "0")}</span><strong>{step.step_id}</strong><span>BASH</span></div><pre>{step.execution_text}</pre><footer>Execution SHA-256 {step.execution_sha256.slice(0, 20)}…</footer></article>) : <div className="empty-panel">No executable steps in this version.</div>}{version.findings.map((finding, index) => <div className={`finding ${finding.severity}`} key={index}>{finding.severity}: {finding.message}</div>)}</>}
-            {tab === "runs" && <>{runbookRuns.length ? <div className="run-list">{runbookRuns.map(run => <button key={run.id} className={`run-row ${run.id === runId ? "active" : ""}`} onClick={() => setRunId(run.id)}><span className="run-id">{short(run.id)}</span><span>{run.lifecycle}</span><small>{date(run.created_at)}</small><span>›</span></button>)}</div> : <div className="empty-panel">No runs recorded for this runbook.</div>}{runId && <RunObservations key={runId} runId={runId} projectId={projectId} refresh={refresh} onConnectionChange={setRunOffline} onRunUpdate={setRuns} onRestart={id => { setVersionId(id); setTab("operator"); }} />}</>}
-            {tab === "operator" && version.id === versionId && <ApprovalControls version={version} reviewed={!!selectedSummary?.reviewed} projectId={projectId} runId={runId} refresh={refresh} onRefresh={() => setRefresh(value => value + 1)} onSelectRun={setRunId} />}
-          </div></>}
-          {tab !== "environments" && tab !== "clients" && tab !== "retention" && !version && !error && <div className="empty-panel large">{runbookId ? "Loading immutable version…" : "Select a runbook from the sidebar."}</div>}
-        </section>
-        <aside className="inspector"><div className="inspector-header"><div className="eyebrow">INSPECTOR</div><h2>{tab === "environments" ? "Environment boundary" : tab === "clients" ? "Client boundary" : tab === "retention" ? "Cleanup boundary" : "Version details"}</h2></div>{tab === "environments" ? <div className="inspector-block"><label>VALUES</label><p>Variable names and secret-backed flags are listed here. Stored values remain concealed. Enter replacements only when creating a new revision.</p></div> : tab === "clients" ? <div className="inspector-block"><label>ACCESS</label><p>Project grants permit MCP submission and metadata inspection. Result content requires a separate client-bound operator release. Credential bytes stay in owner-only files.</p></div> : tab === "retention" ? <div className="inspector-block"><label>AUTHORITY</label><p>Retention limits never delete automatically. Every cleanup needs a current dependency preview and a separate confirmation bound to its plan digest. The Rust service protects active runs and records resumable deletion jobs.</p></div> : version ? <><div className="inspector-block"><label>REVIEW STATE</label><div className={`review-badge ${selectedSummary?.reviewed ? "reviewed" : ""}`}>{selectedSummary?.reviewed ? "✓ Reviewed" : "○ Not reviewed"}</div><p>{selectedSummary?.reviewed ? "This immutable version was reviewed." : "Inspect Source and Steps, then use Review & approve to mark this exact version reviewed."}</p></div><div className="inspector-block"><label>VERSION ID</label><div className="mono wrap">{version.id}</div></div><div className="inspector-block"><label>SOURCE HASH</label><div className="mono wrap">{version.source_sha256}</div></div><div className="inspector-block"><label>PARSER</label><div className="mono">{version.parser_version}</div></div><div className="inspector-block"><label>VALIDATION</label><div className="detail-value">{selectedSummary?.valid ? "Valid" : "Has findings"} · {version.steps.length} executable {version.steps.length === 1 ? "step" : "steps"}</div></div>{version.revision_explanation && <div className="inspector-block"><label>REVISION NOTE</label><p>{version.revision_explanation}</p></div>}</> : <p className="inspector-empty">Select a version to inspect its stored metadata.</p>}<div className="scope-note">Operator prototype<br /><span>Review, approval, manual terminal input, lifecycle controls, environment editing, client pairing, and result disclosure/export use the shared Rust service. Confirmed retention and cleanup use the shared Rust service.</span></div></aside>
-      </div>
-    </main>
-  </div>;
+      <main className="main">
+        <header className="topbar">
+          <div className="breadcrumbs">
+            {selectedProject?.name ?? "Project"}
+            <span>/</span>
+            {selectedSession?.title ?? "Session"}
+            <span>/</span>
+            <strong>{selectedRunbook?.title ?? "Runbook"}</strong>
+          </div>
+          <button className="refresh" onClick={() => setRefresh((value) => value + 1)}>
+            ↻ <span>Refresh</span>
+          </button>
+        </header>
+        {error && (
+          <div className="error-banner">
+            <strong>
+              {error.startsWith("service update waiting:")
+                ? "Service update pending."
+                : "Cannot reach the operator service."}
+            </strong>
+            <span>{error}</span>
+            <button onClick={() => setRefresh((value) => value + 1)}>Retry</button>
+          </div>
+        )}
+        <div className="workspace">
+          <section className="reader">
+            <div className="reader-header">
+              <div className="eyebrow">
+                {tab === "environments"
+                  ? "RUN CONFIGURATION"
+                  : tab === "clients"
+                    ? "MCP ACCESS"
+                    : tab === "retention"
+                      ? "LOCAL HISTORY"
+                      : "IMMUTABLE REVIEW"}
+              </div>
+              <h1>
+                {tab === "environments"
+                  ? "Project environments"
+                  : tab === "clients"
+                    ? "Client installations"
+                    : tab === "retention"
+                      ? "Retention and cleanup"
+                      : (selectedRunbook?.title ?? "Select a runbook")}
+              </h1>
+              <div className="reader-subtitle">
+                {tab === "environments" || tab === "clients" || tab === "retention"
+                  ? (selectedProject?.name ?? "Select a project")
+                  : version
+                    ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}`
+                    : "Choose a project and runbook to inspect its history."}
+              </div>
+            </div>
+            {tab === "environments" && projectId ? (
+              <div className="reader-body">
+                <EnvironmentControls key={projectId} projectId={projectId} />
+              </div>
+            ) : tab === "clients" && projectId ? (
+              <div className="reader-body">
+                <ClientControls key={projectId} projects={projects} projectId={projectId} />
+              </div>
+            ) : tab === "retention" && projectId ? (
+              <div className="reader-body">
+                <RetentionControls key={projectId} projectId={projectId} />
+              </div>
+            ) : (
+              version && (
+                <>
+                  <div className="version-strip">
+                    <div className="version-heading">
+                      Versions <span>{versions.length}</span>
+                    </div>
+                    <div className="version-list">
+                      {versions.map((item, index) => (
+                        <button
+                          key={item.id}
+                          className={`version-pill ${item.id === versionId ? "active" : ""}`}
+                          onClick={() => setVersionId(item.id)}
+                        >
+                          <span>v{versions.length - index}</span>
+                          <small>{short(item.id)}</small>
+                          {item.reviewed && <i title="Reviewed">✓</i>}
+                        </button>
+                      ))}
+                    </div>
+                  </div>
+                  <div className="tabs">
+                    <button
+                      className={tab === "source" ? "active" : ""}
+                      onClick={() => setTab("source")}
+                    >
+                      Source
+                    </button>
+                    <button
+                      className={tab === "changes" ? "active" : ""}
+                      onClick={() => setTab("changes")}
+                    >
+                      Changes
+                    </button>
+                    <button
+                      className={tab === "steps" ? "active" : ""}
+                      onClick={() => setTab("steps")}
+                    >
+                      Steps <span>{version.steps.length}</span>
+                    </button>
+                    <button
+                      className={tab === "runs" ? "active" : ""}
+                      onClick={() => setTab("runs")}
+                    >
+                      Run history <span>{runbookRuns.length}</span>
+                    </button>
+                    <button
+                      className={tab === "operator" ? "active" : ""}
+                      onClick={() => setTab("operator")}
+                    >
+                      Review &amp; approve
+                    </button>
+                  </div>
+                  <div className="reader-body">
+                    {tab === "source" && (
+                      <>
+                        <div className="content-note">
+                          Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…
+                        </div>
+                        <SourceHighlight source={version.source} />
+                      </>
+                    )}
+                    {tab === "changes" && (
+                      <>
+                        {comparison ? (
+                          <>
+                            <div className="content-note">
+                              Compared with parent version {short(version.parent_version_id ?? "")}{" "}
+                              ·{" "}
+                              {comparison.commands_changed
+                                ? "Executable commands changed"
+                                : comparison.prose_only_change
+                                  ? "Prose changed only"
+                                  : "No command change"}
+                            </div>
+                            <div className="diff">
+                              {comparison.source_diff.map((line, index) => (
+                                <div key={index} className={`diff-line ${line.kind}`}>
+                                  <span>
+                                    {line.kind === "added"
+                                      ? "+"
+                                      : line.kind === "removed"
+                                        ? "−"
+                                        : " "}
+                                  </span>
+                                  <code>{line.text || " "}</code>
+                                </div>
+                              ))}
+                            </div>
+                          </>
+                        ) : (
+                          <div className="empty-panel">
+                            {version.parent_version_id
+                              ? "Loading comparison…"
+                              : "This is the first version of the runbook."}
+                          </div>
+                        )}
+                      </>
+                    )}
+                    {tab === "steps" && (
+                      <>
+                        {version.steps.length ? (
+                          version.steps.map((step) => (
+                            <article className="step-card" key={step.step_id}>
+                              <div className="step-heading">
+                                <span className="step-index">
+                                  {String(step.ordinal + 1).padStart(2, "0")}
+                                </span>
+                                <strong>{step.step_id}</strong>
+                                <span>BASH</span>
+                              </div>
+                              <pre>{step.execution_text}</pre>
+                              <footer>
+                                Execution SHA-256 {step.execution_sha256.slice(0, 20)}…
+                              </footer>
+                            </article>
+                          ))
+                        ) : (
+                          <div className="empty-panel">No executable steps in this version.</div>
+                        )}
+                        {version.findings.map((finding, index) => (
+                          <div className={`finding ${finding.severity}`} key={index}>
+                            {finding.severity}: {finding.message}
+                          </div>
+                        ))}
+                      </>
+                    )}
+                    {tab === "runs" && (
+                      <>
+                        {runbookRuns.length ? (
+                          <div className="run-list">
+                            {runbookRuns.map((run) => (
+                              <button
+                                key={run.id}
+                                className={`run-row ${run.id === runId ? "active" : ""}`}
+                                onClick={() => setRunId(run.id)}
+                              >
+                                <span className="run-id">{short(run.id)}</span>
+                                <span>{run.lifecycle}</span>
+                                <small>{date(run.created_at)}</small>
+                                <span>›</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="empty-panel">No runs recorded for this runbook.</div>
+                        )}
+                        {runId && (
+                          <RunObservations
+                            key={runId}
+                            runId={runId}
+                            projectId={projectId}
+                            refresh={refresh}
+                            onConnectionChange={setRunOffline}
+                            onRunUpdate={setRuns}
+                            onRestart={(id) => {
+                              setVersionId(id);
+                              setTab("operator");
+                            }}
+                          />
+                        )}
+                      </>
+                    )}
+                    {tab === "operator" && version.id === versionId && (
+                      <ApprovalControls
+                        version={version}
+                        reviewed={!!selectedSummary?.reviewed}
+                        projectId={projectId}
+                        runId={runId}
+                        refresh={refresh}
+                        onRefresh={() => setRefresh((value) => value + 1)}
+                        onSelectRun={setRunId}
+                      />
+                    )}
+                  </div>
+                </>
+              )
+            )}
+            {tab !== "environments" &&
+              tab !== "clients" &&
+              tab !== "retention" &&
+              !version &&
+              !error && (
+                <div className="empty-panel large">
+                  {runbookId ? "Loading immutable version…" : "Select a runbook from the sidebar."}
+                </div>
+              )}
+          </section>
+          <aside className="inspector">
+            <div className="inspector-header">
+              <div className="eyebrow">INSPECTOR</div>
+              <h2>
+                {tab === "environments"
+                  ? "Environment boundary"
+                  : tab === "clients"
+                    ? "Client boundary"
+                    : tab === "retention"
+                      ? "Cleanup boundary"
+                      : "Version details"}
+              </h2>
+            </div>
+            {tab === "environments" ? (
+              <div className="inspector-block">
+                <label>VALUES</label>
+                <p>
+                  Variable names and secret-backed flags are listed here. Stored values remain
+                  concealed. Enter replacements only when creating a new revision.
+                </p>
+              </div>
+            ) : tab === "clients" ? (
+              <div className="inspector-block">
+                <label>ACCESS</label>
+                <p>
+                  Project grants permit MCP submission and metadata inspection. Result content
+                  requires a separate client-bound operator release. Credential bytes stay in
+                  owner-only files.
+                </p>
+              </div>
+            ) : tab === "retention" ? (
+              <div className="inspector-block">
+                <label>AUTHORITY</label>
+                <p>
+                  Retention limits never delete automatically. Every cleanup needs a current
+                  dependency preview and a separate confirmation bound to its plan digest. The Rust
+                  service protects active runs and records resumable deletion jobs.
+                </p>
+              </div>
+            ) : version ? (
+              <>
+                <div className="inspector-block">
+                  <label>REVIEW STATE</label>
+                  <div className={`review-badge ${selectedSummary?.reviewed ? "reviewed" : ""}`}>
+                    {selectedSummary?.reviewed ? "✓ Reviewed" : "○ Not reviewed"}
+                  </div>
+                  <p>
+                    {selectedSummary?.reviewed
+                      ? "This immutable version was reviewed."
+                      : "Inspect Source and Steps, then use Review & approve to mark this exact version reviewed."}
+                  </p>
+                </div>
+                <div className="inspector-block">
+                  <label>VERSION ID</label>
+                  <div className="mono wrap">{version.id}</div>
+                </div>
+                <div className="inspector-block">
+                  <label>SOURCE HASH</label>
+                  <div className="mono wrap">{version.source_sha256}</div>
+                </div>
+                <div className="inspector-block">
+                  <label>PARSER</label>
+                  <div className="mono">{version.parser_version}</div>
+                </div>
+                <div className="inspector-block">
+                  <label>VALIDATION</label>
+                  <div className="detail-value">
+                    {selectedSummary?.valid ? "Valid" : "Has findings"} · {version.steps.length}{" "}
+                    executable {version.steps.length === 1 ? "step" : "steps"}
+                  </div>
+                </div>
+                {version.revision_explanation && (
+                  <div className="inspector-block">
+                    <label>REVISION NOTE</label>
+                    <p>{version.revision_explanation}</p>
+                  </div>
+                )}
+              </>
+            ) : (
+              <p className="inspector-empty">Select a version to inspect its stored metadata.</p>
+            )}
+            <div className="scope-note">
+              Operator prototype
+              <br />
+              <span>
+                Review, approval, manual terminal input, lifecycle controls, environment editing,
+                client pairing, and result disclosure/export use the shared Rust service. Confirmed
+                retention and cleanup use the shared Rust service.
+              </span>
+            </div>
+          </aside>
+        </div>
+      </main>
+    </div>
+  );
 }
 
-createRoot(document.getElementById("root")!).render(<React.StrictMode><App /></React.StrictMode>);
+createRoot(document.getElementById("root")!).render(
+  <React.StrictMode>
+    <App />
+  </React.StrictMode>,
+);

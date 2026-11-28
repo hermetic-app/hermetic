@@ -10,11 +10,15 @@ export function megabytesToBytes(text: string): number | null {
   return Number.isSafeInteger(bytes) && bytes > 0 ? bytes : null;
 }
 
-export function policyBytesFromMegabytes(text: string, originalBytes: number | null): number | null {
+export function policyBytesFromMegabytes(
+  text: string,
+  originalBytes: number | null,
+): number | null {
   const enteredBytes = megabytesToBytes(text);
   if (enteredBytes === null) return null;
   return originalBytes !== null && text.trim() === bytesToMegabytes(originalBytes)
-    ? originalBytes : enteredBytes;
+    ? originalBytes
+    : enteredBytes;
 }
 
 export function stepMegabytes(text: string, direction: -1 | 1): string | null {

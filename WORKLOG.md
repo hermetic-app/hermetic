@@ -75,8 +75,24 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-19 | Display Retention sizes in decimal MB and edit policy sizes with 1 MB steppers. | Complete for local macOS bundle | TAURI-019. |
 | TAURI-20 | Show whole MB values in Retention without changing stored bytes until a field is edited. | Complete for local macOS bundle | TAURI-020. |
 | TAURI-21 | Increase select control text size slightly throughout the Tauri reader. | Complete for local macOS bundle | TAURI-021. |
+| TAURI-22 | Add a pinned TS/TSX formatter and a repeatable pre-handoff format check for the Tauri frontend. | Complete for the frontend source | TAURI-022. |
 
 ## Change entries
+
+### TAURI-022 — 2026-11-28T03:03:38Z — Tauri TypeScript formatting
+
+Objective: format the Tauri TS and TSX source consistently before task handoff.
+
+Status: complete for the frontend source.
+
+Planned scope: pin a formatter in the Tauri npm project, add write and check commands, format the existing TS/TSX files, document the recurring check, and verify the frontend build. This is a source-formatting change only.
+
+Decision and changes: `apps/tauri/package.json` and `package-lock.json` pin Prettier 3.10.1 and expose `npm run format` and `npm run format:check`. `.prettierrc.json` sets the existing two-space, double-quote, semicolon style with a 100-character line target. All 12 frontend TS/TSX files were formatted; `vite.config.ts` already matched. `apps/tauri/README.md` and `CODEX.md` make formatting and the check part of future frontend handoffs. No runtime behavior or Rust code was changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run build` passed from `apps/tauri` on the arm64 macOS host. `git diff --check` passed. The native Tauri bundle was not rebuilt because the change only reformats frontend source.
+
+Next action: use `npm run format` after TS/TSX edits and `npm run format:check` with the relevant build check before each frontend handoff.
+
 
 ### TAURI-021 — 2026-11-28T02:58:42Z — larger select text
 

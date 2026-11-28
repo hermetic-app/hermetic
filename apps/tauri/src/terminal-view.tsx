@@ -5,11 +5,12 @@ import { planTerminalPage, type TerminalPage } from "./terminal-recovery";
 import "@xterm/xterm/css/xterm.css";
 import "./terminal-view.css";
 
-const partialMessage = "Earlier terminal bytes are unavailable. This view was cleared and resumes with new output only; its screen state may differ from the shell.";
+const partialMessage =
+  "Earlier terminal bytes are unavailable. This view was cleared and resumes with new output only; its screen state may differ from the shell.";
 
 function decode(base64: string): Uint8Array {
   const binary = atob(base64);
-  return Uint8Array.from(binary, character => character.charCodeAt(0));
+  return Uint8Array.from(binary, (character) => character.charCodeAt(0));
 }
 
 export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnabled: boolean }) {
@@ -26,8 +27,13 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
     inputEnabledRef.current = inputEnabled;
     inputGenerationRef.current++;
     if (!inputEnabled) inputFaultRef.current = false;
-    if (terminalRef.current) terminalRef.current.options.disableStdin = !inputEnabled || inputFaultRef.current;
-    setInputStatus(inputEnabled ? "Manual input enabled · focus the terminal to type or paste" : "Manual input off · keyboard and paste blocked");
+    if (terminalRef.current)
+      terminalRef.current.options.disableStdin = !inputEnabled || inputFaultRef.current;
+    setInputStatus(
+      inputEnabled
+        ? "Manual input enabled · focus the terminal to type or paste"
+        : "Manual input off · keyboard and paste blocked",
+    );
   }, [inputEnabled]);
 
   useEffect(() => {
@@ -65,7 +71,13 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
       const generation = inputGenerationRef.current;
       inputChain = inputChain.then(async () => {
         queuedBytes -= bytes.length;
-        if (!active || !inputEnabledRef.current || inputFaultRef.current || generation !== inputGenerationRef.current) return;
+        if (
+          !active ||
+          !inputEnabledRef.current ||
+          inputFaultRef.current ||
+          generation !== inputGenerationRef.current
+        )
+          return;
         try {
           const encoded = btoa(String.fromCharCode(...bytes));
           const reply = await invoke<{ ok: boolean; error?: string }>("operator_effect", {
@@ -76,7 +88,9 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
         } catch (reason) {
           inputFaultRef.current = true;
           terminal.options.disableStdin = true;
-          setInputStatus(`Input delivery is uncertain: ${reason instanceof Error ? reason.message : String(reason)}. Inspect the terminal, then turn manual input off and on before typing again.`);
+          setInputStatus(
+            `Input delivery is uncertain: ${reason instanceof Error ? reason.message : String(reason)}. Inspect the terminal, then turn manual input off and on before typing again.`,
+          );
         }
       });
     }
@@ -122,7 +136,9 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
           } else {
             applyingFrames = true;
             for (const frame of plan.frames) {
-              await new Promise<void>(resolve => terminal.write(decode(frame.bytes_base64), resolve));
+              await new Promise<void>((resolve) =>
+                terminal.write(decode(frame.bytes_base64), resolve),
+              );
               if (!active) return;
             }
             applyingFrames = false;
@@ -140,7 +156,9 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
           resyncToTail = true;
           partialView = true;
           setPartial(true);
-          setStatus("Terminal stream changed or contained an invalid frame. Reconnecting from new output…");
+          setStatus(
+            "Terminal stream changed or contained an invalid frame. Reconnecting from new output…",
+          );
         } else {
           setStatus(`Live output unavailable. Retrying… ${message}`);
         }
@@ -159,11 +177,22 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
     };
   }, [runId]);
 
-  return <section className="terminal-panel" aria-label="Live terminal">
-    <div className="terminal-heading"><strong>Live terminal</strong><span>{status}</span></div>
-    {partial && <div className="terminal-warning">{partialMessage}</div>}
-    <div className="terminal-host" ref={host} />
-    <div className="terminal-input-status" role="status">{inputStatus}</div>
-    <div className="terminal-footnote">80 × 24 grid matches the controller's initial PTY size · best-effort masked live output · direct keyboard and paste use the human-input gate · terminal-generated protocol replies and links are disabled · closing this view does not affect the run</div>
-  </section>;
+  return (
+    <section className="terminal-panel" aria-label="Live terminal">
+      <div className="terminal-heading">
+        <strong>Live terminal</strong>
+        <span>{status}</span>
+      </div>
+      {partial && <div className="terminal-warning">{partialMessage}</div>}
+      <div className="terminal-host" ref={host} />
+      <div className="terminal-input-status" role="status">
+        {inputStatus}
+      </div>
+      <div className="terminal-footnote">
+        80 × 24 grid matches the controller's initial PTY size · best-effort masked live output ·
+        direct keyboard and paste use the human-input gate · terminal-generated protocol replies and
+        links are disabled · closing this view does not affect the run
+      </div>
+    </section>
+  );
 }
