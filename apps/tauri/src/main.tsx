@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import "./selects.css";
 import "./sidebar.css";
 import "./run-observations.css";
 import "./approval-controls.css";

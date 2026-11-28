@@ -72,8 +72,53 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-16 | Give the Tauri macOS bundle the same application icon as the AppKit reference app. | Complete for local macOS bundle | TAURI-016. |
 | TAURI-17 | Add syntax highlighting to the immutable Tauri Source view. | Complete for local macOS bundle | TAURI-017. |
 | TAURI-18 | Anchor MCP clients and Retention below a sidebar divider while the project navigation scrolls independently. | Complete for local macOS bundle | TAURI-018. |
+| TAURI-19 | Display Retention sizes in decimal MB and edit policy sizes with 1 MB steppers. | Complete for local macOS bundle | TAURI-019. |
+| TAURI-20 | Show whole MB values in Retention without changing stored bytes until a field is edited. | Complete for local macOS bundle | TAURI-020. |
+| TAURI-21 | Increase select control text size slightly throughout the Tauri reader. | Complete for local macOS bundle | TAURI-021. |
 
 ## Change entries
+
+### TAURI-021 — 2026-11-28T02:58:42Z — larger select text
+
+Objective: make select choices slightly easier to read across the Tauri operator UI.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: adjust only select typography, rebuild the app, and check the Retention view where the request arose.
+
+Actual changes: `apps/tauri/src/selects.css` raises select text from the component styles' 12px to 14px throughout the reader; `main.tsx` loads that rule. Inputs, labels, and button sizes are unchanged.
+
+Verification: `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. The rebuilt app at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app` was opened and the Retention run and cleanup-mode selects were visually checked at the larger size. `git diff --check` passed.
+
+Next action: continue operator UI review with the rebuilt app.
+
+### TAURI-020 — 2026-11-28T02:32:59Z — whole MB retention values
+
+Objective: round Retention byte amounts up to whole decimal MB and remove decimal places from the policy inputs and size displays.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: preserve the existing exact byte settings until an operator changes a size field, keep 1 MB stepper behavior in the visible integer units, rebuild the Tauri app, and verify the initial policy is not marked changed.
+
+Decision and changes: `apps/tauri/src/retention-size.ts` now rounds inputs and displayed measurements up to whole decimal MB; values below 1 MB display as `<1 MB`. Input validation accepts positive whole MB only. `policyBytesFromMegabytes` maps an unchanged displayed input back to its original exact byte count, so opening the page or changing another field does not silently round existing settings. Once a size input changes, the candidate sends that whole MB value as bytes. `retention-controls.tsx` uses numeric input mode and explains the rounding; the README describes it. The Rust retention contract is unchanged.
+
+Verification: `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. A direct Node 24 check verified ceiling, exact unchanged mapping, 1 MB steps, invalid fractions, and `<1 MB` display. In the rebuilt app, Retention displayed the original 5,368,709,120-byte soft limit as `5369` MB, with Save policy disabled. One + click showed `5370`, and one − click restored `5369` and disabled Save again. No policy change was saved. `git diff --check` passed.
+
+Next action: continue operator UI review with the rebuilt bundle. The displayed rounded values and stored byte values may differ until an operator edits and saves a size field.
+
+### TAURI-019 — 2026-11-27T09:03:08Z — retention megabyte controls
+
+Objective: show byte amounts in the Tauri Retention view as MB and let operators adjust policy amounts one MB at a time.
+
+Status: complete for the local macOS bundle.
+
+Planned scope: convert only the frontend presentation and inputs, preserve exact byte values over load/save, provide 1 MB stepper controls, validate safe conversion, rebuild and inspect the app. Keep the Rust service contract and existing retention behavior unchanged.
+
+Decision and changes: decimal MB means 1,000,000 bytes. `apps/tauri/src/retention-size.ts` converts policy bytes to editable MB strings without rounding, rejects nonpositive or sub-byte precision, and formats pressure/plan sizes with at most two decimals and an approximate marker where rounded. `retention-controls.tsx` uses three MB inputs with −/+ buttons that change exactly 1,000,000 bytes per click; candidate settings still send integer byte fields to the unchanged Rust service. `retention-controls.css` styles the steppers, and the Tauri README explains the unit.
+
+Verification: `npm run build` and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. A direct Node 24 check round-tripped representative byte defaults and boundaries, verified ±1 MB steps, and rejected excess precision and zero. The rebuilt app at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app` was opened: Retention displayed the existing 5,368,709,120-byte soft limit as `5368.70912` MB, and one + click changed it to `5369.70912`; one − click restored `5368.70912` and disabled Save policy. No policy change was saved. `git diff --check` passed.
+
+Next action: continue operator UI review with the rebuilt bundle. The stored byte policy and cleanup behavior remain unchanged.
 
 ### TAURI-018 — 2026-11-27T07:11:51Z — bottom sidebar management section
 

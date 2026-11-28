@@ -1,6 +1,7 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./retention-controls.css";
+import { bytesToMegabytes, formatMegabytes, policyBytesFromMegabytes, stepMegabytes } from "./retention-size";
 
 type Run = { id: string; lifecycle: string; created_at: string; capture_state: string };
 type Settings = { maximum_age_days: number | null; transcript_soft_limit_bytes: number; per_run_warning_bytes: number; free_space_warning_bytes: number };
@@ -40,6 +41,19 @@ function positive(text: string): number | null {
   return /^\d+$/.test(text.trim()) && Number.isSafeInteger(value) && value > 0 ? value : null;
 }
 
+function MegabyteField({ label, value, onChange, disabled }: { label: string; value: string; onChange: (value: string) => void; disabled: boolean }) {
+  const lower = stepMegabytes(value, -1);
+  const higher = stepMegabytes(value, 1);
+  return <label>{label}<div className="retention-size-control">
+    <input type="text" inputMode="numeric" value={value} disabled={disabled} onChange={event => onChange(event.target.value)} />
+    <span className="retention-size-unit">MB</span>
+    <div className="retention-stepper">
+      <button type="button" aria-label={`Decrease ${label} by 1 MB`} disabled={disabled || lower === null} onClick={() => lower !== null && onChange(lower)}>−</button>
+      <button type="button" aria-label={`Increase ${label} by 1 MB`} disabled={disabled || higher === null} onClick={() => higher !== null && onChange(higher)}>+</button>
+    </div>
+  </div></label>;
+}
+
 export function RetentionControls({ projectId }: { projectId: string }) {
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
@@ -64,8 +78,11 @@ export function RetentionControls({ projectId }: { projectId: string }) {
   const pendingOtherProject = !!pending?.project_id && pending.project_id !== projectId;
   const item = planned?.plan.items[0];
   const ageNumber = age.trim() ? positive(age) : null;
-  const candidate: Settings | null = (age.trim() && ageNumber === null) || positive(softLimit) === null || positive(perRun) === null || positive(freeSpace) === null
-    ? null : { maximum_age_days: ageNumber, transcript_soft_limit_bytes: positive(softLimit)!, per_run_warning_bytes: positive(perRun)!, free_space_warning_bytes: positive(freeSpace)! };
+  const softBytes = policyBytesFromMegabytes(softLimit, settings?.transcript_soft_limit_bytes ?? null);
+  const perRunBytes = policyBytesFromMegabytes(perRun, settings?.per_run_warning_bytes ?? null);
+  const freeSpaceBytes = policyBytesFromMegabytes(freeSpace, settings?.free_space_warning_bytes ?? null);
+  const candidate: Settings | null = (age.trim() && ageNumber === null) || softBytes === null || perRunBytes === null || freeSpaceBytes === null
+    ? null : { maximum_age_days: ageNumber, transcript_soft_limit_bytes: softBytes, per_run_warning_bytes: perRunBytes, free_space_warning_bytes: freeSpaceBytes };
   const settingsChanged = !!candidate && !!settings && (
     candidate.maximum_age_days !== settings.maximum_age_days ||
     candidate.transcript_soft_limit_bytes !== settings.transcript_soft_limit_bytes ||
@@ -84,9 +101,9 @@ export function RetentionControls({ projectId }: { projectId: string }) {
       setRunId(current => nextRuns.some(run => run.id === current) ? current : nextRuns[0]?.id ?? "");
       setSettings(nextSettings); setPressure(nextPressure);
       setAge(nextSettings.maximum_age_days?.toString() ?? "");
-      setSoftLimit(nextSettings.transcript_soft_limit_bytes.toString());
-      setPerRun(nextSettings.per_run_warning_bytes.toString());
-      setFreeSpace(nextSettings.free_space_warning_bytes.toString());
+      setSoftLimit(bytesToMegabytes(nextSettings.transcript_soft_limit_bytes));
+      setPerRun(bytesToMegabytes(nextSettings.per_run_warning_bytes));
+      setFreeSpace(bytesToMegabytes(nextSettings.free_space_warning_bytes));
       return true;
     } catch (reason) { setStatus(`Retention state unavailable: ${errorText(reason)}`); return false; }
   }
@@ -192,16 +209,17 @@ export function RetentionControls({ projectId }: { projectId: string }) {
     {pending && <div className="observation-alert"><strong>{pending.label} has an unresolved request.</strong> {pendingOtherProject ? "Select its original project before reconciling it." : "Retry the same key or inspect durable state before clearing it."}<div className="retention-actions"><button disabled={busy || pendingOtherProject} onClick={() => void send(pending)}>Retry same request</button><button disabled={busy || pendingOtherProject} onClick={() => void inspectPending()}>Inspect current state</button><button disabled={busy || pendingOtherProject || !inspectedPending} onClick={clearAfterInspection}>Clear after inspection</button></div></div>}
     {status && <div className="observation-note" role="status">{status}</div>}
     <div className="retention-section"><h3>Pressure and policy</h3>
-      {pressure && <p>Stored transcript: {pressure.transcript_bytes.toLocaleString()} bytes · over soft limit: {pressure.over_soft_limit ? "yes" : "no"} · oversized runs: {pressure.oversized_run_count} · free space: {pressure.free_space_available_bytes?.toLocaleString() ?? "unavailable"} bytes · below free-space warning: {pressure.below_free_space_warning ? "yes" : "no"} · cleanup required: {pressure.cleanup_required ? "yes" : "no"} · automatic deletion: {pressure.automatic_deletion ? "yes" : "no"}</p>}
-      <div className="retention-fields"><label>Maximum age in days, blank for none<input value={age} disabled={locked} inputMode="numeric" onChange={event => setAge(event.target.value)} /></label><label>Transcript soft limit in bytes<input value={softLimit} disabled={locked} inputMode="numeric" onChange={event => setSoftLimit(event.target.value)} /></label><label>Per-run warning in bytes<input value={perRun} disabled={locked} inputMode="numeric" onChange={event => setPerRun(event.target.value)} /></label><label>Free-space warning in bytes<input value={freeSpace} disabled={locked} inputMode="numeric" onChange={event => setFreeSpace(event.target.value)} /></label></div>
-      {!candidate && <p className="retention-error">Enter positive whole byte counts and a positive age or leave age blank.</p>}
+      {pressure && <p>Stored transcript: {formatMegabytes(pressure.transcript_bytes)} · over soft limit: {pressure.over_soft_limit ? "yes" : "no"} · oversized runs: {pressure.oversized_run_count} · free space: {formatMegabytes(pressure.free_space_available_bytes)} · below free-space warning: {pressure.below_free_space_warning ? "yes" : "no"} · cleanup required: {pressure.cleanup_required ? "yes" : "no"} · automatic deletion: {pressure.automatic_deletion ? "yes" : "no"}</p>}
+      <p>1 MB = 1,000,000 bytes. Displayed sizes round up to whole MB; amounts below 1 MB show as &lt;1 MB. Existing limits keep their exact byte values until edited.</p>
+      <div className="retention-fields"><label>Maximum age in days, blank for none<input value={age} disabled={locked} inputMode="numeric" onChange={event => setAge(event.target.value)} /></label><MegabyteField label="Transcript soft limit" value={softLimit} onChange={setSoftLimit} disabled={locked} /><MegabyteField label="Per-run warning" value={perRun} onChange={setPerRun} disabled={locked} /><MegabyteField label="Free-space warning" value={freeSpace} onChange={setFreeSpace} disabled={locked} /></div>
+      {!candidate && <p className="retention-error">Enter positive whole MB values and a positive age or leave age blank.</p>}
       <div className="retention-actions"><button disabled={locked || !settingsChanged} onClick={() => candidate && begin({ type: "update_retention_settings", settings: candidate }, "Save retention policy")}>Save policy</button><button disabled={busy} onClick={() => void load()}>Refresh pressure</button></div>
     </div>
     <div className="retention-section"><h3>Plan cleanup for one run</h3><label>Run<select value={runId} disabled={locked} onChange={event => { setRunId(event.target.value); setPlanned(null); setConfirmed(false); }}><option value="">Choose a run</option>{runs.map(run => <option key={run.id} value={run.id}>{run.id.slice(0, 8)} · {run.lifecycle} · {run.capture_state}</option>)}</select></label>{selectedRun && <p>Selected run <code>{selectedRun.id}</code> · {selectedRun.lifecycle} · created {selectedRun.created_at}</p>}
       <label>Cleanup mode<select value={mode} disabled={locked} onChange={event => { setMode(event.target.value as CleanupItem["mode"]); setPlanned(null); setConfirmed(false); }}><option value="output_only">Output only: keep run metadata</option><option value="full_record">Full run record: keep immutable runbook version</option></select></label>
       <label className="retention-check"><input type="checkbox" checked={deleteDisclosures} disabled={locked} onChange={event => { setDeleteDisclosures(event.target.checked); setPlanned(null); setConfirmed(false); }} /> Delete disclosed snapshot content too</label>
       <div className="retention-actions"><button disabled={locked || !runId} onClick={planCleanup}>Preview dependencies</button></div>
-      {planned && item && <div className="retention-plan"><h4>Exact cleanup plan</h4><p>Run <code>{item.run_id}</code> · revision {item.run_revision} · mode {item.mode} · active protected: {item.active_protected ? "yes" : "no"}</p><p>Transcript chunks: {item.transcript_chunks} · transcript bytes: {item.transcript_bytes.toLocaleString()} · disclosed snapshots: {item.disclosure_count} · disclosure bytes: {item.disclosure_bytes.toLocaleString()}</p><p>Delete disclosure content: {item.delete_disclosures ? "yes" : "no"} · secure references preserved: {item.secure_reference_count} · references may be shared: {item.keychain_entries_may_be_shared ? "yes" : "no"} · external Keychain entries deleted: {item.external_keychain_entries_deleted ? "yes" : "no"}</p><p>Runbook version <code>{item.version_id}</code> preserved: {item.version_preserved ? "yes" : "no"}. Estimated reclaimable: {planned.plan.estimated_reclaimable_bytes.toLocaleString()} bytes.</p><p>Plan digest <code>{planned.plan.plan_digest}</code></p><p>Deletion is not secure physical erasure and does not remove backups. Confirmed jobs may resume after a service restart; partial failures remain visible.</p><label className="retention-check"><input type="checkbox" checked={confirmed} disabled={locked || item.active_protected} onChange={event => setConfirmed(event.target.checked)} /> I reviewed this exact plan and confirm deletion</label><div className="retention-actions"><button className="danger" disabled={locked || item.active_protected || !confirmed} onClick={() => begin({ type: "confirm_cleanup", request: planned.request, plan_digest: planned.plan.plan_digest }, "Confirm cleanup")}>Confirm this cleanup</button><button disabled={busy} onClick={() => { setPlanned(null); setConfirmed(false); setStatus("Cleanup cancelled. No deletion was requested."); }}>Keep everything</button></div></div>}
+      {planned && item && <div className="retention-plan"><h4>Exact cleanup plan</h4><p>Run <code>{item.run_id}</code> · revision {item.run_revision} · mode {item.mode} · active protected: {item.active_protected ? "yes" : "no"}</p><p>Transcript chunks: {item.transcript_chunks} · transcript: {formatMegabytes(item.transcript_bytes)} · disclosed snapshots: {item.disclosure_count} · disclosure content: {formatMegabytes(item.disclosure_bytes)}</p><p>Delete disclosure content: {item.delete_disclosures ? "yes" : "no"} · secure references preserved: {item.secure_reference_count} · references may be shared: {item.keychain_entries_may_be_shared ? "yes" : "no"} · external Keychain entries deleted: {item.external_keychain_entries_deleted ? "yes" : "no"}</p><p>Runbook version <code>{item.version_id}</code> preserved: {item.version_preserved ? "yes" : "no"}. Estimated reclaimable: {formatMegabytes(planned.plan.estimated_reclaimable_bytes)}.</p><p>Plan digest <code>{planned.plan.plan_digest}</code></p><p>Deletion is not secure physical erasure and does not remove backups. Confirmed jobs may resume after a service restart; partial failures remain visible.</p><label className="retention-check"><input type="checkbox" checked={confirmed} disabled={locked || item.active_protected} onChange={event => setConfirmed(event.target.checked)} /> I reviewed this exact plan and confirm deletion</label><div className="retention-actions"><button className="danger" disabled={locked || item.active_protected || !confirmed} onClick={() => begin({ type: "confirm_cleanup", request: planned.request, plan_digest: planned.plan.plan_digest }, "Confirm cleanup")}>Confirm this cleanup</button><button disabled={busy} onClick={() => { setPlanned(null); setConfirmed(false); setStatus("Cleanup cancelled. No deletion was requested."); }}>Keep everything</button></div></div>}
       {!runs.length && <p>No runs are listed for this project.</p>}
     </div>
     {job && <div className="retention-section"><h3>Last known deletion job</h3><p>Job <code>{job.id}</code> · state {job.state} · digest <code>{job.plan_digest}</code></p>{job.error && <p className="retention-error">{job.error}</p>}<button disabled={busy} onClick={() => void loadJob(job.id)}>Refresh job status</button></div>}

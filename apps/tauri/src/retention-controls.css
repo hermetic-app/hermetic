@@ -9,6 +9,11 @@
 .retention-panel input:not([type=checkbox]),.retention-panel select{display:block;width:100%;margin-top:6px;padding:8px 9px;border:1px solid #4a6350;border-radius:5px;background:#142019;color:#e2eee0;font:12px ui-monospace,SFMono-Regular,Menlo,monospace}
 .retention-panel input[type=checkbox]{accent-color:#9bd6a1;margin-right:8px}
 .retention-fields{display:grid;grid-template-columns:1fr 1fr;gap:0 14px}
+.retention-size-control{display:flex;align-items:stretch;gap:6px;margin-top:6px}
+.retention-panel .retention-size-control input{flex:1;min-width:0;width:auto;margin-top:0}
+.retention-size-unit{align-self:center;color:#a7bca9;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}
+.retention-stepper{display:flex;gap:3px}
+.retention-panel .retention-stepper button{min-width:30px;padding:6px 0;font-size:16px;line-height:1}
 .retention-check{display:flex!important;align-items:center;font-size:12px!important}
 .retention-actions{display:flex;flex-wrap:wrap;gap:8px;margin:13px 0}
 .retention-panel button{padding:7px 11px;border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;font-size:12px}
