@@ -22,13 +22,13 @@ export function ReviewStateAction({
   reviewed,
   selected,
   onRefresh,
-  onOpenReview,
+  onOpenSteps,
 }: {
   version: Version;
   reviewed: boolean;
   selected: boolean;
   onRefresh: () => void;
-  onOpenReview: () => void;
+  onOpenSteps: () => void;
 }) {
   const [busy, setBusy] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -38,7 +38,7 @@ export function ReviewStateAction({
   async function markReviewed() {
     if (!selected || isReviewed || busy) return;
     if (savedPending()) {
-      setStatus("An operator request is unresolved. Inspect it in Review & approve first.");
+      setStatus("An operator request is unresolved. Inspect it in Steps first.");
       return;
     }
 
@@ -79,7 +79,7 @@ export function ReviewStateAction({
       onRefresh();
     } catch (reason) {
       setStatus(
-        `Review response unavailable: ${errorText(reason)}. Retry the same request in Review & approve.`,
+        `Review response unavailable: ${errorText(reason)}. Retry the same request in Steps.`,
       );
     } finally {
       setBusy(false);
@@ -104,8 +104,7 @@ export function ReviewStateAction({
       </p>
       {status && (
         <div className="review-state-status" role="status">
-          {status}{" "}
-          {savedPending() && <button onClick={onOpenReview}>Open Review &amp; approve</button>}
+          {status} {savedPending() && <button onClick={onOpenSteps}>Open Steps</button>}
         </div>
       )}
     </div>

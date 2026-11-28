@@ -1,0 +1,42 @@
+.steps-selection-bar {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  margin: 0 0 18px;
+  color: #cbd9ca;
+  font-size: 12px;
+}
+
+.steps-selection-bar label,
+.steps-card-select {
+  display: flex;
+  align-items: center;
+  gap: 9px;
+  cursor: pointer;
+}
+
+.steps-selection-bar input,
+.steps-card-select input {
+  accent-color: #9bd6a1;
+}
+
+.steps-selection-bar span {
+  color: #9daf9f;
+  white-space: nowrap;
+}
+
+.steps-card-select strong {
+  color: #dfecdd;
+  font-size: 13px;
+}
+
+.steps-results {
+  margin-top: 28px;
+}
+
+.steps-run-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 9px;
+}

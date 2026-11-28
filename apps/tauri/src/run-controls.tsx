@@ -267,8 +267,8 @@ export function RunControls({
       </div>
       {active && (
         <p className="run-controls-help">
-          Restart prepares a separate run from the inspected version and settings in Review &amp;
-          approve. It never retries this run in place.
+          Restart opens Steps to prepare a separate run from the inspected version. Review its
+          settings before preparing; it never retries this run in place.
         </p>
       )}
     </section>

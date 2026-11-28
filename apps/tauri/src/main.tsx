@@ -310,16 +310,8 @@ function App() {
   const [runId, setRunId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<
-    | "source"
-    | "changes"
-    | "steps"
-    | "runs"
-    | "operator"
-    | "cleanup"
-    | "environments"
-    | "clients"
-    | "retention"
-  >("source");
+    "source" | "changes" | "steps" | "runs" | "cleanup" | "environments" | "clients" | "retention"
+  >("steps");
 
   useEffect(() => {
     let active = true;
@@ -551,7 +543,7 @@ function App() {
                     setVersionId(item.head_version_id);
                   }
                   setRunId("");
-                  setTab("source");
+                  setTab("steps");
                 }}
               >
                 <span className="nav-symbol">▤</span>
@@ -699,6 +691,12 @@ function App() {
                   </div>
                   <div className="tabs">
                     <button
+                      className={tab === "steps" ? "active" : ""}
+                      onClick={() => setTab("steps")}
+                    >
+                      Steps <span>{version.steps.length}</span>
+                    </button>
+                    <button
                       className={tab === "source" ? "active" : ""}
                       onClick={() => setTab("source")}
                     >
@@ -711,22 +709,10 @@ function App() {
                       Changes
                     </button>
                     <button
-                      className={tab === "steps" ? "active" : ""}
-                      onClick={() => setTab("steps")}
-                    >
-                      Steps <span>{version.steps.length}</span>
-                    </button>
-                    <button
                       className={tab === "runs" ? "active" : ""}
                       onClick={() => setTab("runs")}
                     >
                       Run history <span>{runbookRuns.length}</span>
-                    </button>
-                    <button
-                      className={tab === "operator" ? "active" : ""}
-                      onClick={() => setTab("operator")}
-                    >
-                      Review &amp; approve
                     </button>
                     <button
                       className={tab === "cleanup" ? "active" : ""}
@@ -781,33 +767,18 @@ function App() {
                         )}
                       </>
                     )}
-                    {tab === "steps" && (
-                      <>
-                        {version.steps.length ? (
-                          version.steps.map((step) => (
-                            <article className="step-card" key={step.step_id}>
-                              <div className="step-heading">
-                                <span className="step-index">
-                                  {String(step.ordinal + 1).padStart(2, "0")}
-                                </span>
-                                <strong>{step.step_id}</strong>
-                                <span>BASH</span>
-                              </div>
-                              <pre>{step.execution_text}</pre>
-                              <footer>
-                                Execution SHA-256 {step.execution_sha256.slice(0, 20)}…
-                              </footer>
-                            </article>
-                          ))
-                        ) : (
-                          <div className="empty-panel">No executable steps in this version.</div>
-                        )}
-                        {version.findings.map((finding, index) => (
-                          <div className={`finding ${finding.severity}`} key={index}>
-                            {finding.severity}: {finding.message}
-                          </div>
-                        ))}
-                      </>
+                    {tab === "steps" && version.id === versionId && (
+                      <ApprovalControls
+                        key={`steps:${version.id}`}
+                        version={version}
+                        reviewed={!!selectedSummary?.reviewed}
+                        projectId={projectId}
+                        runId={runId}
+                        refresh={refresh}
+                        onRefresh={() => setRefresh((value) => value + 1)}
+                        onSelectRun={setRunId}
+                        onOpenRun={() => setTab("runs")}
+                      />
                     )}
                     {tab === "runs" && (
                       <>
@@ -839,22 +810,12 @@ function App() {
                             onRunUpdate={setRuns}
                             onRestart={(id) => {
                               setVersionId(id);
-                              setTab("operator");
+                              setRunId("");
+                              setTab("steps");
                             }}
                           />
                         )}
                       </>
-                    )}
-                    {tab === "operator" && version.id === versionId && (
-                      <ApprovalControls
-                        version={version}
-                        reviewed={!!selectedSummary?.reviewed}
-                        projectId={projectId}
-                        runId={runId}
-                        refresh={refresh}
-                        onRefresh={() => setRefresh((value) => value + 1)}
-                        onSelectRun={setRunId}
-                      />
                     )}
                     {tab === "cleanup" && (
                       <>
@@ -958,7 +919,7 @@ function App() {
                   reviewed={selectedSummary?.id === version.id && !!selectedSummary.reviewed}
                   selected={version.id === versionId && selectedSummary?.id === version.id}
                   onRefresh={() => setRefresh((value) => value + 1)}
-                  onOpenReview={() => setTab("operator")}
+                  onOpenSteps={() => setTab("steps")}
                 />
                 <div className="inspector-block">
                   <label>VERSION ID</label>

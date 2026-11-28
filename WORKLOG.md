@@ -86,8 +86,78 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-30 | Move Environments into a Project settings sidebar section below Runbooks. | Complete in local bundle; UI inspection pending | TAURI-030. |
 | TAURI-31 | Distinguish the current sidebar view from selected project and session context. | Complete in local bundle; UI inspection pending | TAURI-031. |
 | TAURI-32 | Let the right inspector review-state badge mark the inspected version reviewed. | Complete in local bundle and disposable UI | TAURI-032 and [review validation](docs/validation/tauri-review-approval.md). |
+| TAURI-33 | Put Steps first and support step selection, approval, run status, and completed-run disclosure there. | Complete in local bundle and disposable UI | TAURI-033 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
+| TAURI-34 | Default the Steps tab to all available steps selected. | Complete in local bundle and disposable UI | TAURI-034 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
+| TAURI-35 | Default Private home to off in Tauri run preparation. | Complete in local bundle and disposable UI | TAURI-035 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
+| TAURI-36 | Consolidate review and approval into Steps and route Restart there. | Complete in local bundle and disposable UI | TAURI-036 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 
 ## Change entries
+
+### TAURI-036 — 2026-11-28T08:20:00Z — single Steps approval flow
+
+Objective: remove the redundant Review & approve tab after preserving its whole-runbook scope and routing Restart to Steps.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: verify the Rust scope semantics, make a full initial Steps selection send whole-runbook approval, remove the old tab and stale navigation copy, build the macOS app, and validate the resulting UI in a disposable fixture.
+
+Decision and rationale: Rust expands `StepSelection::All` to the version's ordered step IDs. Steps now sends `all` only when every version step is selected and none has an attempt. After attempts, it sends the selected remaining IDs, preserving the earlier whole-runbook guard and keeping attempted steps out of another approval.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` uses one Steps preparation and approval form, displays the whole-runbook meaning of full initial selection, and removes the unused standard-mode radio controls. `apps/tauri/src/main.tsx` removes the Review & approve tab and routes Restart to Steps with the prior run deselected so a fresh run can be prepared. `apps/tauri/src/review-state-action.tsx` and `apps/tauri/src/run-controls.tsx` route unresolved review and restart guidance to Steps. `apps/tauri/README.md` and `docs/validation/tauri-steps-workflow.md` document the resulting flow.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` after the final source change; the build included TypeScript and Vite. In the first packaged `./scripts/run-tauri-observation-fixture.sh --approval`, the tab list omitted Review & approve; all three steps of a prior version were selected and approved, and the disposable SQLite approval recorded `scope=all` with `["inspect","state","verify"]` in order. An initial Restart UI check exposed the prior run selection, which was fixed. In a second freshly built packaged fixture, Restart opened Steps with Select all checked, 1 of 1 available, and no prior run selected. Both fixture roots were removed after deliberate interruption (exit 130). `git diff --check` passed.
+
+Limitations: restart was verified as a fresh preparation form; the second run was not prepared. All actions used disposable synthetic fixture data.
+
+Next action: no further work required for the tab consolidation.
+
+### TAURI-035 — 2026-11-28T08:14:03Z — Private home default off
+
+Objective: leave Private home unchecked when opening Tauri run preparation.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: change the shared preparation form's initial value, format and build the macOS app, and verify a disposable prepared run records `private_home: false` unless explicitly enabled.
+
+Decision and changes: `apps/tauri/src/approval-controls.tsx` initializes the shared Private home checkbox to `false`. The form is used by both Steps and Review & approve, and its existing `prepare_run` request sends the checkbox value. `docs/validation/tauri-steps-workflow.md` records the observation.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri`; the build included TypeScript and Vite. In a packaged `./scripts/run-tauri-observation-fixture.sh --approval`, Private home opened unchecked. After reviewing the disposable version and preparing a run with the fixture cwd, the exact run settings displayed `private home false`. The fixture was interrupted after observation (exit 130), its temporary root was removed, and `git diff --check` passed.
+
+Limitations: this check prepared but did not approve or execute the disposable run. Enabling Private home remains an explicit operator choice.
+
+Next action: no further work required for this default.
+
+### TAURI-034 — 2026-11-28T08:09:13Z — default Steps selection
+
+Objective: open the Steps tab with Select all available steps checked whenever the selected version has unattempted steps.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: initialize Steps selection from the version's ordered steps, keep attempted steps filtered from approval, format and rebuild the macOS app, and verify the initial state in a disposable multi-step fixture.
+
+Decision and changes: `apps/tauri/src/approval-controls.tsx` initializes Steps mode with every ordered step ID selected. The existing available-step filter still excludes prior attempts from the selected approval scope, and a version with no available steps shows an unchecked disabled Select all control. The separate Review & approve tab retains its existing first-step default. `apps/tauri/README.md` and `docs/validation/tauri-steps-workflow.md` record the new default and UI evidence.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host; the Tauri build ran `npm run build` successfully. A disposable packaged `./scripts/run-tauri-observation-fixture.sh --approval` opened with Select all checked and 1 of 1 selected; choosing its three-step prior version showed Select all checked and 3 of 3 selected. The approval button remained disabled without review and preparation. The fixture was intentionally interrupted after observation (exit 130), and its temporary root was removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: this increment changed only the initial selection; no run was executed in the new fixture check. The preceding TAURI-033 fixture already exercised approval, execution, finish, and disclosure visibility from Steps.
+
+Next action: no further work required for the default selection; continue user-directed runbook-view refinements.
+
+### TAURI-033 — 2026-11-28T07:53:33Z — steps-first operator workflow
+
+Objective: make Steps the first runbook tab and let operators select steps, prepare and approve a run, then disclose completed results from that tab.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: reuse the existing version-bound review, prepare, approval, and fixed disclosure paths; add Select all and individual step controls to the execution-text cards; show run status and a Run history route; keep review, preparation, approval, and disclosure distinct; format, build, and test the packaged UI with a disposable fixture.
+
+Decision and changes: `apps/tauri/src/main.tsx` puts Steps first and opens it when a runbook is selected. `approval-controls.tsx` reuses the existing operator effect path in a Steps mode: Select all and per-card checkboxes choose only unattempted steps in document order; review and run preparation remain explicit; the bottom approval action dispatches the selected scope and shows live run state. An explicit Finish run action uses the same durable idempotency protocol after execution returns to awaiting approval. Only a finished run reveals the existing fixed disclosure/export component on Steps; Run history remains available for richer lifecycle and terminal controls. `steps-workflow.css` styles selection and run actions. `apps/tauri/README.md` documents the workflow, and `docs/validation/tauri-steps-workflow.md` records the packaged UI checks. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host; the Tauri build ran `npm run build` successfully. `cargo test -p hermetic-engine --test operator_socket authenticated_service_survives_frontend_disconnect_and_polls_run` passed (1 test). In disposable packaged `./scripts/run-tauri-observation-fixture.sh --approval` windows, the one-step version opened on Steps, selection toggled correctly, review and preparation succeeded, approval started the step, Finish run completed it, and exact disclosure/export controls appeared with the succeeded attempt. On a three-step fixture version, Select all checked 3 of 3 and clearing one card left 2 of 3. Fixture processes were intentionally interrupted after observation (exit 130), and their temporary roots were removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: the fixture had no paired eligible MCP client, so no snapshot was previewed or released from Steps in this pass; the reused result component's client-bound release path has separate validation. Linux and Windows UI were not tested. Selection is local to the current Steps tab instance and resets when that tab is left.
+
+Next action: consider per-step outcome badges and persistence of unapproved step selection across tab switches if operator testing shows a need; continue user-directed runbook-view refinements.
 
 ### TAURI-032 — 2026-11-28T07:31:37Z — clickable review state
 
