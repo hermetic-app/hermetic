@@ -78,8 +78,42 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-22 | Add a pinned TS/TSX formatter and a repeatable pre-handoff format check for the Tauri frontend. | Complete for the frontend source | TAURI-022. |
 | TAURI-23 | Keep runbook version selection valid when returning from management views. | Complete for local macOS bundle | TAURI-023. |
 | TAURI-24 | Make Management app-wide and move run cleanup into the runbook tabs. | Complete for local bundle; UI inspection pending | TAURI-024. |
+| TAURI-25 | Scroll to MCP configuration after pairing or showing it, and confirm revocation in a dialog. | Complete in local bundle; UI inspection pending | TAURI-025. |
+| TAURI-26 | Repair MCP client revocation confirmation in the Tauri UI. | Complete in local bundle; UI inspection pending | TAURI-026. |
 
 ## Change entries
+
+### TAURI-026 — 2026-11-28T05:47:20Z — MCP revoke confirmation repair
+
+Objective: make the Revoke selected client button reliably present a confirmation step and submit only after the operator confirms.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: replace the browser-native confirmation with an in-app accessible dialog, preserve the existing idempotent revoke effect and pending-request guard, format and build the Tauri app, and verify cancel and confirm behavior in a disposable UI if available.
+
+Decision and changes: `apps/tauri/src/client-controls.tsx` now opens a visible, keyboard-accessible in-app confirmation before revoking the selected client; Cancel and Escape close it without sending an effect, and the final Revoke client button alone starts the existing idempotent request. The same in-app confirmation replaces `window.confirm` when clearing an inspected pending client request, so that path can unblock a disabled revoke button. A nearby note explains the pending-request lock. `client-confirmation.css` styles the modal overlay, and the Tauri README records the behavior. The exact revoke effect, credential handling, and service authorization are unchanged. The reported no-op may have been caused by the browser-native confirmation or by an unresolved pending request; the live window was unavailable to distinguish them.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host; `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. Interactive cancel/confirm testing was not run because the native computer-use connection returned `Sky Computer Use native pipe startup failed`. No real client was revoked during verification.
+
+Next action: quit any running app instance, open the rebuilt bundle, and verify the dialog opens, Cancel/Escape leave the client active, and the final Revoke client action works in a disposable fixture. If the button is disabled, reconcile the pending request shown above it first.
+
+
+
+### TAURI-025 — 2026-11-28T05:41:05Z — MCP client setup and revoke flow
+
+Objective: reveal the configuration block automatically after pairing or showing an existing client's configuration, and replace the revoke checkbox with a confirmation dialog.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: update the MCP client panel only, keep the existing effect and credential boundaries, format TSX, rebuild the macOS app, and verify the presentation and cancellation path where UI access is available.
+
+Decision and changes: `apps/tauri/src/client-controls.tsx` attaches a ref to the conditional Configuration section and scrolls it into view after a successful configuration read, covering both automatic display after pairing and the Show configuration button. It removes the revoke checkbox; the revoke button now asks for an explicit confirmation naming the selected client and consequences before beginning the existing idempotent revoke effect. The Tauri README describes the behavior. No service, credential, or grant contract changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `git diff --check` passed. The rebuilt bundle is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. Interactive scrolling and cancellation were not inspected because the native computer-use connection returned `Sky Computer Use native pipe startup failed`. No client was paired or revoked during verification.
+
+Next action: reopen the rebuilt app to inspect Show configuration scrolling and dialog cancellation. Pairing and revocation can be exercised in the disposable environment fixture before release validation.
+
+
 
 ### TAURI-024 — 2026-11-28T04:51:36Z — app settings and run cleanup navigation
 

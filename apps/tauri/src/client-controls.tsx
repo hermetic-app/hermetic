@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./client-controls.css";
+import "./client-confirmation.css";
 
 type Project = { id: string; name: string };
 type Client = {
@@ -22,6 +23,7 @@ type Effect =
   | { type: "revoke_client"; client_id: string };
 type Pending = { key: string; label: string; request: Effect };
 type Envelope = { ok: boolean; data?: unknown; error?: string };
+type Confirmation = { type: "revoke"; client: Client } | { type: "clear_pending" };
 
 const prefix = "hermetic.pendingClientEffect.v1:";
 const read = <T,>(request: object) => invoke<T>("operator_read", { request });
@@ -49,7 +51,10 @@ export function ClientControls({ projects }: { projects: Project[] }) {
   const [newGrants, setNewGrants] = useState<string[]>([]);
   const [grants, setGrants] = useState<string[]>([]);
   const [setup, setSetup] = useState<Setup | null>(null);
-  const [revokeConfirmed, setRevokeConfirmed] = useState(false);
+  const configurationRef = useRef<HTMLDivElement>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmActionRef = useRef<HTMLButtonElement>(null);
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
   const [pending, setPending] = useState<Pending | null>(savedPending);
   const [inspectedPending, setInspectedPending] = useState(false);
   const [busy, setBusy] = useState(false);
@@ -72,7 +77,6 @@ export function ClientControls({ projects }: { projects: Project[] }) {
         list.find((client) => !client.revoked);
       setClientId(chosen?.id ?? "");
       setGrants(chosen?.project_ids ?? []);
-      setRevokeConfirmed(false);
       return true;
     } catch (reason) {
       setStatus(`Client list unavailable: ${errorText(reason)}`);
@@ -90,14 +94,23 @@ export function ClientControls({ projects }: { projects: Project[] }) {
     addEventListener("storage", update);
     return () => removeEventListener("storage", update);
   }, []);
+  useEffect(() => {
+    if (setup) configurationRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [setup]);
+  useEffect(() => {
+    if (!confirmation) return;
+    const previousFocus = document.activeElement;
+    confirmCancelRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [confirmation]);
 
   async function showSetup(id: string) {
     try {
       const result = await read<Setup>({ type: "client_configuration", client_id: id });
       setSetup(result);
-      setStatus(
-        "Configuration paths loaded. The credential contents remain in the owner-only file.",
-      );
+      setStatus("Client has been paired.");
     } catch (reason) {
       setSetup(null);
       setStatus(`Client configuration unavailable: ${errorText(reason)}`);
@@ -167,6 +180,24 @@ export function ClientControls({ projects }: { projects: Project[] }) {
     }
   }
 
+  function handleConfirmationKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setConfirmation(null);
+    } else if (event.key === "Tab") {
+      if (confirmActionRef.current?.disabled) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      } else if (event.shiftKey && document.activeElement === confirmCancelRef.current) {
+        event.preventDefault();
+        confirmActionRef.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === confirmActionRef.current) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      }
+    }
+  }
+
   async function inspectPending() {
     if (await load()) {
       setInspectedPending(true);
@@ -177,14 +208,7 @@ export function ClientControls({ projects }: { projects: Project[] }) {
   }
 
   function clearAfterInspection() {
-    if (
-      !pending ||
-      !inspectedPending ||
-      !window.confirm(
-        "You inspected current client grants. A lost reply may already have changed access. Clear this request and allow a new one?",
-      )
-    )
-      return;
+    if (!pending || !inspectedPending) return;
     localStorage.removeItem(prefix + pending.key);
     setPending(savedPending());
     setInspectedPending(false);
@@ -227,7 +251,10 @@ export function ClientControls({ projects }: { projects: Project[] }) {
             <button disabled={busy} onClick={() => void inspectPending()}>
               Inspect current clients
             </button>
-            <button disabled={busy || !inspectedPending} onClick={clearAfterInspection}>
+            <button
+              disabled={busy || !inspectedPending}
+              onClick={() => setConfirmation({ type: "clear_pending" })}
+            >
               Clear after inspection
             </button>
           </div>
@@ -293,7 +320,6 @@ export function ClientControls({ projects }: { projects: Project[] }) {
               setClientId(next?.id ?? "");
               setGrants(next?.project_ids ?? []);
               setSetup(null);
-              setRevokeConfirmed(false);
             }}
           >
             <option value="">Choose a client</option>
@@ -344,35 +370,73 @@ export function ClientControls({ projects }: { projects: Project[] }) {
               Revocation rejects future requests and removes the managed credential file. Live runs
               continue.
             </p>
-            <label className="client-check">
-              <input
-                type="checkbox"
-                checked={revokeConfirmed}
-                disabled={locked}
-                onChange={(event) => setRevokeConfirmed(event.target.checked)}
-              />{" "}
-              Revoke {selected.display_name}
-            </label>
             <button
               className="danger"
-              disabled={locked || !revokeConfirmed}
-              onClick={() =>
-                begin({ type: "revoke_client", client_id: selected.id }, "Revoke client")
-              }
+              disabled={locked}
+              onClick={() => setConfirmation({ type: "revoke", client: selected })}
             >
               Revoke selected client
             </button>
+            {pending && <p>Resolve the pending client request above before revoking.</p>}
           </>
         )}
       </div>
       {setup && (
-        <div className="client-section">
+        <div className="client-section" ref={configurationRef}>
           <h3>Configuration for {setup.client.display_name}</h3>
           <p>
             Add this configuration to the intended MCP client. Paths reveal no credential bytes.
             Keep the credential file private and do not copy its contents.
           </p>
           <pre>{configuration}</pre>
+        </div>
+      )}
+      {confirmation && (
+        <div className="client-confirm-backdrop">
+          <div
+            className="client-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="client-confirm-title"
+            aria-describedby="client-confirm-description"
+            onKeyDown={handleConfirmationKeyDown}
+          >
+            <h3 id="client-confirm-title">
+              {confirmation.type === "revoke"
+                ? `Revoke ${confirmation.client.display_name}?`
+                : "Clear unresolved client request?"}
+            </h3>
+            <p id="client-confirm-description">
+              {confirmation.type === "revoke"
+                ? "Future MCP requests will be rejected and this client's managed credential file will be removed. Live runs will continue. Previously received information cannot be retracted."
+                : "A lost reply may already have changed access. You inspected current client grants; clearing this request permits a new one without retrying the old effect."}
+            </p>
+            <div className="client-actions">
+              <button ref={confirmCancelRef} onClick={() => setConfirmation(null)}>
+                Cancel
+              </button>
+              <button
+                ref={confirmActionRef}
+                className="danger"
+                disabled={
+                  confirmation.type === "revoke"
+                    ? locked || selected?.id !== confirmation.client.id
+                    : busy || !pending || !inspectedPending
+                }
+                onClick={() => {
+                  const action = confirmation;
+                  setConfirmation(null);
+                  if (action.type === "revoke") {
+                    begin({ type: "revoke_client", client_id: action.client.id }, "Revoke client");
+                  } else {
+                    clearAfterInspection();
+                  }
+                }}
+              >
+                {confirmation.type === "revoke" ? "Revoke client" : "Clear request"}
+              </button>
+            </div>
+          </div>
         </div>
       )}
     </section>

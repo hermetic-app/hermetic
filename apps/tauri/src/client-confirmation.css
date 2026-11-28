@@ -1,0 +1,23 @@
+.client-confirm-backdrop {
+  position: fixed;
+  inset: 0;
+  z-index: 100;
+  display: grid;
+  place-items: center;
+  padding: 24px;
+  background: rgb(5 12 9 / 75%);
+}
+
+.client-confirm-dialog {
+  width: min(460px, 100%);
+  padding: 24px;
+  border: 1px solid #78977f;
+  border-radius: 9px;
+  background: #203027;
+  box-shadow: 0 20px 60px rgb(0 0 0 / 45%);
+}
+
+.client-confirm-dialog .client-actions {
+  justify-content: flex-end;
+  margin-bottom: 0;
+}
