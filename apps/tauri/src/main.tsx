@@ -2,6 +2,7 @@ import React, { useEffect, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
+import "./management-layout.css";
 import "./selects.css";
 import "./sidebar.css";
 import "./run-observations.css";
@@ -623,11 +624,11 @@ function App() {
                 <EnvironmentControls key={projectId} projectId={projectId} />
               </div>
             ) : tab === "clients" && projectId ? (
-              <div className="reader-body">
+              <div className="reader-body management-reader-body">
                 <ClientControls key={projectId} projects={projects} projectId={projectId} />
               </div>
             ) : tab === "retention" && projectId ? (
-              <div className="reader-body">
+              <div className="reader-body management-reader-body">
                 <RetentionControls key={projectId} projectId={projectId} />
               </div>
             ) : (

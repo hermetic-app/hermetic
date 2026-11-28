@@ -357,8 +357,6 @@ export function RetentionControls({ projectId }: { projectId: string }) {
   const selectedRun = runs.find((run) => run.id === runId);
   return (
     <section className="retention-panel" aria-label="Retention and cleanup">
-      <div className="eyebrow">LOCAL RETENTION</div>
-      <h2>Retention and cleanup</h2>
       <p>
         Policy limits show pressure and may pause new work; they never delete automatically. Cleanup
         needs a fresh dependency plan and a separate confirmation.

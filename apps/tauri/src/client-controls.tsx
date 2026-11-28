@@ -222,8 +222,6 @@ export function ClientControls({
 
   return (
     <section className="client-panel" aria-label="MCP clients">
-      <div className="eyebrow">LOCAL MCP ACCESS</div>
-      <h2>Client installations</h2>
       <p>
         Pair each installation with an exact project grant. The service stores its high-entropy
         credential in an owner-only file. The setup shown here contains paths, never credential
