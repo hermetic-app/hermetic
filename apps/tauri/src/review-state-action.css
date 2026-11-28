@@ -1,0 +1,33 @@
+.review-state-action {
+  border: 0;
+  cursor: pointer;
+  text-align: left;
+}
+
+.review-state-action:hover:not(:disabled) {
+  background: #514937;
+  color: #f4dfb1;
+}
+
+.review-state-action:disabled {
+  cursor: default;
+  opacity: 1;
+}
+
+.review-state-status {
+  margin-top: 12px;
+  color: #f4bab1;
+  font-size: 11px;
+  line-height: 1.5;
+}
+
+.review-state-status button {
+  display: block;
+  margin-top: 7px;
+  padding: 0;
+  border: 0;
+  background: none;
+  color: #bce7c0;
+  font-size: inherit;
+  text-decoration: underline;
+}

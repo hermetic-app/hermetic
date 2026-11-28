@@ -85,8 +85,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-29 | Remove the obsolete Operator prototype footer from the right inspector. | Complete in local bundle | TAURI-029. |
 | TAURI-30 | Move Environments into a Project settings sidebar section below Runbooks. | Complete in local bundle; UI inspection pending | TAURI-030. |
 | TAURI-31 | Distinguish the current sidebar view from selected project and session context. | Complete in local bundle; UI inspection pending | TAURI-031. |
+| TAURI-32 | Let the right inspector review-state badge mark the inspected version reviewed. | Complete in local bundle and disposable UI | TAURI-032 and [review validation](docs/validation/tauri-review-approval.md). |
 
 ## Change entries
+
+### TAURI-032 — 2026-11-28T07:31:37Z — clickable review state
+
+Objective: let an operator mark the selected immutable runbook version reviewed by clicking its review-state badge in the right inspector.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: use the existing version-bound `mark_reviewed` operator effect and durable pending-key protocol, show clear pending and error states, preserve review/approval separation, format and build the Tauri app, and validate the new interaction where UI access permits.
+
+Decision and changes: `apps/tauri/src/review-state-action.tsx` makes the right-inspector badge an accessible action for an unreviewed, fully loaded selected version. It sends the same `mark_reviewed` request shape as Review & approve, including source and ordered execution hashes; it persists the exact request and idempotency key before dispatch, refuses a new request while one is unresolved, and links to the existing reconciliation controls if needed. A successful reply immediately shows the reviewed state and refreshes the durable version list. `review-state-action.css` adds button, hover, disabled, and status styles. `main.tsx` binds the action to the matching selected version and retains separate approval controls. `apps/tauri/README.md` documents the badge action, and `docs/validation/tauri-review-approval.md` records the packaged UI check.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `cargo test -p hermetic-engine --test operator_socket authenticated_service_survives_frontend_disconnect_and_polls_run` passed (1 test) with stale binding rejection and valid review. In a packaged `./scripts/run-tauri-observation-fixture.sh --approval` window, the unreviewed badge was an actionable button; after inspecting Source and Steps, clicking it changed to disabled Reviewed, and Refresh retained that state and added the version-pill checkmark. The fixture was intentionally interrupted after observation (exit 130); its temporary root was removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: the new badge's lost-reply path was not fault-injected in the packaged UI; unresolved requests use the existing durable retry/inspection controls. No real user runbook was reviewed during verification.
+
+Next action: no further work required for this review-state interaction; continue with the next runbook-view change.
 
 ### TAURI-031 — 2026-11-28T07:11:22Z — current sidebar item highlight
 

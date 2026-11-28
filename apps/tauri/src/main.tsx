@@ -15,6 +15,7 @@ import { ResultControls } from "./result-controls";
 import { ClientControls } from "./client-controls";
 import { RetentionControls } from "./retention-controls";
 import { SourceHighlight } from "./source-highlight";
+import { ReviewStateAction } from "./review-state-action";
 import appIcon from "../src-tauri/icons/icon.png";
 
 type Project = { id: string; name: string };
@@ -951,17 +952,14 @@ function App() {
               </div>
             ) : version ? (
               <>
-                <div className="inspector-block">
-                  <label>REVIEW STATE</label>
-                  <div className={`review-badge ${selectedSummary?.reviewed ? "reviewed" : ""}`}>
-                    {selectedSummary?.reviewed ? "✓ Reviewed" : "○ Not reviewed"}
-                  </div>
-                  <p>
-                    {selectedSummary?.reviewed
-                      ? "This immutable version was reviewed."
-                      : "Inspect Source and Steps, then use Review & approve to mark this exact version reviewed."}
-                  </p>
-                </div>
+                <ReviewStateAction
+                  key={version.id}
+                  version={version}
+                  reviewed={selectedSummary?.id === version.id && !!selectedSummary.reviewed}
+                  selected={version.id === versionId && selectedSummary?.id === version.id}
+                  onRefresh={() => setRefresh((value) => value + 1)}
+                  onOpenReview={() => setTab("operator")}
+                />
                 <div className="inspector-block">
                   <label>VERSION ID</label>
                   <div className="mono wrap">{version.id}</div>
