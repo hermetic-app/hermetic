@@ -80,8 +80,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-24 | Make Management app-wide and move run cleanup into the runbook tabs. | Complete for local bundle; UI inspection pending | TAURI-024. |
 | TAURI-25 | Scroll to MCP configuration after pairing or showing it, and confirm revocation in a dialog. | Complete in local bundle; UI inspection pending | TAURI-025. |
 | TAURI-26 | Repair MCP client revocation confirmation in the Tauri UI. | Complete in local bundle; UI inspection pending | TAURI-026. |
+| TAURI-27 | Allow MCP pairing without grants to existing projects. | Complete in local bundle; UI inspection pending | TAURI-027. |
 
 ## Change entries
+
+### TAURI-027 — 2026-11-28T05:57:10Z — optional existing-project grants during pairing
+
+Objective: allow a new MCP installation to pair without access to existing projects so it can create a new project through the established agent workflow.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: remove the frontend's nonempty-grants requirement, clarify the pairing copy and button label, reconcile the Tauri README and ADR, format and build the app, and verify the existing zero-grant create-project path.
+
+Decision and changes: `apps/tauri/src/client-controls.tsx` enables pairing whenever the installation name is nonempty and the form is unlocked; checked project IDs remain optional and are sent unchanged. The panel now explains zero-grant pairing and labels the action **Pair installation**. `apps/tauri/README.md` documents that a new client can create a project and receive access to it. `docs/decisions/0022-tauri-mcp-client-management.md` records optional existing-project grants and corrects its stale revocation-checkbox wording. The Rust pairing and project-creation paths already supported this behavior, so no backend change was needed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `cargo test -p hermetic-engine --test release_validation representative_agent_to_cleanup_release_flow` passed (1 test), including zero-grant pairing followed by project creation. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: interactive inspection of the rebuilt panel was unavailable because the native computer-use connection returned `Sky Computer Use native pipe startup failed`. No real MCP client was paired during verification.
+
+Next action: open the rebuilt app and confirm **Pair installation** is enabled after entering a name with no project boxes checked; the paired client should show no existing-project grants and may create its own project.
 
 ### TAURI-026 — 2026-11-28T05:47:20Z — MCP revoke confirmation repair
 

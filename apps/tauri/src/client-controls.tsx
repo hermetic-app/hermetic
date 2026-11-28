@@ -277,8 +277,8 @@ export function ClientControls({ projects }: { projects: Project[] }) {
           />
         </label>
         <p>
-          Check every project this client may inspect and submit runbooks to. Project access does
-          not release run results.
+          Optionally grant access to existing projects. A client can create a new project and
+          receives access to it. Project access does not release run results.
         </p>
         {projects.map((project) => (
           <label className="client-check" key={project.id}>
@@ -294,7 +294,7 @@ export function ClientControls({ projects }: { projects: Project[] }) {
           </label>
         ))}
         <button
-          disabled={locked || !name.trim() || !newGrants.length}
+          disabled={locked || !name.trim()}
           onClick={() =>
             begin(
               { type: "pair_client", display_name: name.trim(), project_ids: newGrants },
@@ -302,7 +302,7 @@ export function ClientControls({ projects }: { projects: Project[] }) {
             )
           }
         >
-          Pair with selected grants
+          Pair installation
         </button>
       </div>
       <div className="client-section">
