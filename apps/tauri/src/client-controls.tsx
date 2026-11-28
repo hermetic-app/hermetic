@@ -214,9 +214,7 @@ export function ClientControls({ projects }: { projects: Project[] }) {
   return (
     <section className="client-panel" aria-label="MCP clients">
       <p>
-        Pair each installation with an exact project grant. The service stores its high-entropy
-        credential in an owner-only file. The setup shown here contains paths, never credential
-        contents.
+        Pair each client with appropriate projects. The client may create new projects if asked.
       </p>
       {pending && (
         <div className="observation-alert">
@@ -339,7 +337,7 @@ export function ClientControls({ projects }: { projects: Project[] }) {
                 Save exact grants
               </button>
               <button disabled={locked} onClick={() => void showSetup(selected.id)}>
-                Show setup paths
+                Show configuration
               </button>
             </div>
             <p>
