@@ -82,8 +82,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-26 | Repair MCP client revocation confirmation in the Tauri UI. | Complete in local bundle; UI inspection pending | TAURI-026. |
 | TAURI-27 | Allow MCP pairing without grants to existing projects. | Complete in local bundle; UI inspection pending | TAURI-027. |
 | TAURI-28 | Replace the sidebar H brandmark with the app icon at the same size. | Complete in local bundle; UI inspection pending | TAURI-028. |
+| TAURI-29 | Remove the obsolete Operator prototype footer from the right inspector. | Complete in local bundle | TAURI-029. |
 
 ## Change entries
+
+### TAURI-029 — 2026-11-28T06:47:59Z — remove inspector prototype footer
+
+Objective: remove the obsolete Operator prototype section at the bottom of the right inspector.
+
+Status: complete in the local macOS bundle.
+
+Planned scope: remove the footer presentation while preserving the contextual inspector content, format and build the Tauri app, and record the result.
+
+Decision and changes: removed the static `scope-note` footer from `apps/tauri/src/main.tsx`. The right inspector still shows its contextual version metadata or management guidance, and empty space remains below when there is no more content.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: no live UI inspection was performed for this removal. The unused legacy `.scope-note` rule remains in the compact `style.css` source and has no matching element.
+
+Next action: no further work required for this footer removal.
 
 ### TAURI-028 — 2026-11-28T06:38:41Z — sidebar app icon brandmark
 

@@ -970,15 +970,6 @@ function App() {
             ) : (
               <p className="inspector-empty">Select a version to inspect its stored metadata.</p>
             )}
-            <div className="scope-note">
-              Operator prototype
-              <br />
-              <span>
-                Review, approval, manual terminal input, lifecycle controls, environment editing,
-                client pairing, and result disclosure/export use the shared Rust service. Confirmed
-                retention and cleanup use the shared Rust service.
-              </span>
-            </div>
           </aside>
         </div>
       </main>
