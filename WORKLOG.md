@@ -81,8 +81,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-25 | Scroll to MCP configuration after pairing or showing it, and confirm revocation in a dialog. | Complete in local bundle; UI inspection pending | TAURI-025. |
 | TAURI-26 | Repair MCP client revocation confirmation in the Tauri UI. | Complete in local bundle; UI inspection pending | TAURI-026. |
 | TAURI-27 | Allow MCP pairing without grants to existing projects. | Complete in local bundle; UI inspection pending | TAURI-027. |
+| TAURI-28 | Replace the sidebar H brandmark with the app icon at the same size. | Complete in local bundle; UI inspection pending | TAURI-028. |
 
 ## Change entries
+
+### TAURI-028 — 2026-11-28T06:38:41Z — sidebar app icon brandmark
+
+Objective: replace the Tauri sidebar's text H mark with the existing bundled app icon while preserving its 37 × 37 px footprint and dark-sidebar presentation.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: reuse the checked-in icon PNG in the frontend, keep the existing brand alignment and corner radius, format and build the macOS app, and verify the rendered asset where UI access is available. Preserve the unrelated in-progress retention-panel edit.
+
+Decision and changes: `apps/tauri/src/main.tsx` uses the checked-in Tauri application icon as a decorative image beside the Hermetic name. `apps/tauri/src/sidebar.css` gives it the prior 37 × 37 px footprint and 10 px corner radius. The original red seal and warm paper colours were retained; inverting the image would alter the application artwork and reduce its contrast as a recognizable seal. The pre-existing uncommitted change to `retention-controls.tsx` was left intact.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. Vite emitted `dist/assets/icon-B-0ciV0X.png` from the checked-in icon; the rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. `git diff --check` passed.
+
+Limitations: native UI inspection was unavailable because Computer Use reported `Sky Computer Use native pipe startup failed`. The package build completed, but the icon's appearance in the running app has not been visually checked here.
+
+Next action: inspect the rebuilt sidebar in the app; if the full icon reads too small at 37 px, adjust the visual crop while retaining the outer 37 px footprint.
 
 ### TAURI-027 — 2026-11-28T05:57:10Z — optional existing-project grants during pairing
 

@@ -15,6 +15,7 @@ import { ResultControls } from "./result-controls";
 import { ClientControls } from "./client-controls";
 import { RetentionControls } from "./retention-controls";
 import { SourceHighlight } from "./source-highlight";
+import appIcon from "../src-tauri/icons/icon.png";
 
 type Project = { id: string; name: string };
 type Session = { id: string; title: string };
@@ -457,7 +458,7 @@ function App() {
     <div className="app-shell">
       <aside className="sidebar">
         <div className="brand">
-          <span className="brand-mark">H</span>
+          <img className="brand-icon" src={appIcon} alt="" />
           <div>
             <strong>Hermetic</strong>
             <small>Operator prototype</small>

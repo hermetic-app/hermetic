@@ -423,10 +423,6 @@ export function RetentionControls(props: RetentionView) {
               {pressure.automatic_deletion ? "yes" : "no"}
             </p>
           )}
-          <p>
-            1 MB = 1,000,000 bytes. Displayed sizes round up to whole MB; amounts below 1 MB show as
-            &lt;1 MB. Existing limits keep their exact byte values until edited.
-          </p>
           <div className="retention-fields">
             <label>
               Maximum age in days, blank for none

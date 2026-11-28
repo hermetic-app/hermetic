@@ -4,6 +4,14 @@
   flex: none;
 }
 
+.brand-icon {
+  display: block;
+  width: 37px;
+  height: 37px;
+  flex: none;
+  border-radius: 10px;
+}
+
 .sidebar-primary {
   flex: 1;
   min-height: 0;
