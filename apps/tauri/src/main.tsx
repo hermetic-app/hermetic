@@ -461,7 +461,7 @@ function App() {
           <img className="brand-icon" src={appIcon} alt="" />
           <div>
             <strong>Hermetic</strong>
-            <small>Operator prototype</small>
+            <small>Review · Approve · Run</small>
           </div>
         </div>
         <nav className="sidebar-primary" aria-label="Projects and runbooks">
