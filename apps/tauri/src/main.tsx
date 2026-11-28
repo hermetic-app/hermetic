@@ -5,6 +5,7 @@ import "./style.css";
 import "./management-layout.css";
 import "./selects.css";
 import "./sidebar.css";
+import "./runbook-tabs.css";
 import "./run-observations.css";
 import "./approval-controls.css";
 import { ApprovalControls } from "./approval-controls";
@@ -307,7 +308,15 @@ function App() {
   const [runId, setRunId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<
-    "source" | "changes" | "steps" | "runs" | "operator" | "environments" | "clients" | "retention"
+    | "source"
+    | "changes"
+    | "steps"
+    | "runs"
+    | "operator"
+    | "cleanup"
+    | "environments"
+    | "clients"
+    | "retention"
   >("source");
 
   useEffect(() => {
@@ -441,6 +450,8 @@ function App() {
   const selectedRunbook = runbooks.find((item) => item.id === runbookId);
   const selectedSummary = versions.find((item) => item.id === versionId);
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
+  const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
+  const managementView = tab === "clients" || tab === "retention";
 
   return (
     <div className="app-shell">
@@ -460,7 +471,7 @@ function App() {
             {projects.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row ${item.id === projectId ? "selected" : ""}`}
+                className={`nav-row ${item.id === projectId && !managementView ? "selected" : ""}`}
                 onClick={() => {
                   if (item.id !== projectId) {
                     setProjectId(item.id);
@@ -497,7 +508,7 @@ function App() {
             {sessions.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row indent ${item.id === sessionId ? "selected" : ""}`}
+                className={`nav-row indent ${item.id === sessionId && !managementView ? "selected" : ""}`}
                 onClick={() => {
                   if (item.id !== sessionId) {
                     setSessionId(item.id);
@@ -521,7 +532,7 @@ function App() {
             {runbooks.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row indent ${item.id === runbookId ? "selected" : ""}`}
+                className={`nav-row indent ${item.id === runbookId && !managementView ? "selected" : ""}`}
                 onClick={() => {
                   if (item.id !== runbookId) {
                     setRunbookId(item.id);
@@ -541,25 +552,23 @@ function App() {
             ))}
           </div>
         </nav>
-        {projectId && (
-          <nav className="sidebar-secondary" aria-label="Management">
-            <div className="section-heading">MANAGEMENT</div>
-            <button
-              className={`nav-row ${tab === "clients" ? "selected" : ""}`}
-              onClick={() => setTab("clients")}
-            >
-              <span className="nav-symbol">◈</span>
-              <span>MCP clients</span>
-            </button>
-            <button
-              className={`nav-row ${tab === "retention" ? "selected" : ""}`}
-              onClick={() => setTab("retention")}
-            >
-              <span className="nav-symbol">◷</span>
-              <span>Retention</span>
-            </button>
-          </nav>
-        )}
+        <nav className="sidebar-secondary" aria-label="Management">
+          <div className="section-heading">MANAGEMENT</div>
+          <button
+            className={`nav-row ${tab === "clients" ? "selected" : ""}`}
+            onClick={() => setTab("clients")}
+          >
+            <span className="nav-symbol">◈</span>
+            <span>MCP clients</span>
+          </button>
+          <button
+            className={`nav-row ${tab === "retention" ? "selected" : ""}`}
+            onClick={() => setTab("retention")}
+          >
+            <span className="nav-symbol">◷</span>
+            <span>Retention</span>
+          </button>
+        </nav>
         <div className="sidebar-footer">
           <span className={`status-dot ${error || runOffline ? "offline" : ""}`} />
           {error || runOffline ? "Service unavailable" : "Local service connected"}
@@ -569,11 +578,20 @@ function App() {
       <main className="main">
         <header className="topbar">
           <div className="breadcrumbs">
-            {selectedProject?.name ?? "Project"}
-            <span>/</span>
-            {selectedSession?.title ?? "Session"}
-            <span>/</span>
-            <strong>{selectedRunbook?.title ?? "Runbook"}</strong>
+            {managementView ? (
+              <>
+                Application <span>/</span> Management <span>/</span>{" "}
+                <strong>{tab === "clients" ? "MCP clients" : "Retention"}</strong>
+              </>
+            ) : (
+              <>
+                {selectedProject?.name ?? "Project"}
+                <span>/</span>
+                {selectedSession?.title ?? "Session"}
+                <span>/</span>
+                <strong>{selectedRunbook?.title ?? "Runbook"}</strong>
+              </>
+            )}
           </div>
           <button className="refresh" onClick={() => setRefresh((value) => value + 1)}>
             ↻ <span>Refresh</span>
@@ -597,10 +615,12 @@ function App() {
                 {tab === "environments"
                   ? "RUN CONFIGURATION"
                   : tab === "clients"
-                    ? "MCP ACCESS"
+                    ? "APP SETTINGS"
                     : tab === "retention"
-                      ? "LOCAL HISTORY"
-                      : "IMMUTABLE REVIEW"}
+                      ? "APP SETTINGS"
+                      : tab === "cleanup"
+                        ? "RUN HISTORY"
+                        : "IMMUTABLE REVIEW"}
               </div>
               <h1>
                 {tab === "environments"
@@ -608,28 +628,30 @@ function App() {
                   : tab === "clients"
                     ? "Client installations"
                     : tab === "retention"
-                      ? "Retention and cleanup"
+                      ? "Retention policy"
                       : (selectedRunbook?.title ?? "Select a runbook")}
               </h1>
-              <div className="reader-subtitle">
-                {tab === "environments" || tab === "clients" || tab === "retention"
-                  ? (selectedProject?.name ?? "Select a project")
-                  : version
-                    ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}`
-                    : "Choose a project and runbook to inspect its history."}
-              </div>
+              {!managementView && (
+                <div className="reader-subtitle">
+                  {tab === "environments"
+                    ? (selectedProject?.name ?? "Select a project")
+                    : version
+                      ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}`
+                      : "Choose a project and runbook to inspect its history."}
+                </div>
+              )}
             </div>
             {tab === "environments" && projectId ? (
               <div className="reader-body">
                 <EnvironmentControls key={projectId} projectId={projectId} />
               </div>
-            ) : tab === "clients" && projectId ? (
+            ) : tab === "clients" ? (
               <div className="reader-body management-reader-body">
-                <ClientControls key={projectId} projects={projects} projectId={projectId} />
+                <ClientControls projects={projects} />
               </div>
-            ) : tab === "retention" && projectId ? (
+            ) : tab === "retention" ? (
               <div className="reader-body management-reader-body">
-                <RetentionControls key={projectId} projectId={projectId} />
+                <RetentionControls view="settings" />
               </div>
             ) : (
               version && (
@@ -682,6 +704,12 @@ function App() {
                       onClick={() => setTab("operator")}
                     >
                       Review &amp; approve
+                    </button>
+                    <button
+                      className={tab === "cleanup" ? "active" : ""}
+                      onClick={() => setTab("cleanup")}
+                    >
+                      Cleanup
                     </button>
                   </div>
                   <div className="reader-body">
@@ -805,6 +833,37 @@ function App() {
                         onSelectRun={setRunId}
                       />
                     )}
+                    {tab === "cleanup" && (
+                      <>
+                        <div className="content-note">
+                          Select a run from this runbook, then inspect its exact cleanup plan.
+                        </div>
+                        {runbookRuns.length ? (
+                          <div className="run-list">
+                            {runbookRuns.map((run) => (
+                              <button
+                                key={run.id}
+                                className={`run-row ${run.id === cleanupRunId ? "active" : ""}`}
+                                onClick={() => setRunId(run.id)}
+                              >
+                                <span className="run-id">{short(run.id)}</span>
+                                <span>{run.lifecycle}</span>
+                                <small>{date(run.created_at)}</small>
+                                <span>›</span>
+                              </button>
+                            ))}
+                          </div>
+                        ) : (
+                          <div className="empty-panel">No runs recorded for this runbook.</div>
+                        )}
+                        <RetentionControls
+                          key={`${projectId}:${cleanupRunId}`}
+                          view="cleanup"
+                          projectId={projectId}
+                          runId={cleanupRunId}
+                        />
+                      </>
+                    )}
                   </div>
                 </>
               )
@@ -828,8 +887,10 @@ function App() {
                   : tab === "clients"
                     ? "Client boundary"
                     : tab === "retention"
-                      ? "Cleanup boundary"
-                      : "Version details"}
+                      ? "Retention policy"
+                      : tab === "cleanup"
+                        ? "Cleanup boundary"
+                        : "Version details"}
               </h2>
             </div>
             {tab === "environments" ? (
@@ -853,9 +914,17 @@ function App() {
               <div className="inspector-block">
                 <label>AUTHORITY</label>
                 <p>
-                  Retention limits never delete automatically. Every cleanup needs a current
-                  dependency preview and a separate confirmation bound to its plan digest. The Rust
-                  service protects active runs and records resumable deletion jobs.
+                  These limits apply across the application and never delete automatically. Run
+                  cleanup is available from each runbook's Cleanup tab.
+                </p>
+              </div>
+            ) : tab === "cleanup" ? (
+              <div className="inspector-block">
+                <label>AUTHORITY</label>
+                <p>
+                  Every cleanup needs a current dependency preview and a separate confirmation bound
+                  to its plan digest. The Rust service protects active runs and records resumable
+                  deletion jobs.
                 </p>
               </div>
             ) : version ? (

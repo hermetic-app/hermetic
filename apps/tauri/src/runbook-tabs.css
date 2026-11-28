@@ -1,0 +1,8 @@
+.tabs {
+  overflow-x: auto;
+}
+
+.tabs button {
+  flex: none;
+  white-space: nowrap;
+}

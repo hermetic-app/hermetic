@@ -42,17 +42,11 @@ function savedPending(): Pending | null {
   return null;
 }
 
-export function ClientControls({
-  projects,
-  projectId,
-}: {
-  projects: Project[];
-  projectId: string;
-}) {
+export function ClientControls({ projects }: { projects: Project[] }) {
   const [clients, setClients] = useState<Client[]>([]);
   const [clientId, setClientId] = useState("");
   const [name, setName] = useState("");
-  const [newGrants, setNewGrants] = useState<string[]>([projectId]);
+  const [newGrants, setNewGrants] = useState<string[]>([]);
   const [grants, setGrants] = useState<string[]>([]);
   const [setup, setSetup] = useState<Setup | null>(null);
   const [revokeConfirmed, setRevokeConfirmed] = useState(false);
@@ -89,9 +83,6 @@ export function ClientControls({
   useEffect(() => {
     void load();
   }, []);
-  useEffect(() => {
-    setNewGrants((current) => (current.length ? current : [projectId]));
-  }, [projectId]);
   useEffect(() => {
     const update = (event: StorageEvent) => {
       if (event.key?.startsWith(prefix)) setPending(savedPending());
@@ -139,7 +130,7 @@ export function ClientControls({
       await load(nextId);
       if (effect.request.type === "pair_client" && pairedId) {
         setName("");
-        setNewGrants([projectId]);
+        setNewGrants([]);
         await showSetup(pairedId);
       } else if (effect.request.type === "revoke_client") {
         setSetup(null);
@@ -286,7 +277,7 @@ export function ClientControls({
             )
           }
         >
-          Pair with selected project access
+          Pair with selected grants
         </button>
       </div>
       <div className="client-section">

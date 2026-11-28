@@ -77,8 +77,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-21 | Increase select control text size slightly throughout the Tauri reader. | Complete for local macOS bundle | TAURI-021. |
 | TAURI-22 | Add a pinned TS/TSX formatter and a repeatable pre-handoff format check for the Tauri frontend. | Complete for the frontend source | TAURI-022. |
 | TAURI-23 | Keep runbook version selection valid when returning from management views. | Complete for local macOS bundle | TAURI-023. |
+| TAURI-24 | Make Management app-wide and move run cleanup into the runbook tabs. | Complete for local bundle; UI inspection pending | TAURI-024. |
 
 ## Change entries
+
+### TAURI-024 — 2026-11-28T04:51:36Z — app settings and run cleanup navigation
+
+Objective: remove selected-project context from Management, keep Retention there for app-wide policy and pressure, and place per-run cleanup after Review & approve in the runbook tab bar.
+
+Status: complete for the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: decouple MCP client pairing defaults from the selected project, split Retention's settings and cleanup presentations while preserving durable effect recovery, add a run-scoped cleanup tab, update docs, format TypeScript, and verify the frontend and macOS bundle. Backend requests and deletion authority stay unchanged.
+
+Decision and changes: `apps/tauri/src/main.tsx` always shows Management, replaces project breadcrumbs and subtitles with application context in MCP clients and Retention, removes their project-keyed mounting, and adds Cleanup after Review & approve. Cleanup lists only runs for the selected runbook and passes the selected run to the existing Retention flow. `apps/tauri/src/client-controls.tsx` starts new client grants empty rather than preselecting the viewed project; operators still choose exact project grants. `apps/tauri/src/retention-controls.tsx` presents global policy/pressure only in Management and run-specific preview, confirmation, and durable job recovery in Cleanup. It retains the existing effect key and project job storage formats, lets an uncertain cleanup be reconciled from a Cleanup tab in the same project even if the run is no longer listed, and labels the remembered job as project-wide. `runbook-tabs.css` makes the expanded tab bar horizontally scrollable. The Tauri README now describes the navigation and fixture procedures. No Rust service or deletion contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host; the Tauri build ran the TypeScript check and Vite production build. An earlier standalone `npm run build` and `git diff --check` also passed. The rebuilt bundle is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. Interactive navigation and a cleanup preview were not run: the native computer-use connection repeatedly returned `Sky Computer Use native pipe startup failed`. No cleanup confirmation or policy/client mutation was performed during verification.
+
+Next action: open the rebuilt app and inspect Management breadcrumbs, explicit client grants, and the Cleanup tab for a runbook with a finished run. The cleanup preview and uncertain-reply recovery still need UI validation in a disposable fixture before a release claim.
+
+
 
 ### TAURI-023 — 2026-11-28T03:09:48Z — runbook reselect loading repair
 
