@@ -453,6 +453,14 @@ function App() {
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
   const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
   const managementView = tab === "clients" || tab === "retention";
+  const currentSidebarItem =
+    managementView || tab === "environments"
+      ? tab
+      : runbookId
+        ? "runbook"
+        : sessionId
+          ? "session"
+          : "project";
 
   return (
     <div className="app-shell">
@@ -464,7 +472,7 @@ function App() {
             <small>Review · Approve · Run</small>
           </div>
         </div>
-        <nav className="sidebar-primary" aria-label="Projects and runbooks">
+        <nav className="sidebar-primary" aria-label="Project navigation">
           <div className="sidebar-section">
             <div className="section-heading">
               PROJECTS <span>{projects.length}</span>
@@ -472,7 +480,10 @@ function App() {
             {projects.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row ${item.id === projectId && !managementView ? "selected" : ""}`}
+                className={`nav-row ${item.id === projectId && !managementView ? "selected" : ""} ${item.id === projectId && currentSidebarItem === "project" ? "current" : ""}`}
+                aria-current={
+                  item.id === projectId && currentSidebarItem === "project" ? "page" : undefined
+                }
                 onClick={() => {
                   if (item.id !== projectId) {
                     setProjectId(item.id);
@@ -491,17 +502,6 @@ function App() {
             ))}
             {!projects.length && !error && <div className="small-empty">No projects found</div>}
           </div>
-          {projectId && (
-            <div className="sidebar-section">
-              <button
-                className={`nav-row ${tab === "environments" ? "selected" : ""}`}
-                onClick={() => setTab("environments")}
-              >
-                <span className="nav-symbol">◇</span>
-                <span>Environments</span>
-              </button>
-            </div>
-          )}
           <div className="sidebar-section">
             <div className="section-heading">
               SESSIONS <span>{sessions.length}</span>
@@ -509,7 +509,10 @@ function App() {
             {sessions.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row indent ${item.id === sessionId && !managementView ? "selected" : ""}`}
+                className={`nav-row indent ${item.id === sessionId && !managementView ? "selected" : ""} ${item.id === sessionId && currentSidebarItem === "session" ? "current" : ""}`}
+                aria-current={
+                  item.id === sessionId && currentSidebarItem === "session" ? "page" : undefined
+                }
                 onClick={() => {
                   if (item.id !== sessionId) {
                     setSessionId(item.id);
@@ -533,7 +536,10 @@ function App() {
             {runbooks.map((item) => (
               <button
                 key={item.id}
-                className={`nav-row indent ${item.id === runbookId && !managementView ? "selected" : ""}`}
+                className={`nav-row indent ${item.id === runbookId && !managementView ? "selected" : ""} ${item.id === runbookId && currentSidebarItem === "runbook" ? "current" : ""}`}
+                aria-current={
+                  item.id === runbookId && currentSidebarItem === "runbook" ? "page" : undefined
+                }
                 onClick={() => {
                   if (item.id !== runbookId) {
                     setRunbookId(item.id);
@@ -552,18 +558,33 @@ function App() {
               </button>
             ))}
           </div>
+          {projectId && (
+            <div className="sidebar-section">
+              <div className="section-heading">PROJECT SETTINGS</div>
+              <button
+                className={`nav-row ${tab === "environments" ? "selected current" : ""}`}
+                aria-current={tab === "environments" ? "page" : undefined}
+                onClick={() => setTab("environments")}
+              >
+                <span className="nav-symbol">◇</span>
+                <span>Environments</span>
+              </button>
+            </div>
+          )}
         </nav>
         <nav className="sidebar-secondary" aria-label="Management">
           <div className="section-heading">MANAGEMENT</div>
           <button
-            className={`nav-row ${tab === "clients" ? "selected" : ""}`}
+            className={`nav-row ${tab === "clients" ? "selected current" : ""}`}
+            aria-current={tab === "clients" ? "page" : undefined}
             onClick={() => setTab("clients")}
           >
             <span className="nav-symbol">◈</span>
             <span>MCP clients</span>
           </button>
           <button
-            className={`nav-row ${tab === "retention" ? "selected" : ""}`}
+            className={`nav-row ${tab === "retention" ? "selected current" : ""}`}
+            aria-current={tab === "retention" ? "page" : undefined}
             onClick={() => setTab("retention")}
           >
             <span className="nav-symbol">◷</span>

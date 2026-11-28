@@ -83,8 +83,42 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-27 | Allow MCP pairing without grants to existing projects. | Complete in local bundle; UI inspection pending | TAURI-027. |
 | TAURI-28 | Replace the sidebar H brandmark with the app icon at the same size. | Complete in local bundle; UI inspection pending | TAURI-028. |
 | TAURI-29 | Remove the obsolete Operator prototype footer from the right inspector. | Complete in local bundle | TAURI-029. |
+| TAURI-30 | Move Environments into a Project settings sidebar section below Runbooks. | Complete in local bundle; UI inspection pending | TAURI-030. |
+| TAURI-31 | Distinguish the current sidebar view from selected project and session context. | Complete in local bundle; UI inspection pending | TAURI-031. |
 
 ## Change entries
+
+### TAURI-031 — 2026-11-28T07:11:22Z — current sidebar item highlight
+
+Objective: subtly lighten the current sidebar item while retaining the selected project, session, and runbook context.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: identify the current navigation item from the visible view, style it separately from selected ancestors, format TSX, build the macOS app, and record verification. Preserve existing in-progress sidebar changes.
+
+Decision and changes: `apps/tauri/src/main.tsx` derives one current sidebar item from the management tab, Environments tab, or deepest selected project/session/runbook. Existing `selected` classes still show the navigation ancestry; only the current row also receives `current` and `aria-current="page"`. `apps/tauri/src/sidebar.css` makes the current selected row subtly lighter (`#416049` versus the existing selected `#324a3b`) with slightly brighter text. Existing uncommitted Project settings navigation and README changes were preserved.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: Computer Use still returned `Sky Computer Use native pipe startup failed`, so the exact visual contrast was not inspected in the live app.
+
+Next action: inspect the rebuilt app with a runbook selected, then open Environments; the runbook/session/project ancestry should retain the darker selection while Environments becomes the lighter current row.
+
+### TAURI-030 — 2026-11-28T07:06:42Z — project settings sidebar section
+
+Objective: give the selected project's Environments view its own Project settings section below Runbooks in the scrollable sidebar.
+
+Status: complete in the local macOS bundle; interactive UI inspection pending.
+
+Planned scope: move the existing navigation button without changing its route or project scope, update the Tauri README, format TSX, build the macOS app, and record validation.
+
+Decision and changes: `apps/tauri/src/main.tsx` places the existing Environments button under a new PROJECT SETTINGS heading after Runbooks, inside the independently scrollable project navigation. It remains available only when a project is selected and opens the same project-scoped view. The navigation's accessible label is now Project navigation. `apps/tauri/README.md` records the section order.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on the arm64 macOS host. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: live sidebar inspection was unavailable because Computer Use still reported `Sky Computer Use native pipe startup failed` and browser access unavailable.
+
+Next action: inspect the rebuilt sidebar and confirm Project settings appears below Runbooks and scrolls with the upper navigation while Management stays anchored.
 
 ### TAURI-029 — 2026-11-28T06:47:59Z — remove inspector prototype footer
 

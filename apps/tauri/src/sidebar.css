@@ -21,6 +21,11 @@
   scrollbar-color: #4b6652 transparent;
 }
 
+.nav-row.selected.current {
+  background: #416049;
+  color: #f2fff3;
+}
+
 .sidebar-secondary {
   border-top: 1px solid #2d3a35;
   padding: 16px 10px 10px;
