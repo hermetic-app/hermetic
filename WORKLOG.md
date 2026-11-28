@@ -90,8 +90,48 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-34 | Default the Steps tab to all available steps selected. | Complete in local bundle and disposable UI | TAURI-034 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 | TAURI-35 | Default Private home to off in Tauri run preparation. | Complete in local bundle and disposable UI | TAURI-035 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 | TAURI-36 | Consolidate review and approval into Steps and route Restart there. | Complete in local bundle and disposable UI | TAURI-036 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
+| TAURI-37 | Move tool search paths and host passthrough names into project Shell settings. | Complete in local bundle and disposable UI | TAURI-037, [ADR 0030](docs/decisions/0030-project-shell-settings.md), and [validation](docs/validation/tauri-project-shell-settings.md). |
+| TAURI-38 | Explain and safely reconcile managed service update blockers across the schema 10 upgrade. | Complete on the development account and disposable fixture | TAURI-038 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
 
 ## Change entries
+
+### TAURI-038 — 2026-11-28T08:59:56Z — blocked managed update
+
+Objective: diagnose the current-account Service update pending state and make the update path actionable without changing an unresolved user run without approval.
+
+Status: complete on the development account and disposable fixture.
+
+Observed state: the normal account remains on schema 9 with one active run in `paused_unknown` after a cancelled first attempt; all effect receipts and cleanup jobs are completed. The old helper is running. The quiescence guard intentionally defers the switch, and Retry only reruns that check. A separate schema-10 migration rollback gap also needs correction before a real account update.
+
+Planned scope: provide precise blocker diagnostics, preserve the old database on a failed schema-changing helper update, validate those paths with disposable fixtures, and reconcile the real run only if the user authorizes that operator action.
+
+Decision and rationale: the active run contained an ended cancelled first attempt and an unattempted second approved step. The user explicitly authorized finishing it. The old service's `resume` intent moves this `paused_unknown` ready run to `awaiting_approval` without dispatching the remaining step; a separate `finish` intent then closes the shell. The upgrade continues only after quiescence is confirmed. The schema-10 migration adds a rollback need, so the supervisor now restores the database backup before reattaching the previous helper after a failed update; [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md) records the amendment.
+
+Actual changes: `crates/hermetic-service-supervision/src/upgrade.rs` reports blocker counts and the first run's short ID/state, and restores the database from the private SQLite backup on failed helper startup after ensuring the new helper is stopped. `scripts/test-tauri-managed-upgrade.sh` simulates a bad helper that changes fixture schema before failing and asserts rollback removes that change. `apps/tauri/README.md`, the ADR, and [validation](docs/validation/tauri-app-managed-upgrade.md) explain Retry and the schema-changing upgrade path. No runbook source or user data was edited.
+
+Verification: read-only inspection of the normal schema-9 database found one `active/paused_unknown` run, zero unfinished receipts, and zero unfinished cleanup jobs. Authenticated socket inspection confirmed run revision 4, ready controller, and one ended attempt. With user approval, `resume` succeeded and the database showed revision 5, `awaiting_approval`, and still one attempt; `finish` succeeded and the database showed `finished`, revision 7, still one attempt, and quiescence counts `0/0/0`. `cargo fmt --all -- --check`, `cargo check -p hermetic-service-supervision -p hermetic-engine`, and `npm run tauri build -- --bundles app` passed. `sh scripts/test-tauri-managed-upgrade.sh` passed outside the sandbox (the sandboxed first attempt could not register with launchd), including deferred, successful, schema-changing failed, rollback, tamper, and repeat-attach cases. The normal service then upgraded to schema 10, loaded the new helper, retained a private backup, and the packaged app displayed Local service connected with existing projects. An initial direct CLI invocation lacked the required explicit runtime-root variable and made no state change; the corrected invocation succeeded. `git diff --check` passed.
+
+Limitations: this validates one same-account macOS migration and the disposable rollback fixture. It does not establish clean-account installation, signing, notarization, or future schema compatibility. The completed run retains its cancelled first attempt; its second approved step was not run.
+
+Next action: continue normal Tauri UI validation and release preparation on the new schema; future helper schema changes need corresponding rollback fixtures.
+
+### TAURI-037 — 2026-11-28T08:32:20Z — project Shell settings
+
+Objective: save tool search paths and host passthrough names as project settings, remove their editors from run preparation, and add examples to the settings fields.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: add durable project-scoped settings through the operator-only service, load them for each new run, keep the immutable prepared-run summary visible, add the sidebar editor with placeholders, format and build, and verify persistence and run snapshot behavior with a disposable fixture.
+
+Decision and rationale: [ADR 0030](docs/decisions/0030-project-shell-settings.md) makes these lists project-scoped, revisioned defaults for new runs. The service derives the project from the immutable version at preparation, checks the revision, and copies saved lists into the existing immutable run settings. Legacy operator requests may still supply lists directly; the Tauri form uses the project revision. The editor includes examples as placeholders only.
+
+Actual changes: migration `0010_project_shell_settings.sql` and the shared schema checks add durable project settings. `operator_service.rs` reads, validates, updates, and resolves those settings for version-bound preparation; its focused test covers persistence, project isolation, stale updates, and reserved names. The Tauri Rust command allowlists expose only the operator read and effect. `shell-settings-controls.tsx` and CSS add the project sidebar editor, example placeholders, idempotent save/retry, and refresh. `main.tsx` routes to it. `approval-controls.tsx` removes the two editors from preparation, displays saved defaults, sends the expected revision, and continues to show the exact prepared run settings. `operator-effects.ts` updates the typed request. `apps/tauri/README.md` and [validation](docs/validation/tauri-project-shell-settings.md) document the flow.
+
+Verification: `cargo fmt --all`, `cargo fmt --all -- --check`, `cargo check -p hermetic-engine -p hermetic-agent`, `cargo test -p hermetic-engine project_shell_settings_tests --lib` (1 passed), `cargo test -p hermetic-engine --test operator_socket` (2 passed), and `cargo test -p hermetic-core` (16 passed) passed on the macOS development host. `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri`. The packaged disposable approval fixture showed the new sidebar item and both example placeholders; saving one existing fixture directory and `SDKROOT` persisted, Steps displayed them, and a newly prepared run's exact settings matched. The fixture was interrupted (exit 130), its temporary root was removed, and `git diff --check` passed.
+
+Limitations: the packaged UI did not race a concurrent settings edit against preparation; the service checks the expected revision and the Rust test rejects stale updates. The migration advances local schema version 9 to 10, so older development binaries need rebuilding. No real host variable values or personal paths were used in validation.
+
+Next action: continue user-directed project settings refinements; signing, notarization, and clean-target release validation remain separate gates.
 
 ### TAURI-036 — 2026-11-28T08:20:00Z — single Steps approval flow
 

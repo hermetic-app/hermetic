@@ -63,9 +63,9 @@ impl ExecutionStore {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 9 {
+        if version != 10 {
             return Err(StoreError::InvalidRequest(format!(
-                "execution store requires schema version 9, found {version}"
+                "execution store requires schema version 10, found {version}"
             )));
         }
         Ok(Self { connection })
@@ -75,9 +75,9 @@ impl ExecutionStore {
         let connection = Connection::open_with_flags(path, OpenFlags::SQLITE_OPEN_READ_ONLY)?;
         connection.busy_timeout(Duration::from_secs(5))?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 9 {
+        if version != 10 {
             return Err(StoreError::InvalidRequest(format!(
-                "read-only execution store requires schema version 9, found {version}"
+                "read-only execution store requires schema version 10, found {version}"
             )));
         }
         Ok(Self { connection })

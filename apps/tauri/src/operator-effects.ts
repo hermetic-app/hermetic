@@ -35,8 +35,7 @@ export type OperatorEffect =
       initial_cwd: string;
       timeout_ms: number | null;
       private_home: boolean;
-      tool_search_paths: string[];
-      host_passthrough_names: string[];
+      expected_shell_settings_revision: number;
     }
   | {
       type: "approve";

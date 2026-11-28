@@ -15,4 +15,10 @@ The first same-account ZIP test found a LaunchAgent pinned to an older content-a
 
 ## Limits
 
-This upgrades a helper whose only configuration change is its path and whose existing data is understood by the new helper. The contract response verifies that the new helper started and speaks the expected operator protocol; it does not prove every historical datum decrypts or that a future schema migration can be rolled back. Future incompatible schema changes need an explicit migration version and recovery policy before shipping. A failed update restores the agent configuration, while the private backup is the recovery point for any changed data. No clean-account, signing, notarization, or multi-platform claim follows from this decision.
+This upgrades a helper whose only configuration change is its path and whose existing data is understood by the new helper. The contract response verifies that the new helper started and speaks the expected operator protocol; it does not prove every historical datum decrypts. Future incompatible schema changes need their own compatibility validation. A failed update restores the agent configuration and database from the private backup after stopping the new helper. No clean-account, signing, notarization, or multi-platform claim follows from this decision.
+
+## 28 November 2026 amendment
+
+Migration 0010 adds project Shell settings and changes the database schema from 9 to 10. A deferred update now identifies the number of nonterminal runs, unfinished receipts, and unfinished cleanup jobs, plus the first blocking run's short ID and advancement state. Retry rechecks these facts; it does not reconcile work.
+
+If a new helper fails after the private backup is made, the supervisor stops it, restores the old LaunchAgent configuration and the database from the SQLite backup, then restarts the old helper. It refuses database rollback while the new helper remains loaded. The disposable managed-upgrade fixture simulates a helper that changes the schema and then fails; it verifies the old schema and data are restored before the prior helper reattaches. This covers the local 9-to-10 migration path; later migrations need their own compatibility checks.

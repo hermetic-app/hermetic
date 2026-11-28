@@ -33,6 +33,9 @@ fn private_parent(path: &Path) -> Result<(), String> {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ReadRequest {
     Projects,
+    ProjectShellSettings {
+        project_id: String,
+    },
     Sessions {
         project_id: String,
     },
@@ -172,6 +175,12 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    UpdateProjectShellSettings {
+        project_id: String,
+        expected_revision: u64,
+        tool_search_paths: Vec<String>,
+        host_passthrough_names: Vec<String>,
+    },
     UpdateRetentionSettings {
         settings: RetentionSettings,
     },
@@ -238,8 +247,7 @@ enum EffectRequest {
         initial_cwd: String,
         timeout_ms: Option<u64>,
         private_home: bool,
-        tool_search_paths: Vec<String>,
-        host_passthrough_names: Vec<String>,
+        expected_shell_settings_revision: u64,
     },
     Approve {
         run_id: String,

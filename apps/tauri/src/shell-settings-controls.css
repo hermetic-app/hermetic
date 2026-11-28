@@ -1,0 +1,11 @@
+.shell-settings-panel{max-width:760px;color:#d3dfd2}
+.shell-settings-panel p{font-size:12px;line-height:1.6;color:#aabdab}
+.shell-settings-panel label{display:block;margin:20px 0;color:#d7e6d6;font-size:12px;font-weight:600}
+.shell-settings-panel textarea{display:block;width:100%;margin-top:8px;padding:10px 12px;border:1px solid #4a6350;border-radius:6px;background:#142019;color:#e2eee0;font:12px/1.6 ui-monospace,SFMono-Regular,Menlo,monospace;resize:vertical}
+.shell-settings-panel textarea::placeholder{color:#7f9b83;opacity:1}
+.shell-settings-panel textarea:disabled{opacity:.65}
+.shell-settings-hint{margin-top:-8px}
+.shell-settings-actions,.shell-settings-pending{display:flex;align-items:center;flex-wrap:wrap;gap:9px;margin:18px 0}
+.shell-settings-panel button{padding:8px 12px;border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;font-size:12px}
+.shell-settings-panel button:disabled{opacity:.45;cursor:not-allowed}
+.shell-settings-pending{padding:13px;border:1px solid #8c6750;border-radius:6px;background:#3b3028;font-size:12px;color:#f2d3b4}

@@ -5,7 +5,7 @@ use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, BufRead, Read, Write};
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
-use std::path::PathBuf;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
@@ -23,6 +23,7 @@ use hermetic_agent::{AgentService, serve_socket};
 use hermetic_core::diff::ComparisonScope;
 use hermetic_core::model::{AuthorKind, AuthorMetadata, SubmissionTarget, SubmitVersionRequest};
 use hermetic_core::repository::Repository;
+use rusqlite::{Connection, OptionalExtension, TransactionBehavior, params};
 use serde::Deserialize;
 use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
@@ -55,6 +56,15 @@ enum Command {
     BootstrapDemo,
     ServiceInfo,
     Projects,
+    ProjectShellSettings {
+        project_id: String,
+    },
+    UpdateProjectShellSettings {
+        project_id: String,
+        expected_revision: u64,
+        tool_search_paths: Vec<String>,
+        host_passthrough_names: Vec<String>,
+    },
     CreateProject {
         name: String,
     },
@@ -141,6 +151,8 @@ enum Command {
         tool_search_paths: Vec<String>,
         #[serde(default)]
         host_passthrough_names: Vec<String>,
+        #[serde(default)]
+        expected_shell_settings_revision: Option<u64>,
     },
     Approve {
         run_id: String,
@@ -444,6 +456,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::DeletionJobsForPlan { .. }
             | Command::EnvironmentChoices { .. }
             | Command::EnvironmentDescriptors { .. }
+            | Command::ProjectShellSettings { .. }
     )
 }
 
@@ -535,6 +548,21 @@ impl Bridge {
                 "helper_version": env!("CARGO_PKG_VERSION"),
             })),
             Command::Projects => value(self.engine.list_projects()),
+            Command::ProjectShellSettings { project_id } => {
+                value(load_project_shell_settings(&self.database, &project_id))
+            }
+            Command::UpdateProjectShellSettings {
+                project_id,
+                expected_revision,
+                tool_search_paths,
+                host_passthrough_names,
+            } => value(save_project_shell_settings(
+                &self.database,
+                &project_id,
+                expected_revision,
+                tool_search_paths,
+                host_passthrough_names,
+            )),
             Command::CreateProject { name } => value(
                 Repository::open(&self.database)
                     .and_then(|repository| repository.create_project(&name)),
@@ -710,8 +738,21 @@ impl Bridge {
                 private_home,
                 tool_search_paths,
                 host_passthrough_names,
+                expected_shell_settings_revision,
             } => {
                 self.check_version_binding(&version_id, expected_version.as_ref())?;
+                let (tool_search_paths, host_passthrough_names) =
+                    if let Some(expected_revision) = expected_shell_settings_revision {
+                        let saved = shell_settings_for_version(&self.database, &version_id)?;
+                        if saved.revision != expected_revision {
+                            return Err(
+                                "project Shell settings changed; refresh before preparing".into()
+                            );
+                        }
+                        (saved.tool_search_paths, saved.host_passthrough_names)
+                    } else {
+                        (tool_search_paths, host_passthrough_names)
+                    };
                 let mut settings = RunSettings::synthetic(initial_cwd);
                 settings.synthetic_disposable = false;
                 settings.environment_revision_id = environment_revision_id;
@@ -1237,6 +1278,154 @@ impl Bridge {
             "capture_root": self.capture_root,
         }))
     }
+}
+
+#[derive(serde::Serialize)]
+struct ProjectShellSettings {
+    revision: u64,
+    tool_search_paths: Vec<String>,
+    host_passthrough_names: Vec<String>,
+}
+
+fn shell_settings_connection(database: &Path) -> Result<Connection, String> {
+    let connection = Connection::open(database).map_err(display)?;
+    connection
+        .busy_timeout(Duration::from_secs(5))
+        .map_err(display)?;
+    Ok(connection)
+}
+
+fn shell_settings_from_connection(
+    connection: &Connection,
+    project_id: &str,
+) -> Result<ProjectShellSettings, String> {
+    let exists = connection
+        .query_row("SELECT 1 FROM projects WHERE id = ?1", [project_id], |_| {
+            Ok(())
+        })
+        .optional()
+        .map_err(display)?
+        .is_some();
+    if !exists {
+        return Err("project is unavailable".into());
+    }
+    let row: Option<(u64, String, String)> = connection
+        .query_row(
+            "SELECT revision, tool_search_paths_json, host_passthrough_names_json FROM project_shell_settings WHERE project_id = ?1",
+            [project_id],
+            |row| Ok((row.get(0)?, row.get(1)?, row.get(2)?)),
+        )
+        .optional()
+        .map_err(display)?;
+    match row {
+        Some((revision, paths, names)) => Ok(ProjectShellSettings {
+            revision,
+            tool_search_paths: serde_json::from_str(&paths).map_err(display)?,
+            host_passthrough_names: serde_json::from_str(&names).map_err(display)?,
+        }),
+        None => Ok(ProjectShellSettings {
+            revision: 0,
+            tool_search_paths: Vec::new(),
+            host_passthrough_names: Vec::new(),
+        }),
+    }
+}
+
+fn load_project_shell_settings(
+    database: &Path,
+    project_id: &str,
+) -> Result<ProjectShellSettings, String> {
+    shell_settings_from_connection(&shell_settings_connection(database)?, project_id)
+}
+
+fn shell_settings_for_version(
+    database: &Path,
+    version_id: &str,
+) -> Result<ProjectShellSettings, String> {
+    let connection = shell_settings_connection(database)?;
+    let project_id: String = connection
+        .query_row(
+            "SELECT sessions.project_id FROM runbook_versions JOIN runbooks ON runbooks.id = runbook_versions.runbook_id JOIN sessions ON sessions.id = runbooks.session_id WHERE runbook_versions.id = ?1",
+            [version_id],
+            |row| row.get(0),
+        )
+        .optional()
+        .map_err(display)?
+        .ok_or("runbook version is unavailable")?;
+    shell_settings_from_connection(&connection, &project_id)
+}
+
+fn save_project_shell_settings(
+    database: &Path,
+    project_id: &str,
+    expected_revision: u64,
+    tool_search_paths: Vec<String>,
+    host_passthrough_names: Vec<String>,
+) -> Result<ProjectShellSettings, String> {
+    if tool_search_paths.len() > 32 || host_passthrough_names.len() > 32 {
+        return Err("Shell settings allow at most 32 entries in each list".into());
+    }
+    let mut seen_paths = HashSet::new();
+    for path in &tool_search_paths {
+        if path.len() > 4096
+            || !Path::new(path).is_absolute()
+            || !Path::new(path).is_dir()
+            || !seen_paths.insert(path)
+        {
+            return Err("tool search paths must be unique existing absolute directories".into());
+        }
+    }
+    let forbidden = [
+        "HOME",
+        "PATH",
+        "USER",
+        "LOGNAME",
+        "SHELL",
+        "TMPDIR",
+        "BASH_ENV",
+        "ENV",
+        "PROMPT_COMMAND",
+        "SHELLOPTS",
+        "BASHOPTS",
+        "IFS",
+    ];
+    let mut seen_names = HashSet::new();
+    for name in &host_passthrough_names {
+        if name.len() > 128
+            || !name
+                .bytes()
+                .next()
+                .is_some_and(|byte| byte.is_ascii_alphabetic() || byte == b'_')
+            || !name
+                .bytes()
+                .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+            || forbidden.contains(&name.as_str())
+            || !seen_names.insert(name)
+        {
+            return Err("host passthrough names must be unique safe variable names".into());
+        }
+    }
+    let mut connection = shell_settings_connection(database)?;
+    let transaction = connection
+        .transaction_with_behavior(TransactionBehavior::Immediate)
+        .map_err(display)?;
+    let current = shell_settings_from_connection(&transaction, project_id)?;
+    if current.revision != expected_revision {
+        return Err("project Shell settings changed; refresh before saving".into());
+    }
+    let updated = ProjectShellSettings {
+        revision: expected_revision
+            .checked_add(1)
+            .ok_or("Shell settings revision overflow")?,
+        tool_search_paths,
+        host_passthrough_names,
+    };
+    transaction.execute(
+        "INSERT INTO project_shell_settings(project_id, revision, tool_search_paths_json, host_passthrough_names_json) VALUES (?1, ?2, ?3, ?4) ON CONFLICT(project_id) DO UPDATE SET revision = excluded.revision, tool_search_paths_json = excluded.tool_search_paths_json, host_passthrough_names_json = excluded.host_passthrough_names_json",
+        params![project_id, updated.revision, serde_json::to_string(&updated.tool_search_paths).map_err(display)?, serde_json::to_string(&updated.host_passthrough_names).map_err(display)?],
+    ).map_err(display)?;
+    transaction.commit().map_err(display)?;
+    Ok(updated)
 }
 
 fn value<T: serde::Serialize, E: std::fmt::Display>(result: Result<T, E>) -> Result<Value, String> {
@@ -1809,4 +1998,49 @@ fn handle_socket_worker(
         }
     };
     write_socket_response(&mut stream, response)
+}
+
+#[cfg(test)]
+mod project_shell_settings_tests {
+    use super::*;
+
+    #[test]
+    fn settings_are_project_scoped_persistent_and_revision_checked() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("hermetic.sqlite3");
+        let repository = Repository::open(&database).unwrap();
+        let first = repository.create_project("first").unwrap();
+        let second = repository.create_project("second").unwrap();
+        let initial = load_project_shell_settings(&database, &first.id).unwrap();
+        assert_eq!(initial.revision, 0);
+        assert!(initial.tool_search_paths.is_empty());
+
+        let updated = save_project_shell_settings(
+            &database,
+            &first.id,
+            0,
+            vec![directory.path().to_string_lossy().into_owned()],
+            vec!["SDKROOT".into()],
+        )
+        .unwrap();
+        assert_eq!(updated.revision, 1);
+        assert_eq!(updated.host_passthrough_names, ["SDKROOT"]);
+        assert_eq!(
+            load_project_shell_settings(&database, &first.id)
+                .unwrap()
+                .revision,
+            1
+        );
+        assert_eq!(
+            load_project_shell_settings(&database, &second.id)
+                .unwrap()
+                .revision,
+            0
+        );
+        assert!(save_project_shell_settings(&database, &first.id, 0, vec![], vec![]).is_err());
+        assert!(
+            save_project_shell_settings(&database, &first.id, 1, vec![], vec!["PATH".into()])
+                .is_err()
+        );
+    }
 }

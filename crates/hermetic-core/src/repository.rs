@@ -25,7 +25,8 @@ const MIGRATION_6: &str = include_str!("../migrations/0006_disclosure_retention.
 const MIGRATION_7: &str = include_str!("../migrations/0007_version_cwd_suggestion.sql");
 const MIGRATION_8: &str = include_str!("../migrations/0008_shell_context.sql");
 const MIGRATION_9: &str = include_str!("../migrations/0009_operator_effect_receipts.sql");
-const SCHEMA_VERSION: i64 = 9;
+const MIGRATION_10: &str = include_str!("../migrations/0010_project_shell_settings.sql");
+const SCHEMA_VERSION: i64 = 10;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -184,6 +185,9 @@ impl Repository {
             }
             if version < 9 {
                 transaction.execute_batch(MIGRATION_9)?;
+            }
+            if version < 10 {
+                transaction.execute_batch(MIGRATION_10)?;
             }
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;

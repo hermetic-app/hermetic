@@ -49,6 +49,7 @@ if "$new_executable" --ensure-service-managed >"$root/active.out" 2>&1; then
   exit 1
 fi
 grep -q 'service update waiting:' "$root/active.out"
+grep -q '1 nonterminal run(s); first run upgrade- (paused)' "$root/active.out"
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
@@ -72,6 +73,7 @@ if "$new_executable" --ensure-service-managed >"$root/deferred.out" 2>&1; then
   exit 1
 fi
 grep -q 'service update waiting:' "$root/deferred.out"
+grep -q '1 unfinished receipt(s)' "$root/deferred.out"
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
@@ -92,13 +94,21 @@ test -f "$backup"/upgrade-*/operator.credential
 
 ditto "$new_app" "$bad_app/Hermetic Operator Prototype.app"
 bad_helper="$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/operator-bridge"
-printf '#!/bin/sh\nexit 1\n' > "$bad_helper"
+cat > "$bad_helper" <<'SH'
+#!/bin/sh
+sqlite3 "$1" 'CREATE TABLE upgrade_probe(value INTEGER); PRAGMA user_version = 11;'
+touch "$1.bad-helper-ran"
+exit 1
+SH
 chmod 700 "$bad_helper"
 if "$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype" --ensure-service-managed >"$root/failed.out" 2>&1; then
   echo 'unhealthy helper update unexpectedly succeeded' >&2
   exit 1
 fi
 grep -q 'old helper restored' "$root/failed.out"
+test -f "$root/hermetic.sqlite3.bad-helper-ran"
+test "$(sqlite3 "$root/hermetic.sqlite3" 'PRAGMA user_version;')" = 10
+test "$(sqlite3 "$root/hermetic.sqlite3" "SELECT count(*) FROM sqlite_master WHERE name = 'upgrade_probe';")" = 0
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$new_helper"
 "$new_executable" --ensure-service-managed >/dev/null
 

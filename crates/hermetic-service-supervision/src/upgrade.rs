@@ -6,7 +6,7 @@ use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
 use std::time::Duration;
 
-use rusqlite::{Connection, OpenFlags, backup::Backup};
+use rusqlite::{Connection, OpenFlags, OptionalExtension, backup::Backup};
 use serde_json::{Value as JsonValue, json};
 use sha2::{Digest, Sha256};
 
@@ -133,7 +133,20 @@ fn quiescent(database: &Path) -> Result<(), String> {
         )
         .map_err(|_| "service update could not inspect cleanup jobs")?;
     if nonterminal != 0 || pending_receipts != 0 || pending_jobs != 0 {
-        return Err(DEFERRED.into());
+        let first_run: Option<(String, String)> = connection
+            .query_row(
+                "SELECT id, advancement FROM runs WHERE lifecycle NOT IN ('finished', 'interrupted') ORDER BY created_at LIMIT 1",
+                [],
+                |row| Ok((row.get(0)?, row.get(1)?)),
+            )
+            .optional()
+            .map_err(|_| "service update could not inspect blocking run")?;
+        let run_detail = first_run.map_or_else(String::new, |(id, advancement)| {
+            format!("; first run {} ({advancement})", &id[..id.len().min(8)])
+        });
+        return Err(format!(
+            "{DEFERRED}: {nonterminal} nonterminal run(s){run_detail}, {pending_receipts} unfinished receipt(s), {pending_jobs} unfinished cleanup job(s). Retry only rechecks this state."
+        ));
     }
     Ok(())
 }
@@ -215,6 +228,20 @@ fn backup_state(root: &Path, plist_path: &Path) -> Result<PathBuf, String> {
         copy_private_tree(&root.join("mcp-clients"), &backup.join("mcp-clients"))?;
     }
     Ok(backup)
+}
+
+fn restore_database(database: &Path, backup: &Path) -> Result<(), String> {
+    let backup_database = backup.join("hermetic.sqlite3");
+    private_file(&backup_database)?;
+    owned_file(database)?;
+    let source = Connection::open_with_flags(&backup_database, OpenFlags::SQLITE_OPEN_READ_ONLY)
+        .map_err(|_| "service update backup database could not be opened")?;
+    let mut destination = Connection::open(database)
+        .map_err(|_| "service update database could not be opened for rollback")?;
+    Backup::new(&source, &mut destination)
+        .and_then(|backup| backup.run_to_completion(128, Duration::from_millis(1), None))
+        .map_err(|_| "service update database rollback failed")?;
+    Ok(())
 }
 
 fn stage_plist(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
@@ -365,24 +392,35 @@ pub fn ensure_service_managed(
         return Err("existing operator service could not be stopped for update".into());
     }
 
-    let result: Result<(ServicePaths, PathBuf), String> = (|| {
+    let mut backup_for_rollback = None;
+    let result: Result<ServicePaths, String> = (|| {
         quiescent(&database)?;
         let backup = backup_state(root, &plist_path)?;
+        backup_for_rollback = Some(backup);
         let staged = stage_plist(&plist_path, &new_expected)?;
         fs::rename(&staged, &plist_path)
             .map_err(|_| "service update could not install the new launch agent")?;
         let service = ensure_service(root, fake, bundled_helper_path)?;
         service_info(&service)?;
-        Ok((service, backup))
+        Ok(service)
     })();
     match result {
-        Ok((service, _backup)) => Ok(service),
+        Ok(service) => Ok(service),
         Err(error) => {
             let _ = launchctl(&["bootout", &target]);
             let restore = (|| {
                 let staged = stage_plist(&plist_path, &old_expected)?;
                 fs::rename(&staged, &plist_path)
                     .map_err(|_| "old launch agent could not be restored")?;
+                if let Some(backup) = backup_for_rollback {
+                    if loaded_program(&target)?.is_some() {
+                        return Err(
+                            "updated operator service is still running; database rollback refused"
+                                .into(),
+                        );
+                    }
+                    restore_database(&database, &backup)?;
+                }
                 if !launchctl(&[
                     "bootstrap",
                     &format!("gui/{}", unsafe { libc::geteuid() }),

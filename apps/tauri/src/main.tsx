@@ -11,6 +11,7 @@ import "./approval-controls.css";
 import { ApprovalControls } from "./approval-controls";
 import { RunControls } from "./run-controls";
 import { EnvironmentControls } from "./environment-controls";
+import { ShellSettingsControls } from "./shell-settings-controls";
 import { ResultControls } from "./result-controls";
 import { ClientControls } from "./client-controls";
 import { RetentionControls } from "./retention-controls";
@@ -310,7 +311,15 @@ function App() {
   const [runId, setRunId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<
-    "source" | "changes" | "steps" | "runs" | "cleanup" | "environments" | "clients" | "retention"
+    | "source"
+    | "changes"
+    | "steps"
+    | "runs"
+    | "cleanup"
+    | "environments"
+    | "shell_settings"
+    | "clients"
+    | "retention"
   >("steps");
 
   useEffect(() => {
@@ -447,7 +456,7 @@ function App() {
   const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
   const managementView = tab === "clients" || tab === "retention";
   const currentSidebarItem =
-    managementView || tab === "environments"
+    managementView || tab === "environments" || tab === "shell_settings"
       ? tab
       : runbookId
         ? "runbook"
@@ -562,6 +571,14 @@ function App() {
                 <span className="nav-symbol">◇</span>
                 <span>Environments</span>
               </button>
+              <button
+                className={`nav-row ${tab === "shell_settings" ? "selected current" : ""}`}
+                aria-current={tab === "shell_settings" ? "page" : undefined}
+                onClick={() => setTab("shell_settings")}
+              >
+                <span className="nav-symbol">⌘</span>
+                <span>Shell settings</span>
+              </button>
             </div>
           )}
         </nav>
@@ -627,7 +644,7 @@ function App() {
           <section className="reader">
             <div className="reader-header">
               <div className="eyebrow">
-                {tab === "environments"
+                {tab === "environments" || tab === "shell_settings"
                   ? "RUN CONFIGURATION"
                   : tab === "clients"
                     ? "APP SETTINGS"
@@ -640,15 +657,17 @@ function App() {
               <h1>
                 {tab === "environments"
                   ? "Project environments"
-                  : tab === "clients"
-                    ? "Client installations"
-                    : tab === "retention"
-                      ? "Retention policy"
-                      : (selectedRunbook?.title ?? "Select a runbook")}
+                  : tab === "shell_settings"
+                    ? "Project Shell settings"
+                    : tab === "clients"
+                      ? "Client installations"
+                      : tab === "retention"
+                        ? "Retention policy"
+                        : (selectedRunbook?.title ?? "Select a runbook")}
               </h1>
               {!managementView && (
                 <div className="reader-subtitle">
-                  {tab === "environments"
+                  {tab === "environments" || tab === "shell_settings"
                     ? (selectedProject?.name ?? "Select a project")
                     : version
                       ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}`
@@ -659,6 +678,10 @@ function App() {
             {tab === "environments" && projectId ? (
               <div className="reader-body">
                 <EnvironmentControls key={projectId} projectId={projectId} />
+              </div>
+            ) : tab === "shell_settings" && projectId ? (
+              <div className="reader-body">
+                <ShellSettingsControls key={projectId} projectId={projectId} />
               </div>
             ) : tab === "clients" ? (
               <div className="reader-body management-reader-body">
@@ -853,6 +876,7 @@ function App() {
               )
             )}
             {tab !== "environments" &&
+              tab !== "shell_settings" &&
               tab !== "clients" &&
               tab !== "retention" &&
               !version &&
@@ -868,13 +892,15 @@ function App() {
               <h2>
                 {tab === "environments"
                   ? "Environment boundary"
-                  : tab === "clients"
-                    ? "Client boundary"
-                    : tab === "retention"
-                      ? "Retention policy"
-                      : tab === "cleanup"
-                        ? "Cleanup boundary"
-                        : "Version details"}
+                  : tab === "shell_settings"
+                    ? "Shell settings"
+                    : tab === "clients"
+                      ? "Client boundary"
+                      : tab === "retention"
+                        ? "Retention policy"
+                        : tab === "cleanup"
+                          ? "Cleanup boundary"
+                          : "Version details"}
               </h2>
             </div>
             {tab === "environments" ? (
@@ -883,6 +909,14 @@ function App() {
                 <p>
                   Variable names and secret-backed flags are listed here. Stored values remain
                   concealed. Enter replacements only when creating a new revision.
+                </p>
+              </div>
+            ) : tab === "shell_settings" ? (
+              <div className="inspector-block">
+                <label>NEW RUNS</label>
+                <p>
+                  Saved project values are copied into each prepared run. Review the exact settings
+                  in Steps before approval. Existing runs keep their settings.
                 </p>
               </div>
             ) : tab === "clients" ? (

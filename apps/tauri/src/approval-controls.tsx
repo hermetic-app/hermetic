@@ -37,13 +37,13 @@ type Run = {
 };
 type Attempt = { step_id: string; lifecycle: string };
 type Environment = { id: string; name: string; current_revision_id: string };
+type ProjectShellSettings = {
+  revision: number;
+  tool_search_paths: string[];
+  host_passthrough_names: string[];
+};
 const read = <T,>(request: object) => invoke<T>("operator_read", { request });
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
-const splitNames = (text: string) =>
-  text
-    .split(/[,\n]/)
-    .map((part) => part.trim())
-    .filter(Boolean);
 
 export function ApprovalControls({
   version,
@@ -69,8 +69,7 @@ export function ApprovalControls({
   const [cwd, setCwd] = useState(version.suggested_initial_cwd ?? "");
   const [privateHome, setPrivateHome] = useState(false);
   const [timeout, setTimeoutValue] = useState("");
-  const [toolPaths, setToolPaths] = useState("");
-  const [hostNames, setHostNames] = useState("");
+  const [shellSettings, setShellSettings] = useState<ProjectShellSettings | null>(null);
   const [selectedSteps, setSelectedSteps] = useState<string[]>(
     version.steps.map((step) => step.step_id),
   );
@@ -99,6 +98,21 @@ export function ApprovalControls({
       active = false;
     };
   }, [projectId]);
+
+  useEffect(() => {
+    let active = true;
+    setShellSettings(null);
+    read<ProjectShellSettings>({ type: "project_shell_settings", project_id: projectId })
+      .then((settings) => {
+        if (active) setShellSettings(settings);
+      })
+      .catch((reason) => {
+        if (active) setStatus(`Project Shell settings unavailable: ${errorText(reason)}`);
+      });
+    return () => {
+      active = false;
+    };
+  }, [projectId, refresh]);
 
   useEffect(() => {
     let active = true;
@@ -226,7 +240,7 @@ export function ApprovalControls({
   }
 
   function prepare() {
-    if (!environment || !cwd.trim()) return;
+    if (!environment || !cwd.trim() || !shellSettings) return;
     const parsedTimeout = timeout.trim() ? Number(timeout) : null;
     if (parsedTimeout !== null && (!Number.isSafeInteger(parsedTimeout) || parsedTimeout <= 0)) {
       setStatus("Timeout must be a positive number of milliseconds.");
@@ -241,8 +255,7 @@ export function ApprovalControls({
         initial_cwd: cwd.trim(),
         timeout_ms: parsedTimeout,
         private_home: privateHome,
-        tool_search_paths: splitNames(toolPaths),
-        host_passthrough_names: splitNames(hostNames),
+        expected_shell_settings_revision: shellSettings.revision,
       },
       "Prepare run",
     );
@@ -449,24 +462,18 @@ export function ApprovalControls({
           />{" "}
           Private home
         </label>
-        <label>
-          Tool search paths, comma or newline separated
-          <textarea
-            value={toolPaths}
-            onChange={(event) => setToolPaths(event.target.value)}
-            rows={2}
-          />
-        </label>
-        <label>
-          Host passthrough names, comma or newline separated
-          <textarea
-            value={hostNames}
-            onChange={(event) => setHostNames(event.target.value)}
-            rows={2}
-          />
-        </label>
+        {shellSettings ? (
+          <p>
+            Project Shell settings · tool paths{" "}
+            {shellSettings.tool_search_paths.join(", ") || "none"}
+            {" · "}host passthrough names{" "}
+            {shellSettings.host_passthrough_names.join(", ") || "none"}
+          </p>
+        ) : (
+          <p>Loading project Shell settings…</p>
+        )}
         <button
-          disabled={busy || !!pending || !reviewed || !environment || !cwd.trim()}
+          disabled={busy || !!pending || !reviewed || !environment || !cwd.trim() || !shellSettings}
           onClick={prepare}
         >
           Prepare inspected version
