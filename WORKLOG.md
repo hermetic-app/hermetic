@@ -99,8 +99,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-43 | Move the disclosure output limit to application-wide Retention settings. | Complete; development account updated during TAURI-044 | TAURI-043, TAURI-044, [ADR 0032](docs/decisions/0032-application-disclosure-limit.md), and [result validation](docs/validation/tauri-result-disclosure-export.md). |
 | TAURI-44 | Resolve the apparent blank startup view and helper readiness timeout. | Complete on development account and disposable fixture | TAURI-044 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-45 | Record stable helper Keychain access and prompt handling as a public-release gate. | Complete as documentation; release gate open | TAURI-045 and [backend roadmap](docs/future/tauri-operator-backend.md#public-release-gate-helper-keychain-identity-and-prompts). |
+| TAURI-46 | Add bounded MiB steppers to the application disclosure limit. | Complete in packaged disposable UI | TAURI-046. |
 
 ## Change entries
+
+### TAURI-046 — 2026-11-29T01:14:24Z — disclosure limit stepper
+
+Objective: give the maximum step output disclosure setting the same minus/plus control pattern as the other Retention size limits.
+
+Status: complete in the packaged disposable UI.
+
+Planned scope: use whole-MiB one-step controls with 1–4 MiB bounds, retain manual entry and the existing Rust validation, format/build the frontend, and inspect the packaged Retention panel.
+
+Decision and changes: `retention-controls.tsx` reuses the existing Retention size-control layout for a dedicated disclosure limit field. Explicit minus/plus buttons move one MiB at a time and disable at 1 and 4 MiB; text entry and the Rust validation remain. The Tauri README distinguishes the disclosure limit's binary MiB step from the other policy inputs' decimal MB steps.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. In the isolated packaged result fixture, the field loaded at 1 MiB with decrement disabled; plus changed it to 2 and then 4 MiB, where increment disabled. Three decrements returned it to 1 MiB and Save policy disabled again, confirming no setting had been changed. The disposable fixture root was removed. No normal-account policy value was edited.
 
 ### TAURI-045 — 2026-11-29T01:12:00Z — Keychain release gate
 

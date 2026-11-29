@@ -127,6 +127,51 @@ function MegabyteField({
   );
 }
 
+function DisclosureLimitField({
+  value,
+  onChange,
+  disabled,
+}: {
+  value: string;
+  onChange: (value: string) => void;
+  disabled: boolean;
+}) {
+  const amount = /^[1-4]$/.test(value) ? Number(value) : null;
+  return (
+    <label>
+      Maximum step output per disclosure
+      <div className="retention-size-control">
+        <input
+          type="text"
+          inputMode="numeric"
+          value={value}
+          disabled={disabled}
+          onChange={(event) => onChange(event.target.value)}
+        />
+        <span className="retention-size-unit">MiB</span>
+        <div className="retention-stepper">
+          <button
+            type="button"
+            aria-label="Decrease maximum step output per disclosure by 1 MiB"
+            disabled={disabled || amount === null || amount <= 1}
+            onClick={() => amount !== null && onChange(String(amount - 1))}
+          >
+            −
+          </button>
+          <button
+            type="button"
+            aria-label="Increase maximum step output per disclosure by 1 MiB"
+            disabled={disabled || amount === null || amount >= 4}
+            onClick={() => amount !== null && onChange(String(amount + 1))}
+          >
+            +
+          </button>
+        </div>
+      </div>
+    </label>
+  );
+}
+
 type RetentionView = { view: "settings" } | { view: "cleanup"; projectId: string; runId: string };
 
 export function RetentionControls(props: RetentionView) {
@@ -457,18 +502,11 @@ export function RetentionControls(props: RetentionView) {
               onChange={setFreeSpace}
               disabled={locked}
             />
-            <label>
-              Maximum step output per disclosure (MiB)
-              <input
-                type="number"
-                min="1"
-                max="4"
-                step="1"
-                value={disclosureLimit}
-                disabled={locked}
-                onChange={(event) => setDisclosureLimit(event.target.value)}
-              />
-            </label>
+            <DisclosureLimitField
+              value={disclosureLimit}
+              onChange={setDisclosureLimit}
+              disabled={locked}
+            />
           </div>
           <p>
             Full captured output above this limit cannot be disclosed. Encrypted captures are not
