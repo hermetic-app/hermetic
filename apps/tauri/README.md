@@ -8,6 +8,8 @@ A step can receive normal approval only once in a run. During a failure pause, u
 
 Run history shows up to five run rows at once and scrolls the list when there are more. Opening the tab selects its first row and shows that run's details below the list; selecting another row changes the details until the next tab entry.
 
+Cleanup lists every run in the runbook, shows up to five rows at once, and scrolls when there are more. Opening the tab selects the first row and loads its cleanup panel below the list; another selection lasts until the next tab entry.
+
 Run history displays finished and interrupted records without Operator controls, live terminal, or result actions. **Open in Steps** selects the recorded version and run for result review and export there. Execution and manual-input controls remain in Steps.
 
 Under Project settings, **Shell settings** saves tool search directories and host passthrough variable names for future runs in that project. The fields show example placeholders; save only paths that exist on the current host and names whose values the operator service may pass through. Steps shows the saved lists before preparation and the exact copied settings before approval. A prepared run retains its snapshot if project settings later change. A changed project settings revision must be refreshed before preparing. See [ADR 0030](../../docs/decisions/0030-project-shell-settings.md) and [validation](../../docs/validation/tauri-project-shell-settings.md).

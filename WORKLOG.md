@@ -107,8 +107,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-51 | Select the first Run history row on tab entry and show its details. | Complete in local bundle and disposable UI | TAURI-051 and [Run history validation](docs/validation/tauri-run-history-scroll.md#first-row-selection--29-november-2026). |
 | TAURI-52 | Remove active Operator controls from Run history while preserving them in Steps. | Complete in local bundle and disposable UI | TAURI-052 and [Run history validation](docs/validation/tauri-run-history-scroll.md#operator-controls-on-steps--29-november-2026). |
 | TAURI-53 | Keep nonterminal runs on Steps and make Run history terminal-run inspection. | Complete in local bundle and disposable UI | TAURI-053 and [Run history validation](docs/validation/tauri-run-history-scroll.md#terminal-runs-only-in-history--29-november-2026). |
+| TAURI-54 | Limit Cleanup run rows to a five-row scroll area and select the first run on entry. | Complete in local bundle and disposable UI | TAURI-054 and [retention validation](docs/validation/tauri-confirmed-retention.md#cleanup-run-list--29-november-2026). |
 
 ## Change entries
+
+### TAURI-054 — 2026-11-29T02:44:28Z — bounded Cleanup run list
+
+Objective: show at most five run rows at once in Cleanup and select the first run when entering the tab so its plan controls appear below.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` gives Cleanup the same conditional five-row scroll viewport used by Run history, while retaining all run lifecycles in its list. Tab entry selects the first run; a derived cleanup run ID falls back to the first row if data arrives later or a stale selection disappears. The row highlight and `RetentionControls` use that same ID. The Cleanup heading and instruction now match the automatic selection. `runbook-tabs.css` reuses the 44-pixel row and scroll treatment. `retention-controls.tsx` shows a loading message until the selected run lookup finishes, avoiding a transient false missing-run message. The Tauri README and retention validation describe the behavior. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS after the final edit. `git diff --check` passed. In a packaged disposable seven-run result fixture, Cleanup initially showed five rows with a scrollbar and selected the first. Scrolling exposed the final two, selecting the oldest changed the cleanup panel's run ID, and leaving/reentering selected the first again. The fixture was interrupted (exit 130), and its temporary root was removed. The final loading-message edit was build-checked but not separately UI-tested. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: no cleanup plan or deletion was submitted in this layout check. Linux and Windows UI were not tested. Continue operator UI review in the local bundle.
 
 ### TAURI-053 — 2026-11-29T02:19:54Z — active runs on Steps
 

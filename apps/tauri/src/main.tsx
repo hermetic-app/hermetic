@@ -491,7 +491,9 @@ function App() {
   const stepsRun =
     selectedRun ??
     (newRunVersionId === versionId ? undefined : (preferredVersionRun ?? versionRuns));
-  const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
+  const cleanupRunId = runbookRuns.some((run) => run.id === runId)
+    ? runId
+    : (runbookRuns[0]?.id ?? "");
   const managementView = tab === "clients" || tab === "retention";
   const currentSidebarItem =
     managementView || tab === "environments" || tab === "shell_settings"
@@ -709,7 +711,7 @@ function App() {
                     : tab === "retention"
                       ? "APP SETTINGS"
                       : tab === "cleanup"
-                        ? "RUN HISTORY"
+                        ? "RUN CLEANUP"
                         : "IMMUTABLE REVIEW"}
               </div>
               <h1>
@@ -803,7 +805,10 @@ function App() {
                     </button>
                     <button
                       className={tab === "cleanup" ? "active" : ""}
-                      onClick={() => setTab("cleanup")}
+                      onClick={() => {
+                        setRunId(runbookRuns[0]?.id ?? "");
+                        setTab("cleanup");
+                      }}
                     >
                       Cleanup
                     </button>
@@ -967,10 +972,15 @@ function App() {
                     {tab === "cleanup" && (
                       <>
                         <div className="content-note">
-                          Select a run from this runbook, then inspect its exact cleanup plan.
+                          Review the selected run before previewing its exact cleanup plan.
                         </div>
                         {runbookRuns.length ? (
-                          <div className="run-list">
+                          <div
+                            className={`run-list cleanup-run-list ${runbookRuns.length > 5 ? "scrollable" : ""}`}
+                            role="region"
+                            aria-label="Runs available for cleanup"
+                            tabIndex={runbookRuns.length > 5 ? 0 : undefined}
+                          >
                             {runbookRuns.map((run) => (
                               <button
                                 key={run.id}

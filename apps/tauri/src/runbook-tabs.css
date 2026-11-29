@@ -28,27 +28,31 @@
 }
 
 .run-history-list .run-row,
-.steps-active-list .run-row {
+.steps-active-list .run-row,
+.cleanup-run-list .run-row {
   height: 44px;
   white-space: nowrap;
 }
 
 .run-history-list .run-row > *,
-.steps-active-list .run-row > * {
+.steps-active-list .run-row > *,
+.cleanup-run-list .run-row > * {
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
 }
 
 .run-history-list.scrollable,
-.steps-active-list.scrollable {
+.steps-active-list.scrollable,
+.cleanup-run-list.scrollable {
   max-height: 222px;
   overflow-y: auto;
   overscroll-behavior: contain;
 }
 
 .run-history-list:focus-visible,
-.steps-active-list:focus-visible {
+.steps-active-list:focus-visible,
+.cleanup-run-list:focus-visible {
   outline: 2px solid #95d3ac;
   outline-offset: 2px;
 }

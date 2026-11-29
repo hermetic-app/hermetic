@@ -179,6 +179,7 @@ export function RetentionControls(props: RetentionView) {
   const projectId = isCleanup ? props.projectId : "";
   const runId = isCleanup ? props.runId : "";
   const [runs, setRuns] = useState<Run[]>([]);
+  const [runsLoadState, setRunsLoadState] = useState<"loading" | "loaded" | "failed">("loading");
   const [settings, setSettings] = useState<Settings | null>(null);
   const [pressure, setPressure] = useState<Pressure | null>(null);
   const [age, setAge] = useState("");
@@ -242,6 +243,7 @@ export function RetentionControls(props: RetentionView) {
       candidate.max_attempt_output_bytes !== settings.max_attempt_output_bytes);
 
   async function load() {
+    if (isCleanup) setRunsLoadState("loading");
     try {
       const [nextRuns, nextSettings, nextPressure] = await Promise.all([
         isCleanup
@@ -251,6 +253,7 @@ export function RetentionControls(props: RetentionView) {
         read<Pressure>({ type: "retention_pressure" }),
       ]);
       setRuns(nextRuns);
+      if (isCleanup) setRunsLoadState("loaded");
       setSettings(nextSettings);
       setPressure(nextPressure);
       setAge(nextSettings.maximum_age_days?.toString() ?? "");
@@ -260,6 +263,7 @@ export function RetentionControls(props: RetentionView) {
       setDisclosureLimit(String(nextSettings.max_attempt_output_bytes / (1024 * 1024)));
       return true;
     } catch (reason) {
+      if (isCleanup) setRunsLoadState("failed");
       setStatus(`Retention state unavailable: ${errorText(reason)}`);
       return false;
     }
@@ -650,7 +654,10 @@ export function RetentionControls(props: RetentionView) {
             </div>
           )}
           {!runId && !planned && !pending && <p>Select a run above to preview cleanup.</p>}
-          {runId && !selectedRun && <p>This run is no longer listed in the project.</p>}
+          {runId && !selectedRun && runsLoadState === "loading" && <p>Loading selected run…</p>}
+          {runId && !selectedRun && runsLoadState === "loaded" && (
+            <p>This run is no longer listed in the project.</p>
+          )}
         </div>
       )}
       {isCleanup && job && (
