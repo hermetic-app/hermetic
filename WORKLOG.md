@@ -105,8 +105,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-49 | Make Steps the direct run-again entry point and show the current version run on return. | Complete in local bundle and disposable UI | TAURI-049 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-again-from-steps--29-november-2026). |
 | TAURI-50 | Scroll Run history within a five-row list when a runbook has more than five runs. | Complete in local bundle and disposable UI | TAURI-050 and [Run history validation](docs/validation/tauri-run-history-scroll.md). |
 | TAURI-51 | Select the first Run history row on tab entry and show its details. | Complete in local bundle and disposable UI | TAURI-051 and [Run history validation](docs/validation/tauri-run-history-scroll.md#first-row-selection--29-november-2026). |
+| TAURI-52 | Remove active Operator controls from Run history while preserving them in Steps. | Complete in local bundle and disposable UI | TAURI-052 and [Run history validation](docs/validation/tauri-run-history-scroll.md#operator-controls-on-steps--29-november-2026). |
 
 ## Change entries
+
+### TAURI-052 — 2026-11-29T02:05:53Z — move run controls out of history
+
+Objective: remove the Operator controls section from Run history while keeping active run management on Steps.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` makes shared run observations render `RunControls` only in Steps. Run history retains status, attempts, terminal output, retained output, results, and timeline; nonterminal run details provide **Open in Steps**, selecting that exact version and run. Its terminal input is disabled. `run-observations.css` styles the route. The Tauri README and Run history validation describe the new division. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS. In a disposable packaged result fixture with one active synthetic run, Run history had no Operator controls and showed **Open in Steps**; that action opened the same run on Steps with Operator controls and Finish visible. The fixture was interrupted (exit 130), and its temporary root was removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: Run history still displays live terminal and result actions, although its terminal input is read-only. Those remaining active/result surfaces can move to Steps in later slices. Linux and Windows UI were not tested.
 
 ### TAURI-051 — 2026-11-29T02:00:25Z — initial Run history selection
 

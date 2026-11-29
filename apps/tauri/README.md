@@ -8,6 +8,8 @@ A step can receive normal approval only once in a run. During a failure pause, u
 
 Run history shows up to five run rows at once and scrolls the list when there are more. Opening the tab selects its first row and shows that run's details below the list; selecting another row changes the details until the next tab entry.
 
+Run history displays recorded run state without Operator controls. For a run that can still be managed, **Open in Steps** selects its version and run there. The live terminal in Run history is read-only; execution and manual-input controls remain in Steps.
+
 Under Project settings, **Shell settings** saves tool search directories and host passthrough variable names for future runs in that project. The fields show example placeholders; save only paths that exist on the current host and names whose values the operator service may pass through. Steps shows the saved lists before preparation and the exact copied settings before approval. A prepared run retains its snapshot if project settings later change. A changed project settings revision must be refreshed before preparing. See [ADR 0030](../../docs/decisions/0030-project-shell-settings.md) and [validation](../../docs/validation/tauri-project-shell-settings.md).
 
 The sidebar keeps Projects, Sessions, Runbooks, and a Project settings section with Environments in a scrollable upper area. MCP clients and Retention sit in a separate application-wide Management section above the connection status. Client project grants are chosen explicitly; the currently viewed project is not selected by default. Each runbook has a Cleanup tab for its recorded runs.

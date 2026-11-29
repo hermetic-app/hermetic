@@ -12,3 +12,6 @@
 .retained-heading button{cursor:pointer}
 .retained-transcript p{padding:0 15px;color:#98b89e;font-size:11px}
 .retained-text{max-height:400px;overflow:auto;margin:0;padding:12px 15px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.4}
+
+.history-manage-note{display:flex;align-items:center;justify-content:space-between;gap:12px}
+.history-manage-note button{flex:none;border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;padding:7px 11px;font-size:12px}

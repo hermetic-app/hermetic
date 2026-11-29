@@ -146,12 +146,16 @@ function RunObservations({
   refresh,
   onConnectionChange,
   onRunUpdate,
+  showOperatorControls,
+  onOpenSteps,
 }: {
   runId: string;
   projectId: string;
   refresh: number;
   onConnectionChange: (offline: boolean) => void;
   onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>;
+  showOperatorControls: boolean;
+  onOpenSteps?: (versionId: string, runId: string) => void;
 }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -241,15 +245,29 @@ function RunObservations({
           until reconnection.
         </div>
       )}
-      {snapshot && (
+      {snapshot && showOperatorControls && (
         <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
       )}
+      {snapshot &&
+        !showOperatorControls &&
+        onOpenSteps &&
+        ["created", "active", "finishing"].includes(snapshot.run.lifecycle) && (
+          <div className="observation-note history-manage-note">
+            <span>Manage this run from Steps.</span>
+            <button onClick={() => onOpenSteps(snapshot.run.version_id, snapshot.run.id)}>
+              Open in Steps
+            </button>
+          </div>
+        )}
       {snapshot?.run.finished_at === null && (
         <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
           <TerminalView
             runId={runId}
             inputEnabled={
-              snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection
+              showOperatorControls &&
+              snapshot.run.lifecycle === "active" &&
+              snapshot.run.manual_enabled &&
+              !connection
             }
           />
         </React.Suspense>
@@ -850,6 +868,7 @@ function App() {
                               refresh={refresh}
                               onConnectionChange={setRunOffline}
                               onRunUpdate={setRuns}
+                              showOperatorControls
                             />
                           </div>
                         )}
@@ -888,6 +907,12 @@ function App() {
                             refresh={refresh}
                             onConnectionChange={setRunOffline}
                             onRunUpdate={setRuns}
+                            showOperatorControls={false}
+                            onOpenSteps={(versionId, selectedRunId) => {
+                              setVersionId(versionId);
+                              setRunId(selectedRunId);
+                              setTab("steps");
+                            }}
                           />
                         )}
                       </>
