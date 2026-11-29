@@ -1,6 +1,12 @@
 #!/bin/sh
 set -eu
 
+case "${1:-}" in
+  '') history_extra_runs=0 ;;
+  --history) history_extra_runs=6 ;;
+  *) echo "usage: $0 [--history]" >&2; exit 2 ;;
+esac
+
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 temporary=$(mktemp -d /private/tmp/hermetic-tauri-results.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
@@ -48,7 +54,7 @@ with info_path.open("wb") as file:
 PY
 "$executable" --ensure-service
 
-python3 - "$temporary" <<'PY'
+python3 - "$temporary" "$history_extra_runs" <<'PY'
 import json
 import pathlib
 import socket
@@ -57,6 +63,7 @@ import time
 import uuid
 
 root = pathlib.Path(sys.argv[1])
+history_extra_runs = int(sys.argv[2])
 path = root / "ipc" / "operator.sock"
 credential = (root / "ipc" / "operator.credential").read_text()
 
@@ -100,9 +107,13 @@ while time.monotonic() < deadline:
     time.sleep(.2)
 else:
     raise RuntimeError("synthetic attempt did not finish")
+for _ in range(history_extra_runs):
+    call("prepare_run", version_id=version_id,
+         environment_revision_id=ids["environment_revision_id"], initial_cwd=str(root))
 print("result fixture root:", root, flush=True)
 print("result fixture app:", root / "Hermetic Result Fixture.app", flush=True)
 print("synthetic run:", run["id"], flush=True)
+print("history run count:", history_extra_runs + 1, flush=True)
 PY
 
 "$executable" &

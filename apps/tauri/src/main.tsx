@@ -456,6 +456,9 @@ function App() {
   const selectedSummary = versions.find((item) => item.id === versionId);
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
   const selectedRun = runbookRuns.find((run) => run.id === runId && run.version_id === versionId);
+  const historyRunId = runbookRuns.some((run) => run.id === runId)
+    ? runId
+    : (runbookRuns[0]?.id ?? "");
   const latestVersionRun = runbookRuns
     .filter((run) => run.version_id === versionId)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
@@ -763,7 +766,10 @@ function App() {
                     </button>
                     <button
                       className={tab === "runs" ? "active" : ""}
-                      onClick={() => setTab("runs")}
+                      onClick={() => {
+                        setRunId(runbookRuns[0]?.id ?? "");
+                        setTab("runs");
+                      }}
                     >
                       Run history <span>{runbookRuns.length}</span>
                     </button>
@@ -852,11 +858,16 @@ function App() {
                     {tab === "runs" && (
                       <>
                         {runbookRuns.length ? (
-                          <div className="run-list">
+                          <div
+                            className={`run-list run-history-list ${runbookRuns.length > 5 ? "scrollable" : ""}`}
+                            role="region"
+                            aria-label="Historical runs"
+                            tabIndex={runbookRuns.length > 5 ? 0 : undefined}
+                          >
                             {runbookRuns.map((run) => (
                               <button
                                 key={run.id}
-                                className={`run-row ${run.id === runId ? "active" : ""}`}
+                                className={`run-row ${run.id === historyRunId ? "active" : ""}`}
                                 onClick={() => setRunId(run.id)}
                               >
                                 <span className="run-id">{short(run.id)}</span>
@@ -869,10 +880,10 @@ function App() {
                         ) : (
                           <div className="empty-panel">No runs recorded for this runbook.</div>
                         )}
-                        {runId && (
+                        {historyRunId && (
                           <RunObservations
-                            key={runId}
-                            runId={runId}
+                            key={historyRunId}
+                            runId={historyRunId}
                             projectId={projectId}
                             refresh={refresh}
                             onConnectionChange={setRunOffline}

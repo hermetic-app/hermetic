@@ -103,8 +103,34 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-47 | Make the selected environment lighter than unselected environments. | Complete in local bundle and UI | TAURI-047. |
 | TAURI-48 | Explain exhausted Steps approval and expose a new-run path after completion. | Complete in local bundle and disposable UI | TAURI-048 and [Steps validation](docs/validation/tauri-steps-workflow.md#attempted-steps-and-a-new-run--29-november-2026). |
 | TAURI-49 | Make Steps the direct run-again entry point and show the current version run on return. | Complete in local bundle and disposable UI | TAURI-049 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-again-from-steps--29-november-2026). |
+| TAURI-50 | Scroll Run history within a five-row list when a runbook has more than five runs. | Complete in local bundle and disposable UI | TAURI-050 and [Run history validation](docs/validation/tauri-run-history-scroll.md). |
+| TAURI-51 | Select the first Run history row on tab entry and show its details. | Complete in local bundle and disposable UI | TAURI-051 and [Run history validation](docs/validation/tauri-run-history-scroll.md#first-row-selection--29-november-2026). |
 
 ## Change entries
+
+### TAURI-051 — 2026-11-29T02:00:25Z — initial Run history selection
+
+Objective: automatically select the first visible Run history row on entry so its details appear below the list.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` selects the first runbook run when entering Run history. A derived history run ID falls back to the first row when the list loads after entry or the prior selection is no longer in this runbook; the row highlight and detail panel use that same ID. Explicit row selection lasts until the next entry. The Tauri README and Run history validation record this behavior. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS. In the packaged disposable seven-run fixture, entering Run history highlighted the first row and displayed its details below; selecting the second row changed the details; returning from Steps reselected the first row. The fixture was interrupted (exit 130), and its temporary root was removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: delayed run-list loading is handled by the derived selection but was not separately forced in UI testing. Linux and Windows UI were not tested. Continue the planned migration of active-run controls from Run history to Steps when requested.
+
+### TAURI-050 — 2026-11-29T01:55:38Z — bounded Run history list
+
+Objective: keep historical runs in a scrollable five-row area when the selected runbook has more than five runs, while leaving the chosen run's details below the list.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` gives only the Run history list a conditional scroll class and keyboard-focusable labeled region when the count exceeds five. `runbook-tabs.css` sets consistent 44-pixel history rows and a five-row viewport; selected-run details stay outside the scroll area. The Cleanup list remains uncapped. `scripts/run-tauri-result-fixture.sh --history` creates six extra prepared run records for repeatable UI validation. The Tauri README and `docs/validation/tauri-run-history-scroll.md` describe behavior and evidence.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS. `sh -n scripts/run-tauri-result-fixture.sh` and `git diff --check` passed. A sandboxed fixture launch could not register its temporary launch agent; the approved retry succeeded. In the packaged seven-run fixture, five rows were visible at once, scrolling exposed the last two rows, and selecting an older run displayed details below the fixed-height list. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: this is a macOS layout check; Linux and Windows UI were not tested. Continue the planned migration of active-run controls from Run history to Steps when requested.
 
 ### TAURI-049 — 2026-11-29T01:41:42Z — run again from Steps
 
