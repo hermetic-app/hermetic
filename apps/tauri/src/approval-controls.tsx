@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./steps-workflow.css";
 import {
@@ -75,6 +75,7 @@ export function ApprovalControls({
   const [pending, setPending] = useState<Pending | null>(savedPending);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const prepareSectionRef = useRef<HTMLDivElement>(null);
 
   useEffect(() => {
     let active = true;
@@ -281,8 +282,44 @@ export function ApprovalControls({
     );
   }
 
+  function runAgain() {
+    if (!targetRun) return;
+    const matchingEnvironment = environments.find(
+      (item) => item.current_revision_id === targetRun.settings.environment_revision_id,
+    );
+    setEnvironmentId(matchingEnvironment?.id ?? "");
+    setCwd(targetRun.settings.initial_cwd);
+    setTimeoutValue(targetRun.settings.timeout_ms?.toString() ?? "");
+    setPrivateHome(targetRun.settings.private_home);
+    setSelectedSteps(version.steps.map((step) => step.step_id));
+    setStatus(
+      matchingEnvironment
+        ? "Previous run settings copied for review. Prepare and approve the separate run explicitly."
+        : "The previous environment revision is no longer current. Choose an environment, then review the copied settings before preparing.",
+    );
+    onSelectRun("");
+    window.requestAnimationFrame(() =>
+      prepareSectionRef.current?.scrollIntoView({ behavior: "smooth", block: "start" }),
+    );
+  }
+
   return (
     <section className="approval-panel" aria-label="Review and approval">
+      {targetRun && ["active", "finished", "interrupted"].includes(targetRun.lifecycle) && (
+        <div className="steps-run-summary">
+          <div>
+            <strong>Run {targetRun.id.slice(0, 8).toUpperCase()}</strong>
+            <span>{targetRun.lifecycle.replaceAll("_", " ")}</span>
+            <p>
+              Start a separate run from this inspected version. Review its settings before preparing
+              and approving it.
+            </p>
+          </div>
+          <button disabled={busy || !!pending} onClick={runAgain}>
+            {targetRun.lifecycle === "active" ? "Start separate run…" : "Run again as new run…"}
+          </button>
+        </div>
+      )}
       <div className="steps-selection">
         <div className="steps-selection-bar">
           <label>
@@ -385,7 +422,7 @@ export function ApprovalControls({
           {reviewed ? "Reviewed" : "Mark inspected version reviewed"}
         </button>
       </div>
-      <div className="approval-section">
+      <div className="approval-section" ref={prepareSectionRef}>
         <h3>2. Prepare run</h3>
         <p>
           The controller uses Bash <code>/bin/bash --noprofile --norc -i</code>. Review each setting
@@ -394,6 +431,7 @@ export function ApprovalControls({
         <label>
           Environment revision
           <select value={environmentId} onChange={(event) => setEnvironmentId(event.target.value)}>
+            <option value="">Choose an environment</option>
             {environments.map((item) => (
               <option key={item.id} value={item.id}>
                 {item.name} · {item.current_revision_id.slice(0, 8)}
@@ -493,6 +531,13 @@ export function ApprovalControls({
                 below.
               </p>
             )}
+            {attemptedStepIds.length > 0 && !availableSteps.length && (
+              <p>
+                Every step has an attempt in this run. Normal approval cannot repeat it here. Retry
+                a failed step from Operator controls during a failure pause, or prepare a new run
+                from this version to run the steps again.
+              </p>
+            )}
             <p>
               Host <code>{targetRun.settings.host_id}</code> · disposable{" "}
               {String(targetRun.settings.synthetic_disposable)}
@@ -512,8 +557,10 @@ export function ApprovalControls({
               Approve selected steps and run
             </button>
             <p>
-              Run status: {targetRun.lifecycle.replaceAll("_", " ")} ·{" "}
-              {targetRun.advancement.replaceAll("_", " ")}
+              Run status: {targetRun.lifecycle.replaceAll("_", " ")}
+              {!["finished", "interrupted"].includes(targetRun.lifecycle) && (
+                <> · {targetRun.advancement.replaceAll("_", " ")}</>
+              )}
             </p>
           </>
         ) : (

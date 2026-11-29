@@ -26,12 +26,10 @@ export function RunControls({
   run,
   attempts,
   offline,
-  onRestart,
 }: {
   run: Run;
   attempts: Attempt[];
   offline: boolean;
-  onRestart: () => void;
 }) {
   const [pending, setPending] = useState<PendingOperatorEffect | null>(savedPending);
   const [busy, setBusy] = useState(false);
@@ -141,11 +139,13 @@ export function RunControls({
         </span>
       </div>
       <p className="run-controls-state">
-        {run.manual_enabled
-          ? "Manual input enabled · off script"
-          : pausedManual
-            ? "Manual input off · explicit resume required"
-            : run.advancement.replaceAll("_", " ")}
+        {["finished", "interrupted"].includes(run.lifecycle)
+          ? `Run ${run.lifecycle}`
+          : run.manual_enabled
+            ? "Manual input enabled · off script"
+            : pausedManual
+              ? "Manual input off · explicit resume required"
+              : run.advancement.replaceAll("_", " ")}
       </p>
       {pending && (
         <div className="observation-alert">
@@ -231,11 +231,6 @@ export function RunControls({
           </button>
         )}
         {active && (
-          <button disabled={offline || busy || !!pending} onClick={onRestart}>
-            Restart as new run…
-          </button>
-        )}
-        {active && (
           <button
             disabled={!canAct}
             onClick={() =>
@@ -265,12 +260,6 @@ export function RunControls({
           </button>
         )}
       </div>
-      {active && (
-        <p className="run-controls-help">
-          Restart opens Steps to prepare a separate run from the inspected version. Review its
-          settings before preparing; it never retries this run in place.
-        </p>
-      )}
     </section>
   );
 }

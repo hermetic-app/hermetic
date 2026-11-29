@@ -1,3 +1,48 @@
+.steps-run-summary {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 18px;
+  padding: 15px 18px;
+  margin-bottom: 20px;
+  border: 1px solid #5d8063;
+  border-radius: 8px;
+  background: #294330;
+}
+
+.steps-run-summary div {
+  min-width: 0;
+}
+
+.steps-run-summary strong,
+.steps-run-summary span {
+  display: inline-block;
+  margin-right: 10px;
+}
+
+.steps-run-summary span {
+  color: #b6d8b9;
+  text-transform: capitalize;
+}
+
+.steps-run-summary p {
+  margin: 7px 0 0;
+  color: #b8cab9;
+  font-size: 12px;
+  line-height: 1.5;
+}
+
+.steps-run-summary button {
+  flex: none;
+}
+
+@media (max-width: 640px) {
+  .steps-run-summary {
+    align-items: stretch;
+    flex-direction: column;
+  }
+}
+
 .steps-selection-bar {
   display: flex;
   align-items: center;

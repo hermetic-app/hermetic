@@ -101,8 +101,34 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-45 | Record stable helper Keychain access and prompt handling as a public-release gate. | Complete as documentation; release gate open | TAURI-045 and [backend roadmap](docs/future/tauri-operator-backend.md#public-release-gate-helper-keychain-identity-and-prompts). |
 | TAURI-46 | Add bounded MiB steppers to the application disclosure limit. | Complete in packaged disposable UI | TAURI-046. |
 | TAURI-47 | Make the selected environment lighter than unselected environments. | Complete in local bundle and UI | TAURI-047. |
+| TAURI-48 | Explain exhausted Steps approval and expose a new-run path after completion. | Complete in local bundle and disposable UI | TAURI-048 and [Steps validation](docs/validation/tauri-steps-workflow.md#attempted-steps-and-a-new-run--29-november-2026). |
+| TAURI-49 | Make Steps the direct run-again entry point and show the current version run on return. | Complete in local bundle and disposable UI | TAURI-049 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-again-from-steps--29-november-2026). |
 
 ## Change entries
+
+### TAURI-049 — 2026-11-29T01:41:42Z — run again from Steps
+
+Objective: let operators find the latest run and start a separate run from Steps without going through Run history.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` derives the latest run for the inspected version when no run is explicitly selected, so returning to a runbook shows its current run on Steps. A deliberate Run again selection suppresses that fallback until a new run is prepared or the runbook is selected again. `approval-controls.tsx` puts the action in a top Steps summary, restores all step selections, copies the prior cwd, timeout, and private-home settings for review, and selects the prior environment only when its revision remains current. The action scrolls to preparation and still requires separate preparation and approval. `run-controls.tsx` no longer offers restart in Run history; its other live controls remain for a later UI slice. `steps-workflow.css`, the Tauri README, and Steps validation describe the behavior. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS. In the first disposable packaged result fixture, Steps showed the synthetic active run without a Run history visit, Finish changed the top action to Run again, that action restored 1 of 1 available steps, selecting the runbook again restored the latest finished run, and Run history had no restart control. In a second packaged fixture, Start separate run copied the previous cwd, retained the matching environment, restored all steps, and scrolled to the editable preparation form. Neither fixture prepared or approved a second run. Both were interrupted (exit 130) and removed their temporary roots. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: Run history still hosts active-run controls and observations; moving those entirely to Steps remains a separate UI slice. Linux and Windows UI were not tested. Continue that migration when requested.
+
+### TAURI-048 — 2026-11-29T01:33:50Z — repeat steps guidance
+
+Objective: explain why Steps cannot approve an already attempted step in the same run and make a new run discoverable after completion.
+
+Status: complete.
+
+Decision and changes: preserve the Rust one-attempt-per-step approval boundary and failure-only retry. `approval-controls.tsx` explains exhausted selection and offers **Prepare another run from this version**, which clears the selected old run. `run-controls.tsx` exposes **Run again as new run…** after finish or interruption and shows terminal lifecycle without the stale stored advancement. `apps/tauri/README.md` describes the operator paths, and `docs/validation/tauri-steps-workflow.md` records packaged UI evidence. No service contract changed.
+
+Verification: `npm run format` and `npm run format:check` passed. The packaged `npm run tauri build -- --bundles app` completed on arm64 macOS. In a disposable packaged result fixture, finishing the one-step synthetic run showed 0 of 0 available and the attempted-step explanation; choosing the new-run action restored 1 of 1 selected. The fixture was interrupted (exit 130) and its temporary root was removed. `git diff --check` passed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations: no second run was prepared or executed in this pass. The tested fixture used synthetic output only; no normal-account runbook was executed.
 
 ### TAURI-047 — 2026-11-29T01:21:28Z — environment selection contrast
 

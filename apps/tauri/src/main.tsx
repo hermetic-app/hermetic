@@ -146,14 +146,12 @@ function RunObservations({
   refresh,
   onConnectionChange,
   onRunUpdate,
-  onRestart,
 }: {
   runId: string;
   projectId: string;
   refresh: number;
   onConnectionChange: (offline: boolean) => void;
   onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>;
-  onRestart: (versionId: string) => void;
 }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -244,12 +242,7 @@ function RunObservations({
         </div>
       )}
       {snapshot && (
-        <RunControls
-          run={snapshot.run}
-          attempts={snapshot.attempts}
-          offline={!!connection}
-          onRestart={() => onRestart(snapshot.run.version_id)}
-        />
+        <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
       )}
       {snapshot?.run.finished_at === null && (
         <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
@@ -312,6 +305,7 @@ function App() {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
+  const [newRunVersionId, setNewRunVersionId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<
     | "source"
@@ -462,6 +456,10 @@ function App() {
   const selectedSummary = versions.find((item) => item.id === versionId);
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
   const selectedRun = runbookRuns.find((run) => run.id === runId && run.version_id === versionId);
+  const latestVersionRun = runbookRuns
+    .filter((run) => run.version_id === versionId)
+    .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
+  const stepsRun = selectedRun ?? (newRunVersionId === versionId ? undefined : latestVersionRun);
   const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
   const managementView = tab === "clients" || tab === "retention";
   const currentSidebarItem =
@@ -476,14 +474,14 @@ function App() {
   useEffect(() => {
     if (
       tab !== "steps" ||
-      !selectedRun ||
-      !["active", "finishing"].includes(selectedRun.lifecycle) ||
-      scrolledToLive.current.has(selectedRun.id)
+      !stepsRun ||
+      !["active", "finishing"].includes(stepsRun.lifecycle) ||
+      scrolledToLive.current.has(stepsRun.id)
     )
       return;
-    scrolledToLive.current.add(selectedRun.id);
+    scrolledToLive.current.add(stepsRun.id);
     stepsLiveRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [tab, selectedRun?.id, selectedRun?.lifecycle]);
+  }, [tab, stepsRun?.id, stepsRun?.lifecycle]);
 
   return (
     <div className="app-shell">
@@ -576,6 +574,7 @@ function App() {
                     setVersionId(item.head_version_id);
                   }
                   setRunId("");
+                  setNewRunVersionId("");
                   setTab("steps");
                 }}
               >
@@ -828,24 +827,23 @@ function App() {
                           version={version}
                           reviewed={!!selectedSummary?.reviewed}
                           projectId={projectId}
-                          runId={runId}
+                          runId={stepsRun?.id ?? ""}
                           refresh={refresh}
                           onRefresh={() => setRefresh((value) => value + 1)}
-                          onSelectRun={setRunId}
+                          onSelectRun={(id) => {
+                            setRunId(id);
+                            setNewRunVersionId(id ? "" : version.id);
+                          }}
                         />
-                        {selectedRun && selectedRun.lifecycle !== "created" && (
+                        {stepsRun && stepsRun.lifecycle !== "created" && (
                           <div className="steps-live-run" ref={stepsLiveRef}>
                             <RunObservations
-                              key={`steps:${selectedRun.id}`}
-                              runId={selectedRun.id}
+                              key={`steps:${stepsRun.id}`}
+                              runId={stepsRun.id}
                               projectId={projectId}
                               refresh={refresh}
                               onConnectionChange={setRunOffline}
                               onRunUpdate={setRuns}
-                              onRestart={(id) => {
-                                setVersionId(id);
-                                setRunId("");
-                              }}
                             />
                           </div>
                         )}
@@ -879,11 +877,6 @@ function App() {
                             refresh={refresh}
                             onConnectionChange={setRunOffline}
                             onRunUpdate={setRuns}
-                            onRestart={(id) => {
-                              setVersionId(id);
-                              setRunId("");
-                              setTab("steps");
-                            }}
                           />
                         )}
                       </>
