@@ -100,8 +100,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-44 | Resolve the apparent blank startup view and helper readiness timeout. | Complete on development account and disposable fixture | TAURI-044 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-45 | Record stable helper Keychain access and prompt handling as a public-release gate. | Complete as documentation; release gate open | TAURI-045 and [backend roadmap](docs/future/tauri-operator-backend.md#public-release-gate-helper-keychain-identity-and-prompts). |
 | TAURI-46 | Add bounded MiB steppers to the application disclosure limit. | Complete in packaged disposable UI | TAURI-046. |
+| TAURI-47 | Make the selected environment lighter than unselected environments. | Complete in local bundle and UI | TAURI-047. |
 
 ## Change entries
+
+### TAURI-047 — 2026-11-29T01:21:28Z — environment selection contrast
+
+Objective: make the selected environment row lighter than its peers, matching the sidebar's current-item treatment.
+
+Status: complete in the local bundle and UI.
+
+Planned scope: correct the CSS cascade for environment list buttons, apply a lighter selected background and text, rebuild the Tauri frontend, and inspect the packaged panel.
+
+Finding and change: `.environment-panel button` appeared after `.environment-list button` with equal specificity, overriding the unselected row's darker background while the more-specific selected row kept its old color. `environment-controls.css` now gives list buttons a stronger selector, keeps unselected rows at `#203027`, and uses the sidebar's lighter `#416049` with brighter text for the selected row.
+
+Verification: `npm run tauri build -- --bundles app` and `git diff --check` passed. The rebuilt macOS app showed the selected environment in the lighter treatment on the Project environments panel, visually matching the current sidebar item. No environment data was edited.
 
 ### TAURI-046 — 2026-11-29T01:14:24Z — disclosure limit stepper
 

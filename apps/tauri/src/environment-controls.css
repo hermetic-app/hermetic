@@ -5,10 +5,11 @@
 .environment-section h3{font:normal 20px Georgia,serif;color:#edf2e9;margin:0 0 10px}
 .environment-section code,.environment-panel code{font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace;overflow-wrap:anywhere}
 .environment-list{display:grid;gap:7px;margin:18px 0}
-.environment-list button{text-align:left;border:1px solid #3b5140;border-radius:6px;background:#203027;color:#dceadc;padding:12px 14px}
-.environment-list button.selected{border-color:#83aa89;background:#2d4334}
+.environment-panel .environment-list button{text-align:left;border:1px solid #3b5140;border-radius:6px;background:#203027;color:#dceadc;padding:12px 14px}
+.environment-panel .environment-list button.selected{border-color:#83aa89;background:#416049;color:#f2fff3}
 .environment-list button strong{display:block;font-size:13px}
 .environment-list button span{display:block;margin-top:5px;color:#9eb4a1;font-size:11px}
+.environment-list button.selected span{color:#d0e5d1}
 .environment-list p{font-size:12px;color:#aabdab}
 .environment-variables{display:flex;flex-wrap:wrap;gap:7px;margin:14px 0}
 .environment-variables span{padding:5px 8px;border:1px solid #3d5644;border-radius:5px;color:#b9cfba;font-size:11px}
