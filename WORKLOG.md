@@ -109,8 +109,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-53 | Keep nonterminal runs on Steps and make Run history terminal-run inspection. | Complete in local bundle and disposable UI | TAURI-053 and [Run history validation](docs/validation/tauri-run-history-scroll.md#terminal-runs-only-in-history--29-november-2026). |
 | TAURI-54 | Limit Cleanup run rows to a five-row scroll area and select the first run on entry. | Complete in local bundle and disposable UI | TAURI-054 and [retention validation](docs/validation/tauri-confirmed-retention.md#cleanup-run-list--29-november-2026). |
 | TAURI-55 | Start the shared run event timeline collapsed, with a summary that can expand it. | Complete in local bundle and disposable UI | TAURI-055 and [timeline validation](docs/validation/tauri-event-timeline.md). |
+| TAURI-56 | Browse a historical run's complete retained output with Show/Hide controls. | Complete in local bundle and disposable UI | TAURI-056, [ADR 0033](docs/decisions/0033-paged-historical-retained-output.md), and [validation](docs/validation/tauri-historical-retained-output.md). |
 
 ## Change entries
+
+### TAURI-056 — 2026-11-29T03:03:00Z — complete historical retained output
+
+Objective: make every retained byte of a finished or interrupted run available in Run history through a scrollable Show/Hide output view.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: add a bounded masked transcript page read, incrementally load historical pages as the operator scrolls, keep the existing tail view for Steps, update UI and protocol documentation, and verify the packaged macOS flow with disposable capture.
+
+Decision and changes: `capture.rs` reads authenticated raw ranges bounded to 192 KiB; `masking.rs` masks tokens whose raw positions belong to the requested page, using context for split secrets. `lib.rs` resolves the run's masking values and exposes fixed 32 KiB pages; `operator_service.rs` and the Tauri Rust allowlist add the operator-only `masked_transcript_page` read without opening the legacy unbounded socket read. `main.tsx` gives Run history a Show/Hide retained-output view that loads pages at the scroll bottom, incrementally decodes UTF-8, renders control characters visibly, and clears local text on hide. Steps keeps its 64 KiB tail. The result fixture gained `--long-output`; README, service protocol, ADR 0033, and validation describe the boundary. No schema change or MCP disclosure authority was added.
+
+Verification: Rust unit, secure-capture range and multi-page, and authenticated socket tests passed as listed in [historical output validation](docs/validation/tauri-historical-retained-output.md). `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In the packaged short fixture, Run history showed all 184 captured bytes and hid them on request. In the packaged long fixture, scrolling advanced the visible loaded count from 32,768 to all 50,169 bytes. Both fixture roots were removed after exit 130. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: only synthetic fixture steps executed. The webview accumulates decoded text as the operator scrolls, so very large captures would benefit from page virtualization. Linux and Windows UI were not tested. Continue local operator UI review, then the remaining public-release gates.
 
 ### TAURI-055 — 2026-11-29T02:55:47Z — collapsible event timeline
 

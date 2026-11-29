@@ -60,7 +60,7 @@ mod macos {
     use crate::store::{ExecutionStore, StoreError};
     use crate::{
         LiveOutputBatch, LiveOutputPage, RunAnnotationRecord, StreamingMasker, VersionReviewRecord,
-        masked_view,
+        masked_page, masked_view,
     };
 
     #[derive(Debug)]
@@ -845,6 +845,53 @@ mod macos {
                 }
             }
             Ok((text, raw_truncated || masked.len() > maximum_bytes))
+        }
+
+        pub fn read_masked_transcript_page(
+            &self,
+            run_id: &str,
+            after_byte: u64,
+        ) -> Result<(Vec<u8>, u64, u64), EngineError> {
+            const PAGE_BYTES: u64 = 32 * 1024;
+            let run = self.store.get_run(run_id)?;
+            let secrets = self.secrets.as_ref().ok_or_else(|| {
+                EngineError::InvalidIntent("secure environment resolution is unavailable".into())
+            })?;
+            let resolved = EnvironmentService::open(&self.database_path, Arc::clone(secrets))?
+                .resolve_once(&run.settings.environment_revision_id)?;
+            let masking_values: Vec<Vec<u8>> = resolved
+                .masking_values
+                .iter()
+                .map(|value| value.to_vec())
+                .collect();
+            let overlap = masking_values
+                .iter()
+                .map(Vec::len)
+                .max()
+                .unwrap_or(1)
+                .saturating_sub(1);
+            if overlap > 64 * 1024 {
+                return Err(EngineError::InvalidIntent(
+                    "known masking value exceeds bounded transcript page overlap".into(),
+                ));
+            }
+            let window_start = after_byte.saturating_sub(overlap as u64);
+            let requested = PAGE_BYTES as usize + overlap * 2;
+            let (window, total) = self
+                .capture
+                .as_ref()
+                .ok_or_else(|| {
+                    EngineError::InvalidIntent("encrypted capture is unavailable".into())
+                })?
+                .read_raw_range_operator(run_id, window_start, requested)?;
+            if after_byte > total {
+                return Err(EngineError::InvalidIntent(
+                    "transcript page offset exceeds capture".into(),
+                ));
+            }
+            let next_byte = after_byte.saturating_add(PAGE_BYTES).min(total);
+            let masked = masked_page(&window, window_start, after_byte, next_byte, masking_values);
+            Ok((masked, next_byte, total))
         }
 
         /// Decrypt raw transcript bytes for the local operator surface only.

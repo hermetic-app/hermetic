@@ -16,8 +16,9 @@
 .event-row time{color:#829a87}
 .retained-transcript{margin-top:18px;border:1px solid #3b5140;border-radius:8px;background:#111b16;color:#d9e9d9;overflow:hidden}
 .retained-heading{display:flex;justify-content:space-between;align-items:center;gap:12px;padding:10px 15px;background:#203027}
-.retained-heading button{cursor:pointer}
+.retained-heading button{border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;padding:6px 10px;font-size:12px;cursor:pointer}
 .retained-transcript p{padding:0 15px;color:#98b89e;font-size:11px}
+.retained-transcript .observation-note button{margin-left:12px;border:1px solid #719979;border-radius:5px;background:#365640;color:#ecf5eb;padding:4px 9px;font-size:11px}
 .retained-text{max-height:400px;overflow:auto;margin:0;padding:12px 15px;white-space:pre-wrap;overflow-wrap:anywhere;font-size:11px;line-height:1.4}
 
 .history-manage-note{display:flex;align-items:center;justify-content:space-between;gap:12px}

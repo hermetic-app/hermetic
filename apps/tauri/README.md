@@ -8,6 +8,8 @@ A step can receive normal approval only once in a run. During a failure pause, u
 
 Run history shows up to five run rows at once and scrolls the list when there are more. Opening the tab selects its first row and shows that run's details below the list; selecting another row changes the details until the next tab entry.
 
+Run history's **Show output** opens a scrollable retained-output view for the selected historical run. It loads bounded pages as you scroll until all captured bytes are available; **Hide output** closes and clears the view. Steps keeps its recent-output tail for active runs. Retained output is operator-only and is separate from result disclosure to MCP clients. See [ADR 0033](../../docs/decisions/0033-paged-historical-retained-output.md).
+
 The event timeline in Steps and Run history starts closed. Its summary shows the latest event number; expand it to inspect the bounded event list.
 
 Cleanup lists every run in the runbook, shows up to five rows at once, and scrolls when there are more. Opening the tab selects the first row and loads its cleanup panel below the list; another selection lasts until the next tab entry.

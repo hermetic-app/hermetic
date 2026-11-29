@@ -2,9 +2,10 @@
 set -eu
 
 case "${1:-}" in
-  '') history_extra_runs=0 ;;
-  --history) history_extra_runs=6 ;;
-  *) echo "usage: $0 [--history]" >&2; exit 2 ;;
+  '') history_extra_runs=0; long_output=0 ;;
+  --history) history_extra_runs=6; long_output=0 ;;
+  --long-output) history_extra_runs=0; long_output=1 ;;
+  *) echo "usage: $0 [--history|--long-output]" >&2; exit 2 ;;
 esac
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
@@ -54,7 +55,7 @@ with info_path.open("wb") as file:
 PY
 "$executable" --ensure-service
 
-python3 - "$temporary" "$history_extra_runs" <<'PY'
+python3 - "$temporary" "$history_extra_runs" "$long_output" <<'PY'
 import json
 import pathlib
 import socket
@@ -64,6 +65,7 @@ import uuid
 
 root = pathlib.Path(sys.argv[1])
 history_extra_runs = int(sys.argv[2])
+long_output = bool(int(sys.argv[3]))
 path = root / "ipc" / "operator.sock"
 credential = (root / "ipc" / "operator.credential").read_text()
 
@@ -91,7 +93,9 @@ paired = call("pair_client", display_name="Fixture client", project_ids=[ids["pr
 assert paired["client"]["id"]
 receipt = call("submit_operator_version", project_id=ids["project_id"],
                session_id=ids["session_id"], runbook_id=ids["runbook_id"],
-               markdown="# Result fixture\n\n```bash hermetic:step id=first\nprintf 'fixture first\\n'\n```\n",
+               markdown=("# Result fixture\n\n```bash hermetic:step id=first\n"
+                         + ("printf '%050000d' 0\n" if long_output else "printf 'fixture first\\n'\n")
+                         + "```\n"),
                explanation="synthetic result fixture", operator_id="fixture")["receipt"]
 version_id = receipt["version_id"]
 call("mark_reviewed", version_id=version_id, operator_id="fixture")

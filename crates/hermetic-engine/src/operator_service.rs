@@ -220,6 +220,11 @@ enum Command {
     MaskedTranscriptTail {
         run_id: String,
     },
+    MaskedTranscriptPage {
+        run_id: String,
+        #[serde(default)]
+        after_byte: u64,
+    },
     AddAnnotation {
         run_id: String,
         operator_id: String,
@@ -443,6 +448,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::LiveOutputPage { .. }
             | Command::MaskedTranscript { .. }
             | Command::MaskedTranscriptTail { .. }
+            | Command::MaskedTranscriptPage { .. }
             | Command::LiveRuns
             | Command::Clients
             | Command::ClientConfiguration { .. }
@@ -932,6 +938,18 @@ impl Bridge {
                 Ok(json!({
                     "text": text,
                     "truncated": truncated,
+                    "masking": "best_effort_exact_known_values",
+                }))
+            }
+            Command::MaskedTranscriptPage { run_id, after_byte } => {
+                let (bytes, next_byte, total_bytes) = self
+                    .engine
+                    .read_masked_transcript_page(&run_id, after_byte)
+                    .map_err(display)?;
+                Ok(json!({
+                    "bytes_base64": base64::engine::general_purpose::STANDARD.encode(bytes),
+                    "next_byte": next_byte,
+                    "total_bytes": total_bytes,
                     "masking": "best_effort_exact_known_values",
                 }))
             }

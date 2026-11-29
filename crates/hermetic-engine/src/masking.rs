@@ -69,9 +69,48 @@ pub fn masked_view(chunks: &[&[u8]], secrets: Vec<Vec<u8>>) -> Vec<u8> {
     output
 }
 
+/// Mask a requested raw range using surrounding bytes for boundary matches.
+/// `window_start` is the raw offset of `window[0]`; emitted tokens belong to
+/// matches whose first raw byte lies in `[page_start, page_end)`.
+#[must_use]
+pub fn masked_page(
+    window: &[u8],
+    window_start: u64,
+    page_start: u64,
+    page_end: u64,
+    mut secrets: Vec<Vec<u8>>,
+) -> Vec<u8> {
+    secrets.retain(|secret| !secret.is_empty());
+    secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
+    secrets.dedup();
+    let mut output = Vec::new();
+    let mut index = 0;
+    while index < window.len() {
+        let position = window_start + index as u64;
+        if position >= page_end {
+            break;
+        }
+        if let Some(secret) = secrets
+            .iter()
+            .find(|secret| window[index..].starts_with(secret))
+        {
+            if position >= page_start {
+                output.extend_from_slice(b"***");
+            }
+            index += secret.len();
+        } else {
+            if position >= page_start {
+                output.push(window[index]);
+            }
+            index += 1;
+        }
+    }
+    output
+}
+
 #[cfg(test)]
 mod tests {
-    use super::StreamingMasker;
+    use super::{StreamingMasker, masked_page};
 
     #[test]
     fn masks_across_boundaries_without_decoding_utf8_or_controls() {
@@ -81,5 +120,14 @@ mod tests {
         output.extend(masker.push(b"et\x1b[0m\xFF"));
         output.extend(masker.finish());
         assert_eq!(output, b"\x1b[31m***\x1b[0m\xFF");
+    }
+
+    #[test]
+    fn page_boundaries_do_not_repeat_or_reveal_split_secrets() {
+        let raw = b"start secret finish";
+        let secrets = vec![b"secret".to_vec()];
+        let first = masked_page(&raw[..12], 0, 0, 8, secrets.clone());
+        let second = masked_page(&raw[3..], 3, 8, raw.len() as u64, secrets);
+        assert_eq!([first, second].concat(), b"start *** finish");
     }
 }

@@ -1,4 +1,4 @@
-import React, { useEffect, useState } from "react";
+import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
 import "./style.css";
@@ -83,7 +83,8 @@ type ReadRequest =
   | { type: "runs"; project_id: string; session_id: string | null }
   | { type: "run_snapshot"; run_id: string }
   | { type: "events_page"; run_id: string; after_sequence: number; limit: number }
-  | { type: "masked_transcript_tail"; run_id: string };
+  | { type: "masked_transcript_tail"; run_id: string }
+  | { type: "masked_transcript_page"; run_id: string; after_byte: number };
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
 const short = (id: string) => id.slice(0, 8).toUpperCase();
@@ -135,6 +136,140 @@ function RetainedTranscript({ runId }: { runId: string }) {
             </div>
           )}
           <pre className="retained-text">{result.text || "(No retained output)"}</pre>
+        </>
+      )}
+    </section>
+  );
+}
+
+type TranscriptPage = { bytes_base64: string; next_byte: number; total_bytes: number };
+
+function neutralizeControls(value: string) {
+  return Array.from(value, (character) => {
+    if (character === "\n" || character === "\t" || !/\p{Cc}/u.test(character)) {
+      return character;
+    }
+    return `\\u{${character.codePointAt(0)!.toString(16).toUpperCase().padStart(4, "0")}}`;
+  }).join("");
+}
+
+function HistoricalTranscript({ runId }: { runId: string }) {
+  const [visible, setVisible] = useState(false);
+  const [text, setText] = useState("");
+  const [nextByte, setNextByte] = useState<number | null>(null);
+  const [totalBytes, setTotalBytes] = useState(0);
+  const [status, setStatus] = useState("");
+  const decoder = useRef(new TextDecoder());
+  const pending = useRef(false);
+  const generation = useRef(0);
+  const output = useRef<HTMLPreElement>(null);
+
+  useEffect(() => {
+    generation.current += 1;
+    pending.current = false;
+    decoder.current = new TextDecoder();
+    setVisible(false);
+    setText("");
+    setNextByte(null);
+    setTotalBytes(0);
+    setStatus("");
+  }, [runId]);
+
+  async function loadPage(afterByte: number) {
+    if (pending.current) return;
+    pending.current = true;
+    const requestGeneration = generation.current;
+    setStatus("Loading retained output…");
+    try {
+      const page = await read<TranscriptPage>({
+        type: "masked_transcript_page",
+        run_id: runId,
+        after_byte: afterByte,
+      });
+      if (requestGeneration !== generation.current) return;
+      const bytes = Uint8Array.from(atob(page.bytes_base64), (character) =>
+        character.charCodeAt(0),
+      );
+      const decoded = decoder.current.decode(bytes, { stream: page.next_byte < page.total_bytes });
+      setText((current) => current + neutralizeControls(decoded));
+      setNextByte(page.next_byte);
+      setTotalBytes(page.total_bytes);
+      setStatus("");
+    } catch (reason) {
+      if (requestGeneration === generation.current) {
+        setStatus(`Retained output unavailable: ${errorText(reason)}`);
+      }
+    } finally {
+      if (requestGeneration === generation.current) pending.current = false;
+    }
+  }
+
+  function toggle() {
+    if (visible) {
+      generation.current += 1;
+      pending.current = false;
+      decoder.current = new TextDecoder();
+      setVisible(false);
+      setText("");
+      setNextByte(null);
+      setTotalBytes(0);
+      setStatus("");
+    } else {
+      setVisible(true);
+      void loadPage(0);
+    }
+  }
+
+  function loadAtBottom() {
+    const element = output.current;
+    if (
+      element &&
+      nextByte !== null &&
+      nextByte < totalBytes &&
+      element.scrollTop + element.clientHeight >= element.scrollHeight - 120
+    ) {
+      void loadPage(nextByte);
+    }
+  }
+
+  useEffect(() => {
+    if (visible) loadAtBottom();
+  }, [visible, text, nextByte, totalBytes]);
+
+  return (
+    <section className="retained-transcript" aria-label="Retained output">
+      <div className="retained-heading">
+        <strong>Retained output</strong>
+        <button type="button" onClick={toggle}>
+          {visible ? "Hide output" : "Show output"}
+        </button>
+      </div>
+      {visible && (
+        <>
+          <p>
+            Plain text from encrypted capture · known secrets masked on a best-effort basis ·
+            terminal controls shown as text
+          </p>
+          {nextByte !== null && totalBytes > 0 && (
+            <p>
+              Showing {nextByte.toLocaleString()} of {totalBytes.toLocaleString()} retained bytes
+            </p>
+          )}
+          {status && (
+            <div className="observation-note">
+              {status}
+              {status.startsWith("Retained output unavailable:") && (
+                <button type="button" onClick={() => void loadPage(nextByte ?? 0)}>
+                  Retry
+                </button>
+              )}
+            </div>
+          )}
+          {nextByte !== null && (
+            <pre className="retained-text" ref={output} onScroll={loadAtBottom}>
+              {text || "(No retained output)"}
+            </pre>
+          )}
         </>
       )}
     </section>
@@ -272,10 +407,15 @@ function RunObservations({
       )}
       {snapshot?.run.finished_at && (
         <div className="observation-note">
-          The live terminal has ended. Retained output is available below as neutral text.
+          The live terminal has ended. Only retained output is available.
         </div>
       )}
-      {snapshot && <RetainedTranscript runId={runId} />}
+      {snapshot &&
+        (showOperatorControls ? (
+          <RetainedTranscript runId={runId} />
+        ) : (
+          <HistoricalTranscript runId={runId} />
+        ))}
       {snapshot && showOperatorControls && <ResultControls runId={runId} projectId={projectId} />}
       <details className="event-timeline">
         <summary className="timeline-heading">

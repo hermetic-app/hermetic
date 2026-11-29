@@ -110,6 +110,40 @@ fn approve_all(engine: &mut ExecutionEngine, run_id: &str) {
 }
 
 #[test]
+fn retained_output_pages_reconstruct_capture_beyond_the_first_page() {
+    let fixture = Fixture::new(b"```bash hermetic:step id=long\nprintf '%050000d' 0\n```\n");
+    let mut environments =
+        EnvironmentService::open(&fixture.database, fixture.secrets.clone()).unwrap();
+    let (_, revision) = environments
+        .create(&fixture.project_id, "No secrets", &[])
+        .unwrap();
+    drop(environments);
+    let mut engine = fixture.engine();
+    let run = engine
+        .prepare_run(&fixture.version_id, fixture.settings(&revision.id))
+        .unwrap();
+    approve_all(&mut engine, &run.id);
+    wait_for(&mut engine, &run.id, |run| {
+        run.advancement == AdvancementState::AwaitingApproval
+    });
+    let expected = engine.read_masked_transcript(&run.id).unwrap();
+    assert!(expected.len() > 32 * 1024);
+    let mut cursor = 0;
+    let mut collected = Vec::new();
+    loop {
+        let (page, next, total) = engine.read_masked_transcript_page(&run.id, cursor).unwrap();
+        assert!(next > cursor);
+        assert_eq!(total as usize, expected.len());
+        collected.extend(page);
+        cursor = next;
+        if cursor == total {
+            break;
+        }
+    }
+    assert_eq!(collected, expected);
+}
+
+#[test]
 fn default_environment_is_empty_revisioned_and_idempotent() {
     let fixture =
         Fixture::new(b"```bash hermetic:step id=plain\nprintf 'no variables required\\n'\n```\n");
@@ -541,6 +575,16 @@ fn sustained_capture_is_ordered_and_memory_and_io_faults_are_bounded() {
     let (tail, truncated) = capture.read_raw_tail_operator(&synthetic.id, 4097).unwrap();
     assert!(truncated);
     assert_eq!(&*tail, &raw[raw.len() - 4097..]);
+    let (middle, total) = capture
+        .read_raw_range_operator(&synthetic.id, 4095, 8194)
+        .unwrap();
+    assert_eq!(total, raw.len() as u64);
+    assert_eq!(&*middle, &raw[4095..4095 + 8194]);
+    assert!(
+        capture
+            .read_raw_range_operator(&synthetic.id, total + 1, 4096)
+            .is_err()
+    );
     for sequence in 0_u32..128 {
         let start = sequence as usize * 4096;
         assert_eq!(&raw[start..start + 4], &sequence.to_be_bytes());

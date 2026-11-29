@@ -510,6 +510,23 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         json!({"type": "run_snapshot", "run_id": run_id}),
     );
     assert_eq!(snapshot["ok"], true, "{snapshot}");
+    let transcript_page = call(
+        &socket,
+        &credential,
+        json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 0}),
+    );
+    assert_eq!(transcript_page["ok"], true, "{transcript_page}");
+    assert!(transcript_page["data"]["total_bytes"].as_u64().unwrap() > 0);
+    assert_eq!(
+        transcript_page["data"]["next_byte"],
+        transcript_page["data"]["total_bytes"]
+    );
+    let past_end = call(
+        &socket,
+        &credential,
+        json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 999999}),
+    );
+    assert_eq!(past_end["ok"], false);
     assert!(snapshot["data"].get("events").is_none());
     assert_eq!(
         snapshot["data"]["attempts"][0]["reported_status"], 0,

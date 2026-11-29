@@ -72,6 +72,10 @@ enum ReadRequest {
     MaskedTranscriptTail {
         run_id: String,
     },
+    MaskedTranscriptPage {
+        run_id: String,
+        after_byte: u64,
+    },
     EnvironmentChoices {
         project_id: String,
     },
