@@ -164,17 +164,6 @@ function HistoricalTranscript({ runId }: { runId: string }) {
   const generation = useRef(0);
   const output = useRef<HTMLPreElement>(null);
 
-  useEffect(() => {
-    generation.current += 1;
-    pending.current = false;
-    decoder.current = new TextDecoder();
-    setVisible(false);
-    setText("");
-    setNextByte(null);
-    setTotalBytes(0);
-    setStatus("");
-  }, [runId]);
-
   async function loadPage(afterByte: number) {
     if (pending.current) return;
     pending.current = true;
@@ -204,8 +193,8 @@ function HistoricalTranscript({ runId }: { runId: string }) {
     }
   }
 
-  function toggle() {
-    if (visible) {
+  function toggle(open: boolean) {
+    if (!open) {
       generation.current += 1;
       pending.current = false;
       decoder.current = new TextDecoder();
@@ -237,13 +226,14 @@ function HistoricalTranscript({ runId }: { runId: string }) {
   }, [visible, text, nextByte, totalBytes]);
 
   return (
-    <section className="retained-transcript" aria-label="Retained output">
-      <div className="retained-heading">
+    <details
+      className="retained-transcript historical-transcript"
+      onToggle={(event) => toggle(event.currentTarget.open)}
+    >
+      <summary className="timeline-heading">
         <strong>Retained output</strong>
-        <button type="button" onClick={toggle}>
-          {visible ? "Hide output" : "Show output"}
-        </button>
-      </div>
+        <span>{totalBytes ? `${totalBytes.toLocaleString()} bytes` : "View capture"}</span>
+      </summary>
       {visible && (
         <>
           <p>
@@ -272,7 +262,7 @@ function HistoricalTranscript({ runId }: { runId: string }) {
           )}
         </>
       )}
-    </section>
+    </details>
   );
 }
 
@@ -414,7 +404,7 @@ function RunObservations({
         (showOperatorControls ? (
           <RetainedTranscript runId={runId} />
         ) : (
-          <HistoricalTranscript runId={runId} />
+          <HistoricalTranscript key={runId} runId={runId} />
         ))}
       {snapshot && showOperatorControls && <ResultControls runId={runId} projectId={projectId} />}
       <details className="event-timeline">

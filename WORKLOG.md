@@ -110,8 +110,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-54 | Limit Cleanup run rows to a five-row scroll area and select the first run on entry. | Complete in local bundle and disposable UI | TAURI-054 and [retention validation](docs/validation/tauri-confirmed-retention.md#cleanup-run-list--29-november-2026). |
 | TAURI-55 | Start the shared run event timeline collapsed, with a summary that can expand it. | Complete in local bundle and disposable UI | TAURI-055 and [timeline validation](docs/validation/tauri-event-timeline.md). |
 | TAURI-56 | Browse a historical run's complete retained output with Show/Hide controls. | Complete in local bundle and disposable UI | TAURI-056, [ADR 0033](docs/decisions/0033-paged-historical-retained-output.md), and [validation](docs/validation/tauri-historical-retained-output.md). |
+| TAURI-57 | Present historical retained output as a closed disclosure like Event timeline. | Complete in local bundle and disposable UI | TAURI-057 and [historical output validation](docs/validation/tauri-historical-retained-output.md#disclosure-container--tauri-057). |
 
 ## Change entries
+
+### TAURI-057 — 2026-11-29T03:45:30Z — retained output disclosure
+
+Objective: replace Run history's Show/Hide retained-output button with a closed-by-default disclosure matching the Event timeline.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: reuse the native summary pattern and styling, load paged output only after opening, clear it on closing, format, rebuild, and verify in a packaged disposable result fixture.
+
+Decision and changes: `main.tsx` renders Run history's retained output in a native `details` element with the same summary class and closed initial state as Event timeline. Opening the summary starts the first bounded page read; closing clears decoded text and invalidates pending reads. The component is keyed by run ID so a new historical selection starts closed. `run-observations.css` shares the disclosure arrow, border, and open-state treatment. The README, ADR 0033, and historical-output validation now describe the disclosure. The Steps tail remains as before. No Rust, protocol, or schema change.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed from `apps/tauri` on arm64 macOS. In a packaged disposable result fixture, Run history showed the retained summary closed with no output body. Opening it loaded all 184 bytes; closing removed the body and restored the closed summary. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: the previous multi-page backend and scroll validation still applies; this slice tested the disclosure with a short synthetic capture. Linux and Windows UI were not tested. Continue local operator UI review.
 
 ### TAURI-056 — 2026-11-29T03:03:00Z — complete historical retained output
 
