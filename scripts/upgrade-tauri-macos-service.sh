@@ -50,7 +50,7 @@ if [ "$old_helper" = "$new_helper" ]; then
   exit 1
 fi
 
-nonterminal_runs=$(sqlite3 -readonly "$database" "select count(*) from runs where lifecycle not in ('finished','interrupted');")
+nonterminal_runs=$(sqlite3 -readonly "$database" "select count(*) from runs r where r.lifecycle not in ('finished','interrupted') and (r.lifecycle != 'created' or exists (select 1 from approvals a where a.run_id = r.id) or exists (select 1 from step_attempts s where s.run_id = r.id));")
 pending_receipts=$(sqlite3 -readonly "$database" "select count(*) from operator_effect_receipts where state != 'completed';")
 pending_jobs=$(sqlite3 -readonly "$database" "select count(*) from deletion_jobs where state != 'completed';")
 if [ "$nonterminal_runs" != 0 ] || [ "$pending_receipts" != 0 ] || [ "$pending_jobs" != 0 ]; then

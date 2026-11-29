@@ -93,8 +93,42 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-37 | Move tool search paths and host passthrough names into project Shell settings. | Complete in local bundle and disposable UI | TAURI-037, [ADR 0030](docs/decisions/0030-project-shell-settings.md), and [validation](docs/validation/tauri-project-shell-settings.md). |
 | TAURI-38 | Explain and safely reconcile managed service update blockers across the schema 10 upgrade. | Complete on the development account and disposable fixture | TAURI-038 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-39 | Show the supervised live terminal and controls directly in Steps. | Complete in local bundle and disposable UI | TAURI-039 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
+| TAURI-40 | Disclose the full capture for each selected step attempt without byte-range inputs. | Complete in local bundle and disposable UI | TAURI-040 and [result validation](docs/validation/tauri-result-disclosure-export.md). |
+| TAURI-41 | Allow a prepared, unapproved run to survive a managed helper update. | Complete on development account and disposable fixture | TAURI-041, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
 
 ## Change entries
+
+### TAURI-041 — 2026-11-29T00:11:46Z — prepared run blocking update
+
+Objective: resolve the reported Service update pending state for run `790434c4` without approving, executing, or discarding the prepared run.
+
+Status: complete on the development account and disposable fixture.
+
+Observed state: the normal runtime database has one `created/awaiting_approval` run at revision 0 with no approvals, attempts, or active shell; receipt and cleanup blockers are zero. The current quiescence query treats all nonterminal lifecycles as unsafe to carry across a helper switch.
+
+Planned scope: distinguish inert prepared runs from started or unresolved runs in the update guard, add a fixture proving preservation and active-run deferral, rebuild the app, and verify the normal-account update and prepared-run state.
+
+Decision and rationale: `create_run` persists `created/awaiting_approval` before any shell starts; `create_approval` inserts the approval and first attempt and moves the run to `starting` atomically. The supervisor now permits only untouched `created` runs to cross a helper update. Started runs, anomalous `created` runs with approval or attempt rows, unfinished effect receipts, and unfinished cleanup jobs still defer it. [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md) records the amended rule.
+
+Actual changes: `crates/hermetic-service-supervision/src/upgrade.rs` narrows both blocker count and first-blocker queries. `scripts/upgrade-tauri-macos-service.sh` uses the same predicate. `scripts/test-tauri-managed-upgrade.sh` generates an isolated prior-helper app if one is not supplied and asserts a prepared run survives a switch. The Tauri README and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md) explain the behavior.
+
+Verification: the disposable managed-upgrade fixture passed active-run and pending-receipt deferral, prepared-run preservation, rollback, tamper refusal, and repeat attach. `cargo fmt --all -- --check`, `cargo check -p hermetic-service-supervision -p hermetic-engine`, `sh -n scripts/test-tauri-managed-upgrade.sh scripts/upgrade-tauri-macos-service.sh`, and `npm run tauri build -- --bundles app` passed. The rebuilt app's managed path switched the normal account to helper `d240c95d9ffbb7cfdcbdfc51` and retained its private backup. Read-only SQLite inspection confirmed run `790434c4` remains `created/awaiting_approval`, revision 0, with zero approvals and attempts. In the already open packaged app, Retry cleared the pending banner and showed Local service connected with the existing projects. The first direct CLI invocation omitted its required explicit runtime root and exited without changing state; the corrected invocation succeeded. No runbook step was approved or executed. `git diff --check` passed.
+
+### TAURI-040 — 2026-11-29T00:05:17Z — full-attempt disclosure selection
+
+Objective: remove start/end byte choices from Tauri result disclosure and preview/release each selected attempt's complete captured output.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: keep the backend's bounded disclosure contract, send null range offsets for selected attempts, remove obsolete input state and styling, update the operator documentation, then format, build, and validate the packaged flow with a disposable fixture.
+
+Decision and rationale: Tauri always requests the full available transcript for each selected completed attempt by sending null start/end offsets. The backend retains explicit ranges for other clients and keeps its one MiB per-selection and two MiB snapshot limits; an oversized full capture is rejected rather than silently shortened.
+
+Actual changes: `apps/tauri/src/result-controls.tsx` removes byte-input state, validation, and fields and explains full-attempt selection and the size limit; `result-controls.css` removes the unused range grid. `crates/hermetic-engine/src/disclosure.rs` changes the oversize message to describe selected attempt output. `scripts/run-tauri-result-fixture.sh` gives the disposable app its own bundle identity so UI inspection cannot attach to the normal account app. The Tauri README and [result validation](docs/validation/tauri-result-disclosure-export.md) describe the behavior.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, `cargo test -p hermetic-engine --test disclosure_retention --locked` (2 passed), and `sh -n scripts/run-tauri-result-fixture.sh` passed. In the packaged isolated result fixture, selecting the completed attempt exposed no range inputs. Its preview showed `complete: true` with selected and available raw ranges both `18..164`; releasing created an available client-bound snapshot. The fixture app and runtime root were removed after verification. The final backend error-wording change was rebuilt but the packaged UI was not reopened after that text-only change.
+
+Limit: captures over one MiB per attempt or two MiB per snapshot cannot be disclosed whole under current service limits; the Tauri UI now has no excerpt fallback. This is a conscious size boundary for this slice.
 
 ### TAURI-039 — 2026-11-28T09:11:56Z — live run in Steps
 

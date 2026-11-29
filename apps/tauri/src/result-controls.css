@@ -11,7 +11,6 @@
 .result-panel button:disabled{opacity:.45;cursor:not-allowed}
 .result-actions{display:flex;flex-wrap:wrap;gap:8px;margin:12px 0}
 .result-attempt{border-top:1px solid #39513e;padding:7px 0}
-.result-range{display:grid;grid-template-columns:1fr 1fr;gap:12px;margin-left:22px}
 .result-check{display:flex!important;align-items:center}
 .result-preview pre{max-height:420px;overflow:auto;white-space:pre-wrap;overflow-wrap:anywhere;background:#101d15;border:1px solid #3b5140;border-radius:5px;padding:12px;color:#d8e5d8;font:11px/1.5 ui-monospace,SFMono-Regular,Menlo,monospace}
 .result-panel code{overflow-wrap:anywhere;font:11px ui-monospace,SFMono-Regular,Menlo,monospace}

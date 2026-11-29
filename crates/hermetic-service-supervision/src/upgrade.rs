@@ -111,9 +111,15 @@ fn quiescent(database: &Path) -> Result<(), String> {
     owned_file(database)?;
     let connection = Connection::open_with_flags(database, OpenFlags::SQLITE_OPEN_READ_ONLY)
         .map_err(|_| "service update could not inspect the database")?;
+    // A prepared run has no controller until approval. Keep anomalous created runs with
+    // approval or attempt rows as blockers instead of assuming they are inert.
     let nonterminal: i64 = connection
         .query_row(
-            "SELECT count(*) FROM runs WHERE lifecycle NOT IN ('finished', 'interrupted')",
+            "SELECT count(*) FROM runs r
+             WHERE r.lifecycle NOT IN ('finished', 'interrupted')
+               AND (r.lifecycle != 'created'
+                    OR EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id)
+                    OR EXISTS (SELECT 1 FROM step_attempts s WHERE s.run_id = r.id))",
             [],
             |row| row.get(0),
         )
@@ -135,7 +141,12 @@ fn quiescent(database: &Path) -> Result<(), String> {
     if nonterminal != 0 || pending_receipts != 0 || pending_jobs != 0 {
         let first_run: Option<(String, String)> = connection
             .query_row(
-                "SELECT id, advancement FROM runs WHERE lifecycle NOT IN ('finished', 'interrupted') ORDER BY created_at LIMIT 1",
+                "SELECT r.id, r.advancement FROM runs r
+                 WHERE r.lifecycle NOT IN ('finished', 'interrupted')
+                   AND (r.lifecycle != 'created'
+                        OR EXISTS (SELECT 1 FROM approvals a WHERE a.run_id = r.id)
+                        OR EXISTS (SELECT 1 FROM step_attempts s WHERE s.run_id = r.id))
+                 ORDER BY r.created_at LIMIT 1",
                 [],
                 |row| Ok((row.get(0)?, row.get(1)?)),
             )

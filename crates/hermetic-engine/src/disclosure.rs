@@ -376,7 +376,7 @@ impl ResultService {
             let end = available_start + relative_end;
             if end - start > 1024 * 1024 {
                 return Err(ResultError::Invalid(
-                    "one selected output excerpt exceeds one MiB".into(),
+                    "selected attempt output exceeds one MiB".into(),
                 ));
             }
             let start_index = usize::try_from(start)

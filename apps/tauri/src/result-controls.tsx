@@ -64,19 +64,11 @@ function savedMarker(): Marker | null {
   return null;
 }
 
-function parseOffset(text: string): number | null | undefined {
-  if (!text.trim()) return null;
-  const value = Number(text);
-  return /^\d+$/.test(text.trim()) && Number.isSafeInteger(value) ? value : undefined;
-}
-
 export function ResultControls({ runId, projectId }: { runId: string; projectId: string }) {
   const [clients, setClients] = useState<Client[]>([]);
   const [clientId, setClientId] = useState("");
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
-  const [starts, setStarts] = useState<{ [id: string]: string }>({});
-  const [ends, setEnds] = useState<{ [id: string]: string }>({});
   const [includeStatus, setIncludeStatus] = useState(true);
   const [includeManual, setIncludeManual] = useState(true);
   const [preview, setPreview] = useState<{ request: DisclosureRequest; result: Preview } | null>(
@@ -147,26 +139,13 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
 
   async function previewDisclosure() {
     if (locked || !clientId || !chosen.length) return;
-    const selections: Selection[] = [];
-    for (const attempt of chosen) {
-      const start = parseOffset(starts[attempt.id] ?? "");
-      const end = parseOffset(ends[attempt.id] ?? "");
-      if (
-        start === undefined ||
-        end === undefined ||
-        (start !== null && end !== null && start > end)
-      ) {
-        setStatus(`Invalid output range for ${attempt.step_id} attempt ${attempt.attempt_number}.`);
-        return;
-      }
-      selections.push({
-        attempt_id: attempt.id,
-        relative_byte_start: start,
-        relative_byte_end: end,
-        include_status_summary: includeStatus,
-        include_manual_intervals: includeManual,
-      });
-    }
+    const selections: Selection[] = chosen.map((attempt) => ({
+      attempt_id: attempt.id,
+      relative_byte_start: null,
+      relative_byte_end: null,
+      include_status_summary: includeStatus,
+      include_manual_intervals: includeManual,
+    }));
     const request = { client_id: clientId, run_id: runId, selections };
     setBusy(true);
     setPreview(null);
@@ -347,6 +326,10 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
       )}
       <div className="result-section">
         <h4>Disclose selected attempts</h4>
+        <p>
+          Each selected attempt includes its complete captured output. Preview will fail if it
+          exceeds the service's disclosure size limit.
+        </p>
         <label>
           Destination paired client
           <select
@@ -382,34 +365,6 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
               />{" "}
               {attempt.step_id} · attempt {attempt.attempt_number} · {attempt.outcome ?? "ended"}
             </label>
-            {selected.includes(attempt.id) && (
-              <div className="result-range">
-                <label>
-                  Start byte, blank for beginning
-                  <input
-                    value={starts[attempt.id] ?? ""}
-                    inputMode="numeric"
-                    disabled={locked}
-                    onChange={(event) => {
-                      setStarts((current) => ({ ...current, [attempt.id]: event.target.value }));
-                      invalidate();
-                    }}
-                  />
-                </label>
-                <label>
-                  End byte, blank for end
-                  <input
-                    value={ends[attempt.id] ?? ""}
-                    inputMode="numeric"
-                    disabled={locked}
-                    onChange={(event) => {
-                      setEnds((current) => ({ ...current, [attempt.id]: event.target.value }));
-                      invalidate();
-                    }}
-                  />
-                </label>
-              </div>
-            )}
           </div>
         ))}
         {!attempts.length && <p>No completed attempts are available for this run.</p>}

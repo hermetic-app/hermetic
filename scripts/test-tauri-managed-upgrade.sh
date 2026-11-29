@@ -1,13 +1,21 @@
 #!/bin/sh
 set -eu
 
-old_app=${1:-/Applications/Hermetic Operator Prototype.app}
 new_app=${2:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app}
-old_executable="$old_app/Contents/MacOS/hermetic-tauri-prototype"
 new_executable="$new_app/Contents/MacOS/hermetic-tauri-prototype"
 root=$(mktemp -d /private/tmp/hermetic-tauri-managed.XXXXXX)
 backup="${root}-service-backups"
 bad_app=$(mktemp -d /private/tmp/hermetic-tauri-bad-upgrade.XXXXXX)
+old_app_copy=
+if [ -n "${1:-}" ]; then
+  old_app=$1
+else
+  old_app_copy=$(mktemp -d /private/tmp/hermetic-tauri-old-app.XXXXXX)
+  old_app="$old_app_copy/Hermetic Operator Prototype.app"
+  ditto "$new_app" "$old_app"
+  printf '\nhermetic-fixture-old-helper\n' >> "$old_app/Contents/MacOS/operator-bridge"
+fi
+old_executable="$old_app/Contents/MacOS/hermetic-tauri-prototype"
 label=
 fresh_root=
 fresh_label=
@@ -20,6 +28,7 @@ cleanup() {
     launchctl bootout "gui/$(id -u)/$label" >/dev/null 2>&1 || true
   fi
   rm -rf "$root" "$backup" "$bad_app"
+  if [ -n "$old_app_copy" ]; then rm -rf "$old_app_copy"; fi
   if [ -n "$fresh_root" ]; then rm -rf "$fresh_root"; fi
   exit "$result"
 }
@@ -84,12 +93,27 @@ connection.execute("DELETE FROM operator_effect_receipts WHERE idempotency_key =
 connection.commit()
 PY
 
+python3 - "$root/hermetic.sqlite3" <<'PY'
+import sqlite3
+import sys
+
+connection = sqlite3.connect(sys.argv[1])
+connection.execute("""INSERT INTO runs(id, version_id, environment_revision_id, host_id,
+    shell_path, shell_version, shell_flags_json, initial_cwd, synthetic_disposable,
+    lifecycle, controller_readiness, advancement, capture_state, manual_enabled, created_at)
+    VALUES ('upgrade-prepared-fixture', 'fixture-version', 'fixture-environment', 'fixture-host',
+    '/bin/bash', 'fixture', '[]', '/private/tmp', 1,
+    'created', 'starting', 'awaiting_approval', 'limited', 0, strftime('%Y-%m-%dT%H:%M:%fZ', 'now'))""")
+connection.commit()
+PY
+
 "$new_executable" --ensure-service-managed >/dev/null
 new_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
 test "$new_helper" != "$old_helper"
 test -f "$backup"/upgrade-*/hermetic.sqlite3
 test -f "$backup"/upgrade-*/launch-agent.plist
 test -f "$backup"/upgrade-*/operator.credential
+test "$(sqlite3 -readonly "$root/hermetic.sqlite3" "SELECT lifecycle || '/' || advancement || '/' || revision FROM runs WHERE id = 'upgrade-prepared-fixture'")" = 'created/awaiting_approval/0'
 "$new_executable" --ensure-service-managed >/dev/null
 
 ditto "$new_app" "$bad_app/Hermetic Operator Prototype.app"
