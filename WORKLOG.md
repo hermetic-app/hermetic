@@ -108,8 +108,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-52 | Remove active Operator controls from Run history while preserving them in Steps. | Complete in local bundle and disposable UI | TAURI-052 and [Run history validation](docs/validation/tauri-run-history-scroll.md#operator-controls-on-steps--29-november-2026). |
 | TAURI-53 | Keep nonterminal runs on Steps and make Run history terminal-run inspection. | Complete in local bundle and disposable UI | TAURI-053 and [Run history validation](docs/validation/tauri-run-history-scroll.md#terminal-runs-only-in-history--29-november-2026). |
 | TAURI-54 | Limit Cleanup run rows to a five-row scroll area and select the first run on entry. | Complete in local bundle and disposable UI | TAURI-054 and [retention validation](docs/validation/tauri-confirmed-retention.md#cleanup-run-list--29-november-2026). |
+| TAURI-55 | Start the shared run event timeline collapsed, with a summary that can expand it. | Complete in local bundle and disposable UI | TAURI-055 and [timeline validation](docs/validation/tauri-event-timeline.md). |
 
 ## Change entries
+
+### TAURI-055 — 2026-11-29T02:55:47Z — collapsible event timeline
+
+Objective: make run event timelines in Steps and Run history expandable and closed by default.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: use an accessible native disclosure container, preserve the latest event sequence in its summary and the existing bounded event list inside, rebuild, and verify the packaged UI.
+
+Decision and changes: the shared `RunObservations` event list now sits in a native `details` disclosure with no initial `open` state. Its summary keeps the latest event sequence visible; existing bounded rows and the older-events notice appear when expanded. `run-observations.css` styles the disclosure, focus state, and event rows. The Tauri README and timeline validation describe the UI. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. In a packaged disposable result fixture, Steps began with its timeline closed at event #8. Expanding showed events #1–8; collapsing hid them. Finishing the fixture run advanced the closed summary to #11. Run history then displayed the finished run with its timeline closed at #11. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: only the fixture's known synthetic step executed. Linux and Windows UI were not tested. Continue operator UI review in the local bundle.
 
 ### TAURI-054 — 2026-11-29T02:44:28Z — bounded Cleanup run list
 
