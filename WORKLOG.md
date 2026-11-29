@@ -92,8 +92,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-36 | Consolidate review and approval into Steps and route Restart there. | Complete in local bundle and disposable UI | TAURI-036 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 | TAURI-37 | Move tool search paths and host passthrough names into project Shell settings. | Complete in local bundle and disposable UI | TAURI-037, [ADR 0030](docs/decisions/0030-project-shell-settings.md), and [validation](docs/validation/tauri-project-shell-settings.md). |
 | TAURI-38 | Explain and safely reconcile managed service update blockers across the schema 10 upgrade. | Complete on the development account and disposable fixture | TAURI-038 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
+| TAURI-39 | Show the supervised live terminal and controls directly in Steps. | Complete in local bundle and disposable UI | TAURI-039 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 
 ## Change entries
+
+### TAURI-039 — 2026-11-28T09:11:56Z — live run in Steps
+
+Objective: show the live terminal and all run controls in the Steps tab as soon as an approved run starts, without sending the operator to Run history for control.
+
+Status: complete in the local macOS bundle and disposable UI.
+
+Planned scope: reuse the existing run observation, terminal, and run-control components in Steps, remove duplicate Steps controls and the Run history link, build the macOS app, and verify live output and control visibility in a disposable run.
+
+Actual changes: Steps mounts the existing `RunObservations` for its selected active or completed run, keeping the live xterm view, manual-input gate, run actions, attempts, retained output, result controls, and event timeline together. The Steps-only Finish request and Open Run history link were removed. An active run scrolls the Steps view to its run details. The observation fixture now copies the packaged app under a unique temporary bundle identity to separate it from the normal-account app during UI inspection. The README and [Steps validation](docs/validation/tauri-steps-workflow.md) describe the flow.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed. In the packaged, isolated `--approval` fixture, review, preparation, and approval stayed in Steps. The active run showed the manual-input gate, Finish, Restart, Terminate, Force kill, attempt outcome, and live terminal. The terminal displayed the synthetic `started` and `finished` output. Finish completed the run in Steps; the terminal ended while retained output and disclosure/export remained there. The disposable fixture and app copy were removed on interruption. `sh -n scripts/run-tauri-observation-fixture.sh` and `git diff --check` passed. No normal-account run was changed.
 
 ### TAURI-038 — 2026-11-28T08:59:56Z — blocked managed update
 

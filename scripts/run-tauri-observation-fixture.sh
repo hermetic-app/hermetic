@@ -6,7 +6,9 @@ temporary=$(mktemp -d /private/tmp/hermetic-tauri-observations.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_FAKE_SECRETS=1
 if [ "${1:-normal}" = "--stress" ]; then export HERMETIC_FIXTURE_LIVE_RING_BYTES=65536; fi
-executable="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype"
+source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+bundle="$temporary/Hermetic Observation Fixture.app"
+executable="$bundle/Contents/MacOS/hermetic-tauri-prototype"
 first_pid=
 second_pid=
 
@@ -29,6 +31,28 @@ cd "$repository_root/apps/tauri"
 if [ "${HERMETIC_TAURI_SKIP_BUILD:-0}" != 1 ]; then
   npm run tauri build -- --bundles app
 fi
+ditto "$source_bundle" "$bundle"
+python3 - "$bundle/Contents/Info.plist" "$temporary" <<'PY'
+import pathlib
+import plistlib
+import sys
+
+info_path = pathlib.Path(sys.argv[1])
+root = pathlib.Path(sys.argv[2])
+with info_path.open("rb") as file:
+    info = plistlib.load(file)
+info["CFBundleIdentifier"] = f"com.hermetic.operator.observationfixture.{root.name.rsplit('.', 1)[1]}"
+info["CFBundleName"] = "Hermetic Observation Fixture"
+info["CFBundleDisplayName"] = "Hermetic Observation Fixture"
+info["LSEnvironment"] = {
+    "HERMETIC_OPERATOR_RUNTIME_ROOT": str(root),
+    "HERMETIC_OPERATOR_FAKE_SECRETS": "1",
+    "HERMETIC_OPERATOR_SOCKET": str(root / "ipc/operator.sock"),
+    "HERMETIC_OPERATOR_CREDENTIAL_FILE": str(root / "ipc/operator.credential"),
+}
+with info_path.open("wb") as file:
+    plistlib.dump(info, file)
+PY
 "$executable" --ensure-service
 
 python3 - "$temporary" "${1:-normal}" <<'PY'
@@ -103,6 +127,7 @@ PY
 
 label=$(plutil -extract Label raw -o - "$temporary/launch-agent.plist")
 echo "fixture root: $temporary"
+echo "fixture app: $bundle"
 echo "service label: $label"
 "$executable" &
 first_pid=$!

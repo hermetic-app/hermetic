@@ -31,12 +31,6 @@
   font-size: 13px;
 }
 
-.steps-results {
-  margin-top: 28px;
-}
-
-.steps-run-actions {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 9px;
+.steps-live-run {
+  scroll-margin-top: 18px;
 }

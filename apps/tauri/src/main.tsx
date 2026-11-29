@@ -295,6 +295,8 @@ function RunObservations({
 }
 
 function App() {
+  const stepsLiveRef = React.useRef<HTMLDivElement>(null);
+  const scrolledToLive = React.useRef(new Set<string>());
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
@@ -453,6 +455,7 @@ function App() {
   const selectedRunbook = runbooks.find((item) => item.id === runbookId);
   const selectedSummary = versions.find((item) => item.id === versionId);
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
+  const selectedRun = runbookRuns.find((run) => run.id === runId && run.version_id === versionId);
   const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
   const managementView = tab === "clients" || tab === "retention";
   const currentSidebarItem =
@@ -463,6 +466,18 @@ function App() {
         : sessionId
           ? "session"
           : "project";
+
+  useEffect(() => {
+    if (
+      tab !== "steps" ||
+      !selectedRun ||
+      !["active", "finishing"].includes(selectedRun.lifecycle) ||
+      scrolledToLive.current.has(selectedRun.id)
+    )
+      return;
+    scrolledToLive.current.add(selectedRun.id);
+    stepsLiveRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
+  }, [tab, selectedRun?.id, selectedRun?.lifecycle]);
 
   return (
     <div className="app-shell">
@@ -791,17 +806,34 @@ function App() {
                       </>
                     )}
                     {tab === "steps" && version.id === versionId && (
-                      <ApprovalControls
-                        key={`steps:${version.id}`}
-                        version={version}
-                        reviewed={!!selectedSummary?.reviewed}
-                        projectId={projectId}
-                        runId={runId}
-                        refresh={refresh}
-                        onRefresh={() => setRefresh((value) => value + 1)}
-                        onSelectRun={setRunId}
-                        onOpenRun={() => setTab("runs")}
-                      />
+                      <>
+                        <ApprovalControls
+                          key={`steps:${version.id}`}
+                          version={version}
+                          reviewed={!!selectedSummary?.reviewed}
+                          projectId={projectId}
+                          runId={runId}
+                          refresh={refresh}
+                          onRefresh={() => setRefresh((value) => value + 1)}
+                          onSelectRun={setRunId}
+                        />
+                        {selectedRun && selectedRun.lifecycle !== "created" && (
+                          <div className="steps-live-run" ref={stepsLiveRef}>
+                            <RunObservations
+                              key={`steps:${selectedRun.id}`}
+                              runId={selectedRun.id}
+                              projectId={projectId}
+                              refresh={refresh}
+                              onConnectionChange={setRunOffline}
+                              onRunUpdate={setRuns}
+                              onRestart={(id) => {
+                                setVersionId(id);
+                                setRunId("");
+                              }}
+                            />
+                          </div>
+                        )}
+                      </>
                     )}
                     {tab === "runs" && (
                       <>

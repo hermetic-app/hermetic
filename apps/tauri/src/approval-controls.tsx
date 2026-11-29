@@ -1,6 +1,5 @@
 import { useEffect, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
-import { ResultControls } from "./result-controls";
 import "./steps-workflow.css";
 import {
   pendingStoragePrefix,
@@ -35,7 +34,7 @@ type Run = {
   finished_at: string | null;
   settings: Settings;
 };
-type Attempt = { step_id: string; lifecycle: string };
+type Attempt = { step_id: string };
 type Environment = { id: string; name: string; current_revision_id: string };
 type ProjectShellSettings = {
   revision: number;
@@ -53,7 +52,6 @@ export function ApprovalControls({
   refresh,
   onRefresh,
   onSelectRun,
-  onOpenRun,
 }: {
   version: Version;
   reviewed: boolean;
@@ -62,7 +60,6 @@ export function ApprovalControls({
   refresh: number;
   onRefresh: () => void;
   onSelectRun: (id: string) => void;
-  onOpenRun: () => void;
 }) {
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [environmentId, setEnvironmentId] = useState("");
@@ -75,7 +72,6 @@ export function ApprovalControls({
   );
   const [targetRun, setTargetRun] = useState<Run | null>(null);
   const [attemptedStepIds, setAttemptedStepIds] = useState<string[]>([]);
-  const [attemptRunning, setAttemptRunning] = useState(false);
   const [pending, setPending] = useState<Pending | null>(savedPending);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
@@ -119,7 +115,6 @@ export function ApprovalControls({
     let timer: number | undefined;
     setTargetRun(null);
     setAttemptedStepIds([]);
-    setAttemptRunning(false);
     async function pollRun() {
       if (!runId) return;
       let pollAgain = false;
@@ -131,7 +126,6 @@ export function ApprovalControls({
         if (active && snapshot.run.version_id === version.id) {
           setTargetRun(snapshot.run);
           setAttemptedStepIds(snapshot.attempts.map((attempt) => attempt.step_id));
-          setAttemptRunning(snapshot.attempts.some((attempt) => attempt.lifecycle === "running"));
           setStatus((current) => (current.startsWith("Run snapshot unavailable:") ? "" : current));
           pollAgain = !snapshot.run.finished_at;
         }
@@ -198,7 +192,6 @@ export function ApprovalControls({
         const run = response.data as Run;
         setTargetRun(run);
         setAttemptedStepIds([]);
-        setAttemptRunning(false);
         onSelectRun(run.id);
       }
       onRefresh();
@@ -285,25 +278,6 @@ export function ApprovalControls({
         scope,
       },
       "Approve exact scope",
-    );
-  }
-
-  function finishRun() {
-    if (
-      !targetRun ||
-      targetRun.lifecycle !== "active" ||
-      targetRun.advancement !== "awaiting_approval" ||
-      attemptRunning
-    )
-      return;
-    begin(
-      {
-        type: "intent",
-        run_id: targetRun.id,
-        expected_run_revision: targetRun.revision,
-        action: "finish",
-      },
-      "Finish run",
     );
   }
 
@@ -515,7 +489,8 @@ export function ApprovalControls({
             </p>
             {attemptedStepIds.length > 0 && (
               <p>
-                Steps with prior attempts are omitted here. Inspect Run history for their outcomes.
+                Steps with prior attempts are omitted here. Their outcomes appear in the run details
+                below.
               </p>
             )}
             <p>
@@ -536,35 +511,18 @@ export function ApprovalControls({
             >
               Approve selected steps and run
             </button>
-            <>
-              <p>
-                Run status: {targetRun.lifecycle.replaceAll("_", " ")} ·{" "}
-                {targetRun.advancement.replaceAll("_", " ")}
-              </p>
-              <div className="steps-run-actions">
-                {targetRun.lifecycle === "active" &&
-                  targetRun.advancement === "awaiting_approval" &&
-                  !attemptRunning && (
-                    <button disabled={busy || !!pending} onClick={finishRun}>
-                      Finish run
-                    </button>
-                  )}
-                <button onClick={onOpenRun}>Open Run history</button>
-              </div>
-            </>
+            <p>
+              Run status: {targetRun.lifecycle.replaceAll("_", " ")} ·{" "}
+              {targetRun.advancement.replaceAll("_", " ")}
+            </p>
           </>
         ) : (
           <>
-            <p>Select a prepared run from Run history, or prepare one above.</p>
+            <p>Prepare a run above to approve selected steps.</p>
             <button disabled>Approve selected steps and run</button>
           </>
         )}
       </div>
-      {targetRun?.finished_at && (
-        <div className="steps-results">
-          <ResultControls key={targetRun.id} runId={targetRun.id} projectId={projectId} />
-        </div>
-      )}
     </section>
   );
 }
