@@ -96,9 +96,41 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-40 | Disclose the full capture for each selected step attempt without byte-range inputs. | Complete in local bundle and disposable UI | TAURI-040 and [result validation](docs/validation/tauri-result-disclosure-export.md). |
 | TAURI-41 | Allow a prepared, unapproved run to survive a managed helper update. | Complete on development account and disposable fixture | TAURI-041, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
 | TAURI-42 | Configure per-attempt disclosure output limit in Project settings. | Superseded by TAURI-043 | TAURI-042 and [ADR 0031](docs/decisions/0031-project-result-disclosure-limit.md). |
-| TAURI-43 | Move the disclosure output limit to application-wide Retention settings. | Complete in code, bundle, and disposable fixtures; development account upgrade deferred | TAURI-043, [ADR 0032](docs/decisions/0032-application-disclosure-limit.md), and [result validation](docs/validation/tauri-result-disclosure-export.md). |
+| TAURI-43 | Move the disclosure output limit to application-wide Retention settings. | Complete; development account updated during TAURI-044 | TAURI-043, TAURI-044, [ADR 0032](docs/decisions/0032-application-disclosure-limit.md), and [result validation](docs/validation/tauri-result-disclosure-export.md). |
+| TAURI-44 | Resolve the apparent blank startup view and helper readiness timeout. | Complete on development account and disposable fixture | TAURI-044 and [managed-upgrade validation](docs/validation/tauri-app-managed-upgrade.md). |
+| TAURI-45 | Record stable helper Keychain access and prompt handling as a public-release gate. | Complete as documentation; release gate open | TAURI-045 and [backend roadmap](docs/future/tauri-operator-backend.md#public-release-gate-helper-keychain-identity-and-prompts). |
 
 ## Change entries
+
+### TAURI-045 — 2026-11-29T01:12:00Z — Keychain release gate
+
+Objective: document the helper Keychain trust and permission-prompt work required before public distribution.
+
+Status: complete as documentation; the public-release gate remains open.
+
+Plan and decision: place explicit pass criteria beside the existing Tauri signing, notarization, and clean-target work. Keep Keychain as the current store. Prefer stable signed helper identity and a two-build upgrade test before considering a data-protection Keychain migration; make any required approval visible in the app without claiming control over the macOS SecurityAgent window.
+
+Actual changes: the [Tauri backend roadmap](docs/future/tauri-operator-backend.md#public-release-gate-helper-keychain-identity-and-prompts) now lists the signing, clean-account, retained-data, prompt, and rollback checks. The [Tauri README](apps/tauri/README.md) identifies the gate in release status. No implementation or credential changes were made.
+
+Verification: reviewed the current Keychain adapter and helper signing status; the development helper is ad hoc signed with no Team ID and uses the default file-based Keychain. The new documentation is consistent with [Apple's macOS Keychain technote](https://developer.apple.com/documentation/technotes/tn3137-on-mac-keychains) and [ACL guidance](https://developer.apple.com/documentation/security/access-control-lists). `git diff --check` passed. The earlier hidden-dialog hypothesis remains unproven; signed-build and prompt tests remain not run.
+
+### TAURI-044 — 2026-11-29T01:03:13Z — development helper startup investigation
+
+Objective: diagnose and repair the blank development app and the schema 12 helper startup timeout without losing the prepared run or captured history.
+
+Status: complete on the development account and disposable fixture.
+
+Planned scope: inspect the packaged app, launch agent, new helper startup, and migration on a safe database copy; fix the identified failure, add focused regression coverage, rebuild, and verify the development account update and UI.
+
+Observation: the initial packaged UI showed zero projects and “Local service connected” while its first projects read was pending. A later inspection showed all six projects. The development database had reached schema 12 with the new helper running; run `790434c4` remained `created/awaiting_approval`. The previous command-line upgrade had timed out after eight seconds and rolled back, but a subsequent app launch successfully upgraded. This supports a startup timing issue; Keychain access appears in startup logs, though a specific delay source is not proven.
+
+Decision: allow 30 seconds for a freshly installed helper to become ready, and show “Connecting to operator service…” and “Loading projects…” until the first projects read settles. This avoids presenting a pending read as an empty account or a confirmed connection.
+
+Actual changes: `hermetic-service-supervision/src/lib.rs` increases the helper readiness window from 8 to 30 seconds; `apps/tauri/src/main.tsx` tracks the first projects read and shows loading text until it settles. No data or run state was changed by the UI patch.
+
+Verification: `cargo test -p hermetic-service-supervision --locked`, `cargo fmt --all`, `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. The disposable managed-upgrade fixture passed fresh install, defer, switch, rollback, tamper refusal, and repeat attach. The rebuilt bundle's `--ensure-service-managed` path switched the development account to helper digest `784c52ca9ee39415cd09f6fa` and returned `operator service ready`. Read-only checks found schema 12, a 1 MiB application disclosure default, six projects, and run `790434c4` still `created/awaiting_approval` at revision 0. The packaged UI visibly showed loading feedback, then all six projects and “Local service connected.” No runbook command was approved or executed.
+
+Limit: the initial startup delay's exact source is unproven; the earlier helper reached Keychain access before the eight-second timeout. This change gives first startup more time and represents pending state honestly. It does not remove the guarded rollback if the helper fails to become ready within 30 seconds.
 
 ### TAURI-043 — 2026-11-29T00:39:13Z — application-wide disclosure limit
 

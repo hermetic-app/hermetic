@@ -300,6 +300,7 @@ function App() {
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectId, setProjectId] = useState("");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -326,6 +327,7 @@ function App() {
 
   useEffect(() => {
     let active = true;
+    setLoadingProjects(true);
     read<Project[]>({ type: "projects" })
       .then((items) => {
         if (!active) return;
@@ -334,9 +336,13 @@ function App() {
           items.some((item) => item.id === current) ? current : (items[0]?.id ?? ""),
         );
         setError("");
+        setLoadingProjects(false);
       })
       .catch((reason) => {
-        if (active) setError(errorText(reason));
+        if (active) {
+          setError(errorText(reason));
+          setLoadingProjects(false);
+        }
       });
     return () => {
       active = false;
@@ -517,7 +523,10 @@ function App() {
                 <span>{item.name}</span>
               </button>
             ))}
-            {!projects.length && !error && <div className="small-empty">No projects found</div>}
+            {loadingProjects && <div className="small-empty">Loading projects…</div>}
+            {!loadingProjects && !projects.length && !error && (
+              <div className="small-empty">No projects found</div>
+            )}
           </div>
           <div className="sidebar-section">
             <div className="section-heading">
@@ -618,7 +627,11 @@ function App() {
         </nav>
         <div className="sidebar-footer">
           <span className={`status-dot ${error || runOffline ? "offline" : ""}`} />
-          {error || runOffline ? "Service unavailable" : "Local service connected"}
+          {error || runOffline
+            ? "Service unavailable"
+            : loadingProjects
+              ? "Connecting to operator service…"
+              : "Local service connected"}
         </div>
       </aside>
 
@@ -678,7 +691,8 @@ function App() {
                       ? "Client installations"
                       : tab === "retention"
                         ? "Retention policy"
-                        : (selectedRunbook?.title ?? "Select a runbook")}
+                        : (selectedRunbook?.title ??
+                          (loadingProjects ? "Loading projects…" : "Select a runbook"))}
               </h1>
               {!managementView && (
                 <div className="reader-subtitle">
@@ -686,7 +700,9 @@ function App() {
                     ? (selectedProject?.name ?? "Select a project")
                     : version
                       ? `Version ${short(version.id)} · ${date(version.created_at)} · ${version.author.display_name ?? version.author.kind}`
-                      : "Choose a project and runbook to inspect its history."}
+                      : loadingProjects
+                        ? "Connecting to the operator service."
+                        : "Choose a project and runbook to inspect its history."}
                 </div>
               )}
             </div>
@@ -914,7 +930,11 @@ function App() {
               !version &&
               !error && (
                 <div className="empty-panel large">
-                  {runbookId ? "Loading immutable version…" : "Select a runbook from the sidebar."}
+                  {loadingProjects
+                    ? "Loading projects…"
+                    : runbookId
+                      ? "Loading immutable version…"
+                      : "Select a runbook from the sidebar."}
                 </div>
               )}
           </section>

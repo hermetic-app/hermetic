@@ -278,7 +278,8 @@ pub fn ensure_service(
             return Err("per-user operator service could not be registered with launchd".into());
         }
     }
-    let deadline = Instant::now() + Duration::from_secs(8);
+    // A newly installed helper may wait for the login Keychain on its first start.
+    let deadline = Instant::now() + Duration::from_secs(30);
     while Instant::now() < deadline {
         if UnixStream::connect(&paths.socket).is_ok() && paths.credential.exists() {
             return Ok(paths);
