@@ -216,6 +216,30 @@ fn exact_step_and_bundle_snapshots_are_fixed_isolated_revocable_and_export_safe(
     assert!(!preview_text.contains("hermetic-shell-"));
     assert!(!preview_text.contains("builtin source --"));
     assert!(preview_text.contains("fixed operator-approved snapshot"));
+    let mut settings = results.retention_settings().unwrap();
+    assert_eq!(settings.max_attempt_output_bytes, 1024 * 1024);
+    settings.max_attempt_output_bytes = 0;
+    assert!(results.update_retention_settings(&settings).is_err());
+    settings.max_attempt_output_bytes = 5 * 1024 * 1024;
+    assert!(results.update_retention_settings(&settings).is_err());
+    settings.max_attempt_output_bytes = 1024 * 1024 + 1;
+    assert!(results.update_retention_settings(&settings).is_err());
+    settings.max_attempt_output_bytes = 2 * 1024 * 1024;
+    results.update_retention_settings(&settings).unwrap();
+    assert_eq!(
+        results
+            .retention_settings()
+            .unwrap()
+            .max_attempt_output_bytes,
+        2 * 1024 * 1024
+    );
+    assert!(
+        results
+            .release_disclosure(&request, &preview.preview_digest)
+            .is_err(),
+        "an application limit change must invalidate an earlier preview"
+    );
+    let preview = results.preview_disclosure(&request).unwrap();
     let released = results
         .release_disclosure(&request, &preview.preview_digest)
         .unwrap();
@@ -500,6 +524,7 @@ fn cleanup_requires_current_confirmation_protects_active_runs_and_resumes_jobs()
         transcript_soft_limit_bytes: 1,
         per_run_warning_bytes: 1,
         free_space_warning_bytes: 1,
+        max_attempt_output_bytes: 1024 * 1024,
     };
     results.update_retention_settings(&settings).unwrap();
     let pressure = results.retention_pressure().unwrap();

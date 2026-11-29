@@ -23,9 +23,33 @@ use hermetic_core::parser::parse_runbook;
 
 use crate::{CaptureLimits, EncryptedCaptureStore, EnvironmentService, SecretStore, masked_view};
 
-const MAX_DISCLOSURE_BYTES: usize = 2 * 1024 * 1024;
+const MAX_DISCLOSURE_BYTES: usize = 6 * 1024 * 1024;
 const EXPORT_FORMAT_VERSION: u32 = 1;
 const TRANSCRIPT_MARKER: &str = "\n<!-- hermetic:transcript -->\n";
+
+fn check_attempt_output_limit(bytes: u64, limit: u64) -> Result<(), ResultError> {
+    if bytes > limit {
+        return Err(ResultError::Invalid(format!(
+            "selected attempt output exceeds the application’s {} MiB disclosure limit",
+            limit / (1024 * 1024)
+        )));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+mod result_limit_tests {
+    use super::check_attempt_output_limit;
+
+    #[test]
+    fn selected_output_uses_exact_configured_bound() {
+        let mib = 1024 * 1024;
+        assert!(check_attempt_output_limit(mib, mib).is_ok());
+        assert!(check_attempt_output_limit(mib + 1, mib).is_err());
+        assert!(check_attempt_output_limit(mib + 1, 2 * mib).is_ok());
+        assert!(check_attempt_output_limit(4 * mib + 1, 4 * mib).is_err());
+    }
+}
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
 struct ExportStep {
@@ -271,6 +295,7 @@ pub struct RetentionSettings {
     pub transcript_soft_limit_bytes: u64,
     pub per_run_warning_bytes: u64,
     pub free_space_warning_bytes: u64,
+    pub max_attempt_output_bytes: u64,
 }
 
 #[derive(Clone, Debug, Deserialize, PartialEq, Eq, Serialize)]
@@ -304,9 +329,9 @@ impl ResultService {
         };
         let connection = service.connection()?;
         let version: i64 = connection.pragma_query_value(None, "user_version", |row| row.get(0))?;
-        if version != 10 {
+        if version != 12 {
             return Err(ResultError::Invalid(format!(
-                "result service requires schema version 10, found {version}"
+                "result service requires schema version 12, found {version}"
             )));
         }
         Ok(service)
@@ -344,6 +369,7 @@ impl ResultService {
             )
             .optional()?
             .ok_or(ResultError::NotFoundOrForbidden)?;
+        let settings = self.retention_settings()?;
 
         let raw = self.capture_store()?.read_raw_operator(&request.run_id)?;
         let resolved = self.resolved_values(&connection, &request.run_id, false)?;
@@ -374,11 +400,7 @@ impl ResultService {
             }
             let start = available_start + relative_start;
             let end = available_start + relative_end;
-            if end - start > 1024 * 1024 {
-                return Err(ResultError::Invalid(
-                    "selected attempt output exceeds one MiB".into(),
-                ));
-            }
+            check_attempt_output_limit(end - start, settings.max_attempt_output_bytes)?;
             let start_index = usize::try_from(start)
                 .map_err(|_| ResultError::Invalid("selected range is too large".into()))?;
             let end_index = usize::try_from(end)
@@ -422,12 +444,13 @@ impl ResultService {
         let bytes = serde_json::to_vec(&payload)?;
         if bytes.len() > MAX_DISCLOSURE_BYTES {
             return Err(ResultError::Invalid(
-                "disclosure snapshot exceeds two MiB".into(),
+                "disclosure snapshot exceeds six MiB".into(),
             ));
         }
         let payload_sha256 = hex_sha256(&bytes);
         let preview_digest = hex_sha256(&serde_json::to_vec(&json!({
             "request": request, "payload_sha256": payload_sha256, "ranges": ranges,
+            "max_attempt_output_bytes": settings.max_attempt_output_bytes,
             "project_id": project_id,
         }))?);
         Ok(DisclosurePreview {
@@ -788,8 +811,8 @@ impl ResultService {
 
     pub fn retention_settings(&self) -> Result<RetentionSettings, ResultError> {
         self.connection()?.query_row(
-            "SELECT maximum_age_days, transcript_soft_limit_bytes, per_run_warning_bytes, free_space_warning_bytes FROM retention_settings WHERE singleton = 1",
-            [], |row| Ok(RetentionSettings { maximum_age_days: row.get(0)?, transcript_soft_limit_bytes: row.get(1)?, per_run_warning_bytes: row.get(2)?, free_space_warning_bytes: row.get(3)? }),
+            "SELECT maximum_age_days, transcript_soft_limit_bytes, per_run_warning_bytes, free_space_warning_bytes, max_attempt_output_bytes FROM retention_settings WHERE singleton = 1",
+            [], |row| Ok(RetentionSettings { maximum_age_days: row.get(0)?, transcript_soft_limit_bytes: row.get(1)?, per_run_warning_bytes: row.get(2)?, free_space_warning_bytes: row.get(3)?, max_attempt_output_bytes: row.get(4)? }),
         ).map_err(Into::into)
     }
 
@@ -801,14 +824,16 @@ impl ResultService {
             || settings.transcript_soft_limit_bytes == 0
             || settings.per_run_warning_bytes == 0
             || settings.free_space_warning_bytes == 0
+            || !(1024 * 1024..=4 * 1024 * 1024).contains(&settings.max_attempt_output_bytes)
+            || settings.max_attempt_output_bytes % (1024 * 1024) != 0
         {
             return Err(ResultError::Invalid(
-                "retention limits must be disabled or nonzero".into(),
+                "retention limits must be nonzero and disclosure output must be 1–4 MiB".into(),
             ));
         }
         self.connection()?.execute(
-            "UPDATE retention_settings SET maximum_age_days = ?1, transcript_soft_limit_bytes = ?2, per_run_warning_bytes = ?3, free_space_warning_bytes = ?4, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE singleton = 1",
-            params![settings.maximum_age_days, settings.transcript_soft_limit_bytes, settings.per_run_warning_bytes, settings.free_space_warning_bytes],
+            "UPDATE retention_settings SET maximum_age_days = ?1, transcript_soft_limit_bytes = ?2, per_run_warning_bytes = ?3, free_space_warning_bytes = ?4, max_attempt_output_bytes = ?5, updated_at = strftime('%Y-%m-%dT%H:%M:%fZ', 'now') WHERE singleton = 1",
+            params![settings.maximum_age_days, settings.transcript_soft_limit_bytes, settings.per_run_warning_bytes, settings.free_space_warning_bytes, settings.max_attempt_output_bytes],
         )?;
         Ok(())
     }

@@ -3,6 +3,7 @@ import { invoke } from "@tauri-apps/api/core";
 import "./result-controls.css";
 
 type Client = { id: string; display_name: string; project_ids: string[]; revoked: boolean };
+type RetentionSettings = { max_attempt_output_bytes: number };
 type Attempt = {
   id: string;
   step_id: string;
@@ -66,6 +67,7 @@ function savedMarker(): Marker | null {
 
 export function ResultControls({ runId, projectId }: { runId: string; projectId: string }) {
   const [clients, setClients] = useState<Client[]>([]);
+  const [resultSettings, setResultSettings] = useState<RetentionSettings | null>(null);
   const [clientId, setClientId] = useState("");
   const [attempts, setAttempts] = useState<Attempt[]>([]);
   const [selected, setSelected] = useState<string[]>([]);
@@ -87,11 +89,13 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
 
   async function load() {
     try {
-      const [clientList, snapshot, disclosureList] = await Promise.all([
+      const [clientList, snapshot, disclosureList, settings] = await Promise.all([
         read<Client[]>({ type: "clients" }),
         read<{ attempts: Attempt[] }>({ type: "run_snapshot", run_id: runId }),
         read<Record[]>({ type: "disclosures", run_id: runId }),
+        read<RetentionSettings>({ type: "retention_settings" }),
       ]);
+      setResultSettings(settings);
       const eligible = clientList.filter(
         (client) => !client.revoked && client.project_ids.includes(projectId),
       );
@@ -327,8 +331,12 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
       <div className="result-section">
         <h4>Disclose selected attempts</h4>
         <p>
-          Each selected attempt includes its complete captured output. Preview will fail if it
-          exceeds the service's disclosure size limit.
+          Each selected attempt includes its complete captured output. The application limit is{" "}
+          {resultSettings
+            ? `${resultSettings.max_attempt_output_bytes / (1024 * 1024)} MiB`
+            : "loading"}{" "}
+          per attempt; a complete snapshot is limited to 6 MiB. Change the per-attempt limit in
+          Management → Retention.
         </p>
         <label>
           Destination paired client

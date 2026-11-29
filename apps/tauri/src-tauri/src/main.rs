@@ -107,6 +107,7 @@ struct RetentionSettings {
     transcript_soft_limit_bytes: u64,
     per_run_warning_bytes: u64,
     free_space_warning_bytes: u64,
+    max_attempt_output_bytes: u64,
 }
 
 #[derive(serde::Deserialize, Serialize)]

@@ -24,9 +24,9 @@ impl OperatorReceipts {
         let version: i64 = connection
             .pragma_query_value(None, "user_version", |row| row.get(0))
             .map_err(|error| error.to_string())?;
-        if version != 10 {
+        if version != 12 {
             return Err(format!(
-                "operator receipts require schema version 10, found {version}"
+                "operator receipts require schema version 12, found {version}"
             ));
         }
         Ok(Self { connection })

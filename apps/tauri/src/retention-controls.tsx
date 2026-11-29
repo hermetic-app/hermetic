@@ -14,6 +14,7 @@ type Settings = {
   transcript_soft_limit_bytes: number;
   per_run_warning_bytes: number;
   free_space_warning_bytes: number;
+  max_attempt_output_bytes: number;
 };
 type Pressure = {
   transcript_bytes: number;
@@ -139,6 +140,7 @@ export function RetentionControls(props: RetentionView) {
   const [softLimit, setSoftLimit] = useState("");
   const [perRun, setPerRun] = useState("");
   const [freeSpace, setFreeSpace] = useState("");
+  const [disclosureLimit, setDisclosureLimit] = useState("");
   const [mode, setMode] = useState<CleanupItem["mode"]>("output_only");
   const [deleteDisclosures, setDeleteDisclosures] = useState(false);
   const [planned, setPlanned] = useState<{ request: CleanupRequest; plan: Plan } | null>(null);
@@ -175,13 +177,15 @@ export function RetentionControls(props: RetentionView) {
     (age.trim() && ageNumber === null) ||
     softBytes === null ||
     perRunBytes === null ||
-    freeSpaceBytes === null
+    freeSpaceBytes === null ||
+    !/^[1-4]$/.test(disclosureLimit)
       ? null
       : {
           maximum_age_days: ageNumber,
           transcript_soft_limit_bytes: softBytes,
           per_run_warning_bytes: perRunBytes,
           free_space_warning_bytes: freeSpaceBytes,
+          max_attempt_output_bytes: Number(disclosureLimit) * 1024 * 1024,
         };
   const settingsChanged =
     !!candidate &&
@@ -189,7 +193,8 @@ export function RetentionControls(props: RetentionView) {
     (candidate.maximum_age_days !== settings.maximum_age_days ||
       candidate.transcript_soft_limit_bytes !== settings.transcript_soft_limit_bytes ||
       candidate.per_run_warning_bytes !== settings.per_run_warning_bytes ||
-      candidate.free_space_warning_bytes !== settings.free_space_warning_bytes);
+      candidate.free_space_warning_bytes !== settings.free_space_warning_bytes ||
+      candidate.max_attempt_output_bytes !== settings.max_attempt_output_bytes);
 
   async function load() {
     try {
@@ -207,6 +212,7 @@ export function RetentionControls(props: RetentionView) {
       setSoftLimit(bytesToMegabytes(nextSettings.transcript_soft_limit_bytes));
       setPerRun(bytesToMegabytes(nextSettings.per_run_warning_bytes));
       setFreeSpace(bytesToMegabytes(nextSettings.free_space_warning_bytes));
+      setDisclosureLimit(String(nextSettings.max_attempt_output_bytes / (1024 * 1024)));
       return true;
     } catch (reason) {
       setStatus(`Retention state unavailable: ${errorText(reason)}`);
@@ -451,10 +457,27 @@ export function RetentionControls(props: RetentionView) {
               onChange={setFreeSpace}
               disabled={locked}
             />
+            <label>
+              Maximum step output per disclosure (MiB)
+              <input
+                type="number"
+                min="1"
+                max="4"
+                step="1"
+                value={disclosureLimit}
+                disabled={locked}
+                onChange={(event) => setDisclosureLimit(event.target.value)}
+              />
+            </label>
           </div>
+          <p>
+            Full captured output above this limit cannot be disclosed. Encrypted captures are not
+            truncated. Complete snapshots remain limited to 6 MiB.
+          </p>
           {!candidate && (
             <p className="retention-error">
-              Enter positive whole MB values and a positive age or leave age blank.
+              Enter positive whole MB values, a disclosure limit of 1–4 MiB, and a positive age or
+              leave age blank.
             </p>
           )}
           <div className="retention-actions">

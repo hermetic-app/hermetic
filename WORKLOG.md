@@ -95,8 +95,42 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-39 | Show the supervised live terminal and controls directly in Steps. | Complete in local bundle and disposable UI | TAURI-039 and [Steps validation](docs/validation/tauri-steps-workflow.md). |
 | TAURI-40 | Disclose the full capture for each selected step attempt without byte-range inputs. | Complete in local bundle and disposable UI | TAURI-040 and [result validation](docs/validation/tauri-result-disclosure-export.md). |
 | TAURI-41 | Allow a prepared, unapproved run to survive a managed helper update. | Complete on development account and disposable fixture | TAURI-041, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md), and [validation](docs/validation/tauri-app-managed-upgrade.md). |
+| TAURI-42 | Configure per-attempt disclosure output limit in Project settings. | Superseded by TAURI-043 | TAURI-042 and [ADR 0031](docs/decisions/0031-project-result-disclosure-limit.md). |
+| TAURI-43 | Move the disclosure output limit to application-wide Retention settings. | Complete in code, bundle, and disposable fixtures; development account upgrade deferred | TAURI-043, [ADR 0032](docs/decisions/0032-application-disclosure-limit.md), and [result validation](docs/validation/tauri-result-disclosure-export.md). |
 
 ## Change entries
+
+### TAURI-043 — 2026-11-29T00:39:13Z — application-wide disclosure limit
+
+Objective: correct the scope of the step-output disclosure limit from per-project to application-wide and place it beside the other limits in Retention.
+
+Status: complete in code, the packaged bundle, and disposable fixtures. The development account remains on schema 11 after a guarded helper startup timeout and successful rollback.
+
+Planned scope: migrate the setting into the singleton retention policy, remove the project editor/API, enforce one shared value for all projects, update the Retention UI and result preview text, rebuild, and verify migration and packaged behavior.
+
+Decision and rationale: [ADR 0032](docs/decisions/0032-application-disclosure-limit.md) places the one-to-four MiB whole-MiB value in the application retention singleton. Schema 12 defaults the global value to one MiB and drops the development-only project table; any project-specific value is deliberately not promoted globally because that would widen release for other projects. The six MiB complete-snapshot bound and encrypted capture store are unchanged.
+
+Actual changes: the engine reads and validates the singleton field for every preview and release, and the preview digest binds it. The operator and Tauri adapters use the existing retention read/effect commands. The project result command and editor were removed. Management → Retention edits the limit; the run disclosure panel displays the shared value. Repository, engine, agent, managed-upgrade fixture, Tauri README, ADR, and validation documentation now target schema 12.
+
+Verification: `cargo test -p hermetic-core -p hermetic-engine -p hermetic-agent --locked`, the repeated disclosure/retention integration test with zero, over-four-MiB, nonwhole-MiB, and stale-preview checks, `cargo fmt --all`, `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. The isolated managed-upgrade fixture passed fresh install, upgrade, defer, rollback, tamper refusal, and repeat attach at schema 12. The packaged result fixture loaded 1 MiB under Retention, saved 2 MiB, and displayed the same 2 MiB on its run disclosure panel; the disposable fixture root was removed.
+
+Development-account limit: an attempted guarded update of the real helper timed out waiting for the new service socket and automatically restored the prior helper and schema 11 database. The prepared run `790434c4` remains `created/awaiting_approval`; no real disclosure value was changed. The new helper reached a Keychain lookup in launchd logs, but the exact startup blocker is not established. The application should not be considered upgraded on that account until the helper can start and schema 12 is verified.
+
+### TAURI-042 — 2026-11-29T00:24:36Z — project disclosure output limit
+
+Objective: replace the fixed one MiB per-attempt disclosure limit with a project setting shown in Tauri Project settings.
+
+Status: complete in the local macOS bundle, disposable UI, and same-account migration.
+
+Planned scope: add a revisioned project result setting and schema migration, enforce it in the Rust disclosure engine, expose typed operator reads/effects and a Tauri editor, reflect the saved limit in result disclosure, and verify migration, bounds, preview/release, and packaged UI.
+
+Decision and rationale: [ADR 0031](docs/decisions/0031-project-result-disclosure-limit.md) makes the full-attempt disclosure bound a revisioned project setting, default 1 MiB and editable in whole MiB increments through 4 MiB. It applies to future previews for existing and new runs, independently of the encrypted capture store's 1 GiB per-run default. The complete snapshot ceiling rises to 6 MiB under the existing 8 MiB operator response limit. The preview digest binds the saved limit so a change requires a fresh preview before release.
+
+Actual changes: schema 11 adds `project_result_settings`; repository, engine, agent, capture, environment, and receipt schema checks now expect it. `project_result_settings.rs` validates, loads, and revision-checks the project value. `disclosure.rs` enforces it, reports the configured value on rejection, and binds it into preview digests. The operator service and Tauri Rust adapter expose typed read/effect requests. `result-settings-controls.tsx` and CSS add the Project settings editor; `main.tsx` routes it, and `result-controls.tsx` displays the saved limit alongside full-attempt disclosure. The managed-upgrade fixture expects schema 11; the Tauri README and result validation describe the behavior.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and the full `cargo test -p hermetic-core -p hermetic-engine -p hermetic-agent --locked` suite passed. The first broad pass found a migration test still expecting schema 9; its expected version was corrected to 11 and the repeat pass succeeded. Engine tests covered project isolation, stale revisions, 1–4 MiB bounds, exact byte boundary checks, and stale preview rejection after a settings change. The packaged disposable result fixture loaded 1 MiB, saved/reloaded 2 MiB, and showed 2 MiB on the selected run's disclosure panel; its app and runtime root were removed. `sh scripts/test-tauri-managed-upgrade.sh` passed against schema 11 in disposable roots. The current-account service migrated from schema 10 to 11 with its private backup; helper `3fba96f84a3c596299fad7f8` loaded, and run `790434c4` remained prepared/unapproved with revision 0 and no attempts. The rebuilt current-account app showed Local service connected and the new setting at the default 1 MiB. No real project setting was changed.
+
+Limit: a first large-output PTY fixture overran the bounded capture queue and failed closed before one MiB was durably captured; it cannot prove successful multi-MiB disclosure. Exact bound and stale-preview tests cover the new enforcement, while the packaged fixture covers editor persistence and display. Larger-than-4-MiB full attempts and larger-than-6-MiB snapshots remain withheld by design.
 
 ### TAURI-041 — 2026-11-29T00:11:46Z — prepared run blocking update
 
