@@ -18,6 +18,9 @@
 }
 
 .client-confirm-dialog .client-actions {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 8px;
   justify-content: flex-end;
   margin-bottom: 0;
 }

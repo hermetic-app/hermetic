@@ -273,7 +273,6 @@ function RunObservations({
   onConnectionChange,
   onRunUpdate,
   showOperatorControls,
-  onOpenSteps,
 }: {
   runId: string;
   projectId: string;
@@ -281,7 +280,6 @@ function RunObservations({
   onConnectionChange: (offline: boolean) => void;
   onRunUpdate: React.Dispatch<React.SetStateAction<Run[]>>;
   showOperatorControls: boolean;
-  onOpenSteps?: (versionId: string, runId: string) => void;
 }) {
   const [snapshot, setSnapshot] = useState<RunSnapshot | null>(null);
   const [events, setEvents] = useState<RunEvent[]>([]);
@@ -342,98 +340,94 @@ function RunObservations({
   }, [runId, refresh, onConnectionChange, onRunUpdate]);
 
   return (
-    <div className="run-detail">
-      <div className="eyebrow">RUN {short(runId)} · SUPERVISED SERVICE</div>
-      {snapshot ? (
-        <>
-          <h3>{snapshot.run.lifecycle}</h3>
-          <p>
-            Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} ·
-            Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}
-          </p>
-          <div className="attempts">
-            {snapshot.attempts.map((item) => (
-              <div key={`${item.step_id}-${item.attempt_number}`}>
-                <strong>{item.step_id}</strong>
-                <span>Attempt {item.attempt_number}</span>
-                <span>{item.outcome ?? item.lifecycle}</span>
-                <span>{item.reported_status === null ? "—" : `exit ${item.reported_status}`}</span>
-              </div>
-            ))}
-          </div>
-        </>
-      ) : (
-        <p>Loading durable run state…</p>
-      )}
-      {connection && (
-        <div className="observation-alert">
-          {connection} Last displayed state is retained for inspection; run status is unconfirmed
-          until reconnection.
-        </div>
-      )}
-      {snapshot && showOperatorControls && (
-        <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
-      )}
-      {snapshot && !showOperatorControls && onOpenSteps && (
-        <div className="observation-note history-manage-note">
-          <span>Review results and export from Steps.</span>
-          <button onClick={() => onOpenSteps(snapshot.run.version_id, snapshot.run.id)}>
-            Open in Steps
-          </button>
-        </div>
-      )}
-      {showOperatorControls && snapshot?.run.finished_at === null && (
-        <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
-          <TerminalView
-            runId={runId}
-            inputEnabled={
-              showOperatorControls &&
-              snapshot.run.lifecycle === "active" &&
-              snapshot.run.manual_enabled &&
-              !connection
-            }
-          />
-        </React.Suspense>
-      )}
-      {snapshot?.run.finished_at && (
-        <div className="observation-note">
-          The live terminal has ended. Only retained output is available.
-        </div>
-      )}
-      {snapshot &&
-        (showOperatorControls ? (
-          <RetainedTranscript runId={runId} />
+    <>
+      <div className="run-detail">
+        <div className="eyebrow">RUN {short(runId)} · SUPERVISED SERVICE</div>
+        {snapshot ? (
+          <>
+            <h3>{snapshot.run.lifecycle}</h3>
+            <p>
+              Version {short(snapshot.run.version_id)} · Started {date(snapshot.run.created_at)} ·
+              Finished {date(snapshot.run.finished_at)} · Capture {snapshot.run.capture_state}
+            </p>
+            <div className="attempts">
+              {snapshot.attempts.map((item) => (
+                <div key={`${item.step_id}-${item.attempt_number}`}>
+                  <strong>{item.step_id}</strong>
+                  <span>Attempt {item.attempt_number}</span>
+                  <span>{item.outcome ?? item.lifecycle}</span>
+                  <span>
+                    {item.reported_status === null ? "—" : `exit ${item.reported_status}`}
+                  </span>
+                </div>
+              ))}
+            </div>
+          </>
         ) : (
-          <HistoricalTranscript key={runId} runId={runId} />
-        ))}
-      {snapshot && showOperatorControls && <ResultControls runId={runId} projectId={projectId} />}
-      <details className="event-timeline">
-        <summary className="timeline-heading">
-          <strong>Event timeline</strong>
-          <span>
-            {events.length
-              ? `Through #${events[events.length - 1].sequence}`
-              : "Waiting for events"}
-          </span>
-        </summary>
-        {olderHidden && (
-          <div className="observation-note">Showing the latest 200 events in this window.</div>
+          <p>Loading durable run state…</p>
         )}
-        {events.length ? (
-          <div className="event-list">
-            {events.map((event) => (
-              <div className="event-row" key={event.sequence}>
-                <span>#{event.sequence}</span>
-                <strong>{event.kind.replaceAll("_", " ")}</strong>
-                <time>{date(event.observed_at)}</time>
-              </div>
-            ))}
+        {connection && (
+          <div className="observation-alert">
+            {connection} Last displayed state is retained for inspection; run status is unconfirmed
+            until reconnection.
           </div>
-        ) : (
-          <p>No events loaded yet.</p>
         )}
-      </details>
-    </div>
+        {snapshot && showOperatorControls && (
+          <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
+        )}
+        {showOperatorControls && snapshot?.run.finished_at === null && (
+          <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
+            <TerminalView
+              runId={runId}
+              inputEnabled={
+                showOperatorControls &&
+                snapshot.run.lifecycle === "active" &&
+                snapshot.run.manual_enabled &&
+                !connection
+              }
+            />
+          </React.Suspense>
+        )}
+        {snapshot?.run.finished_at && (
+          <div className="observation-note">
+            The live terminal has ended. Only retained output is available.
+          </div>
+        )}
+        {snapshot &&
+          (showOperatorControls ? (
+            <RetainedTranscript runId={runId} />
+          ) : (
+            <HistoricalTranscript key={runId} runId={runId} />
+          ))}
+        <details className="event-timeline">
+          <summary className="timeline-heading">
+            <strong>Event timeline</strong>
+            <span>
+              {events.length
+                ? `Through #${events[events.length - 1].sequence}`
+                : "Waiting for events"}
+            </span>
+          </summary>
+          {olderHidden && (
+            <div className="observation-note">Showing the latest 200 events in this window.</div>
+          )}
+          {events.length ? (
+            <div className="event-list">
+              {events.map((event) => (
+                <div className="event-row" key={event.sequence}>
+                  <span>#{event.sequence}</span>
+                  <strong>{event.kind.replaceAll("_", " ")}</strong>
+                  <time>{date(event.observed_at)}</time>
+                </div>
+              ))}
+            </div>
+          ) : (
+            <p>No events loaded yet.</p>
+          )}
+        </details>
+      </div>
+      {snapshot && <ResultControls runId={runId} projectId={projectId} />}
+    </>
   );
 }
 
@@ -1094,11 +1088,6 @@ function App() {
                             onConnectionChange={setRunOffline}
                             onRunUpdate={setRuns}
                             showOperatorControls={false}
-                            onOpenSteps={(versionId, selectedRunId) => {
-                              setVersionId(versionId);
-                              setRunId(selectedRunId);
-                              setTab("steps");
-                            }}
                           />
                         )}
                       </>

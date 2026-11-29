@@ -111,8 +111,84 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-55 | Start the shared run event timeline collapsed, with a summary that can expand it. | Complete in local bundle and disposable UI | TAURI-055 and [timeline validation](docs/validation/tauri-event-timeline.md). |
 | TAURI-56 | Browse a historical run's complete retained output with Show/Hide controls. | Complete in local bundle and disposable UI | TAURI-056, [ADR 0033](docs/decisions/0033-paged-historical-retained-output.md), and [validation](docs/validation/tauri-historical-retained-output.md). |
 | TAURI-57 | Present historical retained output as a closed disclosure like Event timeline. | Complete in local bundle and disposable UI | TAURI-057 and [historical output validation](docs/validation/tauri-historical-retained-output.md#disclosure-container--tauri-057). |
+| TAURI-58 | Put result disclosure, revocation, and Markdown export in Run history while retaining Steps controls. | Complete in local bundle and disposable UI | TAURI-058 and [result validation](docs/validation/tauri-result-disclosure-export.md#result-actions-in-run-history--29-november-2026). |
+| TAURI-59 | Keep retained output and event timeline adjacent ahead of result actions. | Complete in local bundle and disposable UI | TAURI-059 and [result validation](docs/validation/tauri-result-disclosure-export.md#adjacent-observations-above-result-actions--29-november-2026). |
+| TAURI-60 | Place result release and export in a distinct section below run observations. | Complete in local bundle and disposable UI | TAURI-060 and [result validation](docs/validation/tauri-result-disclosure-export.md#separate-results-section--29-november-2026). |
+| TAURI-61 | Add Select all and compact grouping for completed-attempt disclosure choices. | Complete in local bundle and disposable UI | TAURI-061 and [result validation](docs/validation/tauri-result-disclosure-export.md#compact-attempt-selection--29-november-2026). |
+| TAURI-62 | Confirm exact snapshot revocation in an in-app dialog. | Complete in local bundle and disposable UI | TAURI-062 and [result validation](docs/validation/tauri-result-disclosure-export.md#snapshot-revocation-confirmation--29-november-2026). |
 
 ## Change entries
+
+### TAURI-062 — 2026-11-29T04:56:15Z — confirm snapshot revocation
+
+Objective: replace the exact-snapshot checkbox gate with the same explicit confirmation workflow used for MCP client revocation.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: reuse the accessible in-app confirmation dialog pattern, identify the selected snapshot and revocation effect in that dialog, keep the existing idempotent result request path, format and rebuild the Tauri app, and exercise cancel and confirm with a disposable snapshot.
+
+Decision and changes: `result-controls.tsx` now opens a focused, keyboard-dismissable confirmation dialog with full snapshot and client IDs after the Revoke button is pressed. The old checkbox and its local state were removed. The confirm action checks that the same active snapshot remains selected, then uses the existing idempotent `revoke_disclosure` effect. `result-controls.css` gives the button the danger style, and `client-confirmation.css` keeps the shared action layout when the dialog is rendered from result controls. The Tauri README and result validation describe the operator flow. No backend contract changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In the packaged disposable result fixture, a synthetic run was finished and its completed attempt released as snapshot `5cd92452-944e-4e67-aeb1-8b38b152464f`. Choosing it showed the Revoke button without a checkbox. The dialog showed the full snapshot and client IDs. Cancel preserved the available snapshot; reopening and confirming changed it to revoked and reset the selection. The fixture exited with code 130 and its temporary root was removed. See [result validation](docs/validation/tauri-result-disclosure-export.md#snapshot-revocation-confirmation--29-november-2026).
+
+Limitations and next action: the packaged UI check used Run history; Steps mounts the same result component but was not separately exercised. Linux and Windows UI were not tested. Continue operator UI review.
+
+
+### TAURI-061 — 2026-11-29T04:49:27Z — compact disclosure selection
+
+Objective: add a Select all checkbox and group completed attempts more tightly in the disclosure section.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: keep per-attempt selection and preview invalidation, add all/partial selection state, style the attempt rows as a compact group, format and rebuild, and verify in a packaged disposable result fixture.
+
+Decision and changes: `result-controls.tsx` groups completed attempt checkboxes under Select all with a selected count. The checkbox selects or clears every completed attempt, reflects full selection, and shows an indeterminate state for partial selection. Existing individual selection and preview invalidation remain. `result-controls.css` gives the group a compact border and tighter row spacing. The README and result validation describe the UI. No Rust service or disclosure contract change.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture with one completed attempt, Select all changed 0 of 1 to 1 of 1, checked the attempt, and enabled preview; clearing it restored 0 of 1 and disabled preview. The group was visually inspected. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: the packaged check used one completed attempt, so a multi-attempt partial state was not visually exercised. Linux and Windows UI were not tested. Continue operator UI review.
+
+### TAURI-060 — 2026-11-29T04:44:23Z — separate result section
+
+Objective: present Results: release and export as its own visible section below the run detail and adjacent observation disclosures.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: move the existing result panel outside the run-detail card, give it a matching standalone container, format and rebuild, and verify packaged Run history layout without changing its effects.
+
+Decision and changes: `main.tsx` renders `ResultControls` as a sibling section below the run-detail card in both Steps and Run history. `result-controls.css` gives the outer result section its own border, background, and padding while keeping the existing inner disclosure and export controls. The README and result validation describe the visual separation. No result effect, Rust service, or data-model change.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, the finished Run history view showed Retained output and Event timeline together in the upper card, followed by a separate Results: release and export card. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: this checked layout with the synthetic fixture; result effects were exercised in TAURI-058. Linux and Windows UI were not tested. Continue operator UI review.
+
+### TAURI-059 — 2026-11-29T04:38:06Z — grouped run observations
+
+Objective: keep Retained output and Event timeline together in the run detail instead of separating them with release and export controls.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: move the shared result panel below the two observation disclosures, format and rebuild the packaged app, and verify Run history layout with a disposable finished run.
+
+Decision and changes: `main.tsx` now renders Retained output, Event timeline, then `ResultControls` in the shared run detail. The order applies to Run history and Steps; no behavior, service contract, or data model changed. The README and result validation describe the layout.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, Run history showed both closed observation summaries adjacent and above the result panel after the synthetic run was finished. The fixture was interrupted (exit 130) and its temporary root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: this was a layout check; result effects were previously exercised in TAURI-058. Linux and Windows UI were not tested. Continue operator UI review.
+
+### TAURI-058 — 2026-11-29T04:26:56Z — result actions in Run history
+
+Objective: let an operator release and revoke client-bound snapshots and create a Markdown export from a selected historical run, without using an Open in Steps route.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: mount the existing result controls in Run history for terminal runs, retain all Steps controls as requested, remove the redundant navigation, update documentation, format, rebuild, and verify the packaged UI with a disposable result fixture.
+
+Decision and changes: `main.tsx` mounts the existing `ResultControls` for both Steps and Run history. Run history only lists terminal runs, so its selected record now offers the same fixed disclosure, existing snapshot revocation, and Markdown preview/write path without adding execution controls. The Open in Steps callout and its unused CSS were removed. The Tauri README and result validation describe the UI. No Rust service, schema, or authorization boundary changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS; `git diff --check` passed. In the packaged disposable result fixture, Steps still showed its result controls. After Finish, Run history showed the completed attempt and destination with no Open in Steps button. From Run history, the fixture step snapshot was previewed, released, and revoked; the record visibly changed from available to revoked. The portable Markdown was previewed and written under the fixture root; its on-disk SHA-256 matched the preview and its mode was `0600`. The fixture was interrupted (exit 130) and its root was removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: the UI check used the known synthetic fixture run and paired fixture client. Linux and Windows UI were not tested. Continue local operator UI review and the remaining public-release gates.
 
 ### TAURI-057 — 2026-11-29T03:45:30Z — retained output disclosure
 

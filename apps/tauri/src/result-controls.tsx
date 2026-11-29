@@ -1,6 +1,7 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import "./result-controls.css";
+import "./client-confirmation.css";
 
 type Client = { id: string; display_name: string; project_ids: string[]; revoked: boolean };
 type RetentionSettings = { max_attempt_output_bytes: number };
@@ -80,7 +81,9 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
   const [exportPath, setExportPath] = useState("");
   const [records, setRecords] = useState<Record[]>([]);
   const [revokeId, setRevokeId] = useState("");
-  const [revokeConfirmed, setRevokeConfirmed] = useState(false);
+  const [confirmation, setConfirmation] = useState<Record | null>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmActionRef = useRef<HTMLButtonElement>(null);
   const [marker, setMarker] = useState<Marker | null>(savedMarker);
   const [pendingRequest, setPendingRequest] = useState<Effect | null>(null);
   const [inspectedPending, setInspectedPending] = useState(false);
@@ -123,6 +126,14 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
     void load();
   }, [runId, projectId]);
   useEffect(() => {
+    if (!confirmation) return;
+    const previousFocus = document.activeElement;
+    confirmCancelRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [confirmation]);
+  useEffect(() => {
     const update = (event: StorageEvent) => {
       if (event.key?.startsWith(markerPrefix)) setMarker(savedMarker());
     };
@@ -132,6 +143,7 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
 
   const locked = busy || !!marker;
   const chosen = attempts.filter((attempt) => selected.includes(attempt.id));
+  const allAttemptsSelected = attempts.length > 0 && chosen.length === attempts.length;
 
   function invalidate() {
     setPreview(null);
@@ -200,7 +212,6 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
       setInspectedPending(false);
       setPreview(null);
       setExportPreview(null);
-      setRevokeConfirmed(false);
       setStatus(
         request.type === "release_disclosure"
           ? `Released snapshot ${(reply.data as Record).id} to the selected client.`
@@ -275,9 +286,41 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
     );
   }
 
+  function handleConfirmationKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setConfirmation(null);
+    } else if (event.key === "Tab") {
+      if (confirmActionRef.current?.disabled) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      } else if (event.shiftKey && document.activeElement === confirmCancelRef.current) {
+        event.preventDefault();
+        confirmActionRef.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === confirmActionRef.current) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      }
+    }
+  }
+
   function revoke() {
-    if (!revokeId || !revokeConfirmed || locked) return;
-    begin({ type: "revoke_disclosure", disclosure_id: revokeId }, "Revoke snapshot", revokeId);
+    if (locked) return;
+    const record = records.find((item) => item.id === revokeId && !item.revoked);
+    if (record) setConfirmation(record);
+  }
+
+  function confirmRevoke() {
+    const record = confirmation;
+    setConfirmation(null);
+    if (
+      !record ||
+      locked ||
+      record.id !== revokeId ||
+      !records.some((item) => item.id === record.id && !item.revoked)
+    )
+      return;
+    begin({ type: "revoke_disclosure", disclosure_id: record.id }, "Revoke snapshot", record.id);
   }
 
   function writeExport() {
@@ -362,20 +405,40 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
             pair an installation or update its project grants.
           </p>
         )}
-        {attempts.map((attempt) => (
-          <div className="result-attempt" key={attempt.id}>
-            <label>
-              <input
-                type="checkbox"
-                checked={selected.includes(attempt.id)}
-                disabled={locked}
-                onChange={(event) => selectAttempt(attempt.id, event.target.checked)}
-              />{" "}
-              {attempt.step_id} · attempt {attempt.attempt_number} · {attempt.outcome ?? "ended"}
-            </label>
-          </div>
-        ))}
-        {!attempts.length && <p>No completed attempts are available for this run.</p>}
+        <div className="result-attempt-group" role="group" aria-label="Completed attempts">
+          <label className="result-select-all">
+            <input
+              type="checkbox"
+              checked={allAttemptsSelected}
+              ref={(input) => {
+                if (input) input.indeterminate = chosen.length > 0 && !allAttemptsSelected;
+              }}
+              disabled={locked || !attempts.length}
+              onChange={(event) => {
+                setSelected(event.target.checked ? attempts.map((attempt) => attempt.id) : []);
+                invalidate();
+              }}
+            />{" "}
+            Select all
+            <span className="result-selection-count">
+              {chosen.length} of {attempts.length} selected
+            </span>
+          </label>
+          {attempts.map((attempt) => (
+            <div className="result-attempt" key={attempt.id}>
+              <label>
+                <input
+                  type="checkbox"
+                  checked={selected.includes(attempt.id)}
+                  disabled={locked}
+                  onChange={(event) => selectAttempt(attempt.id, event.target.checked)}
+                />{" "}
+                {attempt.step_id} · attempt {attempt.attempt_number} · {attempt.outcome ?? "ended"}
+              </label>
+            </div>
+          ))}
+          {!attempts.length && <p>No completed attempts are available for this run.</p>}
+        </div>
         <label className="result-check">
           <input
             type="checkbox"
@@ -460,7 +523,7 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
             disabled={locked}
             onChange={(event) => {
               setRevokeId(event.target.value);
-              setRevokeConfirmed(false);
+              setConfirmation(null);
             }}
           >
             <option value="">Choose an active snapshot</option>
@@ -479,21 +542,48 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
               Revocation blocks future retrieval. It cannot retract content a client already
               received.
             </p>
-            <label className="result-check">
-              <input
-                type="checkbox"
-                checked={revokeConfirmed}
-                disabled={locked}
-                onChange={(event) => setRevokeConfirmed(event.target.checked)}
-              />{" "}
-              Revoke this exact snapshot
-            </label>
-            <button disabled={locked || !revokeConfirmed} onClick={revoke}>
+            <button className="danger" disabled={locked} onClick={revoke}>
               Revoke selected snapshot
             </button>
           </>
         )}
       </div>
+      {confirmation && (
+        <div className="client-confirm-backdrop">
+          <div
+            className="client-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="result-confirm-title"
+            aria-describedby="result-confirm-description"
+            onKeyDown={handleConfirmationKeyDown}
+          >
+            <h3 id="result-confirm-title">Revoke selected snapshot?</h3>
+            <p id="result-confirm-description">
+              Revoke snapshot <code>{confirmation.id}</code> for client{" "}
+              <code>{confirmation.client_id}</code>? Future retrieval will be blocked. Content the
+              client already received cannot be retracted.
+            </p>
+            <div className="client-actions">
+              <button ref={confirmCancelRef} onClick={() => setConfirmation(null)}>
+                Cancel
+              </button>
+              <button
+                ref={confirmActionRef}
+                className="danger"
+                disabled={
+                  locked ||
+                  revokeId !== confirmation.id ||
+                  !records.some((record) => record.id === confirmation.id && !record.revoked)
+                }
+                onClick={confirmRevoke}
+              >
+                Revoke snapshot
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
       <div className="result-section">
         <h4>Portable run export</h4>
         <p>
