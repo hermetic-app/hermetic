@@ -106,8 +106,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-50 | Scroll Run history within a five-row list when a runbook has more than five runs. | Complete in local bundle and disposable UI | TAURI-050 and [Run history validation](docs/validation/tauri-run-history-scroll.md). |
 | TAURI-51 | Select the first Run history row on tab entry and show its details. | Complete in local bundle and disposable UI | TAURI-051 and [Run history validation](docs/validation/tauri-run-history-scroll.md#first-row-selection--29-november-2026). |
 | TAURI-52 | Remove active Operator controls from Run history while preserving them in Steps. | Complete in local bundle and disposable UI | TAURI-052 and [Run history validation](docs/validation/tauri-run-history-scroll.md#operator-controls-on-steps--29-november-2026). |
+| TAURI-53 | Keep nonterminal runs on Steps and make Run history terminal-run inspection. | Complete in local bundle and disposable UI | TAURI-053 and [Run history validation](docs/validation/tauri-run-history-scroll.md#terminal-runs-only-in-history--29-november-2026). |
 
 ## Change entries
+
+### TAURI-053 — 2026-11-29T02:19:54Z — active runs on Steps
+
+Objective: make Steps the place to find prepared and active runs, with Run history limited to finished and interrupted runs.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Decision and changes: `main.tsx` separates runbook runs by terminal lifecycle. Steps lists all created, active, and finishing runs across versions in a bounded chooser, prioritizes active/finishing runs ahead of prepared runs, and shows the preferred run for the inspected version by default. Run history counts and lists only finished and interrupted runs. Its detail no longer mounts live terminal or result actions; **Open in Steps** selects the exact historical version/run for disclosure and export. Cleanup still lists all runs because planning depends on their actual state. `runbook-tabs.css`, the Tauri README, and Run history validation describe the UI. No Rust service contract changed.
+
+Verification: `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS after the final priority change. `git diff --check` passed. In a packaged disposable seven-run fixture, Steps listed one active and six prepared runs while Run history was empty. The active run's controls worked from Steps; finishing it added one historical row. History displayed read-only details, and **Open in Steps** reached that run's result actions. A second packaged pass confirmed the active run was first and selected by default, ahead of newer prepared runs. Both fixtures were interrupted (exit 130) and their temporary roots were removed. The rebuilt app is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`.
+
+Limitations and next action: only the known synthetic fixture step ran; no normal-account runbook was touched. Linux and Windows UI were not tested. Continue operator UI review in the local bundle.
 
 ### TAURI-052 — 2026-11-29T02:05:53Z — move run controls out of history
 

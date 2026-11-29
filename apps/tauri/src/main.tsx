@@ -89,6 +89,7 @@ const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request 
 const short = (id: string) => id.slice(0, 8).toUpperCase();
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : "—");
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const inFlight = (run: Run) => ["active", "finishing"].includes(run.lifecycle);
 const TerminalView = React.lazy(() =>
   import("./terminal-view").then((module) => ({ default: module.TerminalView })),
 );
@@ -248,18 +249,15 @@ function RunObservations({
       {snapshot && showOperatorControls && (
         <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
       )}
-      {snapshot &&
-        !showOperatorControls &&
-        onOpenSteps &&
-        ["created", "active", "finishing"].includes(snapshot.run.lifecycle) && (
-          <div className="observation-note history-manage-note">
-            <span>Manage this run from Steps.</span>
-            <button onClick={() => onOpenSteps(snapshot.run.version_id, snapshot.run.id)}>
-              Open in Steps
-            </button>
-          </div>
-        )}
-      {snapshot?.run.finished_at === null && (
+      {snapshot && !showOperatorControls && onOpenSteps && (
+        <div className="observation-note history-manage-note">
+          <span>Review results and export from Steps.</span>
+          <button onClick={() => onOpenSteps(snapshot.run.version_id, snapshot.run.id)}>
+            Open in Steps
+          </button>
+        </div>
+      )}
+      {showOperatorControls && snapshot?.run.finished_at === null && (
         <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
           <TerminalView
             runId={runId}
@@ -278,7 +276,7 @@ function RunObservations({
         </div>
       )}
       {snapshot && <RetainedTranscript runId={runId} />}
-      {snapshot && <ResultControls runId={runId} projectId={projectId} />}
+      {snapshot && showOperatorControls && <ResultControls runId={runId} projectId={projectId} />}
       <div className="timeline-heading">
         <strong>Event timeline</strong>
         <span>
@@ -473,14 +471,26 @@ function App() {
   const selectedRunbook = runbooks.find((item) => item.id === runbookId);
   const selectedSummary = versions.find((item) => item.id === versionId);
   const runbookRuns = runs.filter((run) => versions.some((item) => item.id === run.version_id));
+  const historyRuns = runbookRuns.filter((run) =>
+    ["finished", "interrupted"].includes(run.lifecycle),
+  );
+  const nonterminalRuns = runbookRuns
+    .filter((run) => !["finished", "interrupted"].includes(run.lifecycle))
+    .sort(
+      (a, b) =>
+        Number(inFlight(b)) - Number(inFlight(a)) || b.created_at.localeCompare(a.created_at),
+    );
   const selectedRun = runbookRuns.find((run) => run.id === runId && run.version_id === versionId);
-  const historyRunId = runbookRuns.some((run) => run.id === runId)
+  const historyRunId = historyRuns.some((run) => run.id === runId)
     ? runId
-    : (runbookRuns[0]?.id ?? "");
-  const latestVersionRun = runbookRuns
+    : (historyRuns[0]?.id ?? "");
+  const versionRuns = runbookRuns
     .filter((run) => run.version_id === versionId)
     .sort((a, b) => b.created_at.localeCompare(a.created_at))[0];
-  const stepsRun = selectedRun ?? (newRunVersionId === versionId ? undefined : latestVersionRun);
+  const preferredVersionRun = nonterminalRuns.find((run) => run.version_id === versionId);
+  const stepsRun =
+    selectedRun ??
+    (newRunVersionId === versionId ? undefined : (preferredVersionRun ?? versionRuns));
   const cleanupRunId = runbookRuns.some((run) => run.id === runId) ? runId : "";
   const managementView = tab === "clients" || tab === "retention";
   const currentSidebarItem =
@@ -785,11 +795,11 @@ function App() {
                     <button
                       className={tab === "runs" ? "active" : ""}
                       onClick={() => {
-                        setRunId(runbookRuns[0]?.id ?? "");
+                        setRunId(historyRuns[0]?.id ?? "");
                         setTab("runs");
                       }}
                     >
-                      Run history <span>{runbookRuns.length}</span>
+                      Run history <span>{historyRuns.length}</span>
                     </button>
                     <button
                       className={tab === "cleanup" ? "active" : ""}
@@ -846,6 +856,40 @@ function App() {
                     )}
                     {tab === "steps" && version.id === versionId && (
                       <>
+                        {nonterminalRuns.length > 0 && (
+                          <section
+                            className="steps-active-runs"
+                            aria-label="Prepared and active runs"
+                          >
+                            <div className="steps-active-heading">
+                              <strong>Prepared and active runs</strong>
+                              <span>Select a run to manage it on Steps.</span>
+                            </div>
+                            <div
+                              className={`run-list steps-active-list ${nonterminalRuns.length > 5 ? "scrollable" : ""}`}
+                              tabIndex={nonterminalRuns.length > 5 ? 0 : undefined}
+                            >
+                              {nonterminalRuns.map((run) => (
+                                <button
+                                  key={run.id}
+                                  className={`run-row ${run.id === stepsRun?.id ? "active" : ""}`}
+                                  onClick={() => {
+                                    setVersionId(run.version_id);
+                                    setRunId(run.id);
+                                    setNewRunVersionId("");
+                                  }}
+                                >
+                                  <span className="run-id">{short(run.id)}</span>
+                                  <span>{run.lifecycle}</span>
+                                  <small title={date(run.created_at)}>
+                                    Version {short(run.version_id)} · {date(run.created_at)}
+                                  </small>
+                                  <span>›</span>
+                                </button>
+                              ))}
+                            </div>
+                          </section>
+                        )}
                         <ApprovalControls
                           key={`steps:${version.id}`}
                           version={version}
@@ -876,14 +920,14 @@ function App() {
                     )}
                     {tab === "runs" && (
                       <>
-                        {runbookRuns.length ? (
+                        {historyRuns.length ? (
                           <div
-                            className={`run-list run-history-list ${runbookRuns.length > 5 ? "scrollable" : ""}`}
+                            className={`run-list run-history-list ${historyRuns.length > 5 ? "scrollable" : ""}`}
                             role="region"
                             aria-label="Historical runs"
-                            tabIndex={runbookRuns.length > 5 ? 0 : undefined}
+                            tabIndex={historyRuns.length > 5 ? 0 : undefined}
                           >
-                            {runbookRuns.map((run) => (
+                            {historyRuns.map((run) => (
                               <button
                                 key={run.id}
                                 className={`run-row ${run.id === historyRunId ? "active" : ""}`}
@@ -897,7 +941,10 @@ function App() {
                             ))}
                           </div>
                         ) : (
-                          <div className="empty-panel">No runs recorded for this runbook.</div>
+                          <div className="empty-panel">
+                            No finished or interrupted runs yet. Prepared and active runs are on
+                            Steps.
+                          </div>
                         )}
                         {historyRunId && (
                           <RunObservations
