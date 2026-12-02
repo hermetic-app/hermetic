@@ -1,5 +1,31 @@
 # Tauri Steps workflow validation
 
+## Active run banner removal — 2 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+The fixture contained an active run. After opening Active and returning to Steps, the prepared/active run list showed that run as selected, and the right inspector showed its settings. The separate “Run … Active” banner was absent. The banner remains limited to finished or interrupted runs where it carries the Run again action; that terminal-run state was not exercised in this check. The fixture exited cleanly and removed its temporary runtime. No run lifecycle or Rust service behavior changed.
+
+## Selected run settings in the inspector — 2 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+For the fixture's selected run, the right inspector showed the exact run ID, status, environment revision, shell and observed version, working directory, timeout, private home, tool search paths, host passthrough names, host, and synthetic-disposable flag. The version ID remained in its existing inspector block and was not repeated in Run settings. The inline prepared-run settings block was absent from Prepare. Selecting a different version without a run removed the run-settings block. The fixture exited cleanly and removed its temporary runtime. No approval or Rust service behavior changed.
+
+## Selection summary and approval placement — 2 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+The prepared-run settings appeared ahead of the step cards. The single **Approve selected steps and run** button appeared at the bottom right of the Select steps section, with its disabled reason immediately below. On the unreviewed three-step fixture version, the right inspector showed 3 of 3 available steps selected and the whole-runbook note. Clearing the middle step changed the inspector to 2 of 3 and unchecked Select all. The selected count no longer appeared beside the checkbox or approval button. On an attempted-only run, the inspector showed 0 of 0 and approval remained disabled. The fixture app exited cleanly and its temporary runtime was removed. No approval was dispatched in this layout check; the existing exact-scope effect path was unchanged.
+
+## Review, prepare, select, approve layout — 2 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and temporary app home. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+The Steps tab displayed four sections in order: Review immutable version, Prepare run, Select steps, and Approve exact scope. On an unreviewed three-step version, all three checkboxes were selected by default. Clearing the middle step changed both the selection bar and approval summary from 3 to 2 selected, and cleared Select all. The disabled Approve button explained that the inspected version needed review. After marking that disposable version reviewed, Prepare explained that the initial working directory was missing, while Approve explained that a run must be prepared. On a run whose only step already had an attempt, the selection count showed 0 of 0 and Approve explained that no available steps remained. The fixture app was closed and its temporary data removed.
+
+This check verified layout and guidance, not a new approval execution. The underlying review, preparation, and approval request code was unchanged.
+
 Date: 28 November 2026. Target: unsigned arm64 macOS bundle on the development host. All UI actions used disposable `--approval` fixtures with fake secrets and temporary data under `/private/tmp`.
 
 | Procedure | Result |

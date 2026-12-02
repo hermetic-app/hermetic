@@ -126,8 +126,86 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-70 | Place Run History immediately after Active in the runbook tabs. | Complete in local bundle | TAURI-070. |
 | TAURI-71 | Update Rust to current stable and restore the Tauri window size across launches. | Rust update complete; window registration corrected by TAURI-072 | TAURI-071 and TAURI-072. |
 | TAURI-72 | Register window state before Tauri creates the main window. | Complete in local bundle and disposable GUI | TAURI-072 and [window-state validation](docs/validation/tauri-window-state.md). |
+| TAURI-73 | Put Steps review, preparation, selection, and approval in task order with visible action requirements. | Complete in local bundle and disposable UI | TAURI-073 and [Steps validation](docs/validation/tauri-steps-workflow.md#review-prepare-select-approve-layout--2-december-2026). |
+| TAURI-74 | Put Source first, combine current source and parent changes in one tab, and place version review in its toolbar. | Complete in local bundle and disposable UI | TAURI-074 and [Source validation](docs/validation/tauri-source-review.md). |
+| TAURI-75 | Remove the duplicate review status from Steps while keeping review gating. | Complete in local bundle and disposable UI | TAURI-075 and [Source validation](docs/validation/tauri-source-review.md#steps-review-status-removal--2-december-2026). |
+| TAURI-76 | Move the selected-step summary to the inspector and the approval action below the step list. | Complete in local bundle and disposable UI | TAURI-076 and [Steps validation](docs/validation/tauri-steps-workflow.md#selection-summary-and-approval-placement--2-december-2026). |
+| TAURI-77 | Move the selected run's immutable settings into the right inspector without repeating version ID. | Complete in local bundle and disposable UI | TAURI-077 and [Steps validation](docs/validation/tauri-steps-workflow.md#selected-run-settings-in-the-inspector--2-december-2026). |
+| TAURI-78 | Remove the duplicate active-run banner from Steps while retaining the run list. | Complete in local bundle and disposable UI | TAURI-078 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-banner-removal--2-december-2026). |
 
 ## Change entries
+
+### TAURI-078 — 2026-12-02T14:25:47Z — Remove duplicate active-run banner
+
+Objective: prevent Steps from showing both the prepared/active run list and a second active-run summary for the same run.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: limit the separate run banner to finished and interrupted runs, where its Run again action is still useful; leave the selected active run in the list and inspector. Format, build, and inspect a packaged disposable fixture.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` renders the summary banner only for finished and interrupted runs, retaining their Run again action. Active runs remain in the prepared/active list in `main.tsx` and retain selected-run settings in the inspector. The banner copy now describes copied settings accurately. The Tauri README and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-banner-removal--2-december-2026) describe the current view. No Rust service or lifecycle transition changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable fixture, Active → Steps showed the selected run in the list and its settings in the inspector without a second active-run banner. The fixture exited cleanly. The finished/interrupted banner was preserved by the render condition but not visually rechecked in this slice. The bundle remains unsigned; signing and clean-target validation remain separate release gates.
+
+### TAURI-077 — 2026-12-02T14:08:16Z — Prepared run settings in inspector
+
+Objective: show the selected run's settings in the right inspector beside Steps, without repeating the version ID already present there.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: pass the selected run snapshot from Steps to the inspector, remove the inline prepared-run details, show shell, cwd, tool paths, and the remaining settings only while Steps displays that run, and preserve approval and version binding. Format, build, and check a packaged disposable fixture.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` publishes the selected run snapshot to its parent and removes the inline prepared-run details. `main.tsx` displays those exact settings in the right inspector only when Steps shows the matching version and run ID; the existing Version ID block supplies that identity once. `steps-workflow.css` styles the compact inspector setting rows. The Tauri README and [Steps validation](docs/validation/tauri-steps-workflow.md#selected-run-settings-in-the-inspector--2-december-2026) reflect the placement. The approval request and Rust service are unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. A packaged disposable result fixture showed shell, working directory, tool search paths, and the remaining selected-run settings in the inspector and no inline prepared-run details. Selecting a version without a run removed the settings. The final packaged build was rechecked after the run-ID guard; the fixture exited cleanly. No new approval was dispatched. The bundle remains unsigned; signing and clean-target validation remain release gates.
+
+### TAURI-076 — 2026-12-02T14:01:08Z — Steps selection and approval placement
+
+Objective: reduce duplicate selection information in Steps and put the approval action at the bottom right of the step list while keeping the prepared-run settings visible before approval.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: report the live selected/available count from Steps to the right inspector, remove the two inline counts, place prepared-run details ahead of the step list, and put one approval button with its disabled requirement at the bottom right of the Steps section. Preserve the exact scope and version-bound approval effect; format, build, and inspect a packaged disposable UI.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` reports the selected/available count and whole-runbook state to its parent, moves prepared-run settings into Prepare, and leaves a single approval action below the step cards. `main.tsx` shows that live, version-matched summary only on Steps in the right inspector. `steps-workflow.css` styles the prepared settings and bottom action. The Tauri README and [Steps validation](docs/validation/tauri-steps-workflow.md#selection-summary-and-approval-placement--2-december-2026) describe the layout. The approval request, scope calculation, and Rust service are unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In the packaged disposable result fixture, an unreviewed three-step version showed 3 of 3 selected in the inspector; clearing the middle step updated it to 2 of 3 and cleared Select all. The button was visible at the bottom right below the cards, with its review requirement beneath it. An attempted-only run showed 0 of 0. The fixture exited cleanly. No approval was dispatched in this layout pass. The bundle is unsigned; signing and clean-target checks remain separate release gates.
+
+### TAURI-075 — 2026-12-02T13:46:42Z — Simplify Steps review display
+
+Objective: remove the duplicate review-status panel from Steps because the right inspector already shows that state.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: remove the Steps-only status and Open Source control, keep the reviewed-state checks on Prepare and Approve, update current UI documentation, format and build the app, and inspect the resulting Steps view if a disposable fixture is available.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` removes the Steps review-status panel while retaining review checks for Prepare and Approve. `main.tsx` drops the unused Open Source callback, and `steps-workflow.css` drops the panel's styles. The Tauri README and [Source validation](docs/validation/tauri-source-review.md#steps-review-status-removal--2-december-2026) reflect the simpler Steps view. No Rust service or approval payload changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. The packaged disposable result fixture showed Steps beginning with “1. Prepare run” and no duplicate review panel or Open Source button; its right inspector retained the reviewed state. The fixture exited cleanly. The packaged app is unsigned; signing and clean-account release checks remain outside this UI slice.
+
+### TAURI-074 — 2026-12-02T13:32:03Z — Combined source and changes review
+
+Objective: make the full stored runbook the first view and combine its current source and parent diff in one Source tab, with an explicit review action in the panel's top-right toolbar.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: preserve the existing source and diff renderers and exact version-bound review effect; move the primary review action to Source while retaining the right inspector shortcut; replace the separate Changes tab with a Current source / Changes from parent switch; show review status rather than a duplicate review button in Steps. Build and inspect a disposable packaged UI across versions with and without parents.
+
+Actual changes: `apps/tauri/src/main.tsx` opens Source first for a runbook, removes the separate Changes tab, and switches its content between stored Markdown and the existing unified parent diff. The switch returns to Current source when the selected version changes. `review-state-action.tsx` presents the same exact version-bound review effect in the Source toolbar while retaining the right inspector shortcut. `approval-controls.tsx` replaces the Steps review button with a compact review state and Open Source link; its remaining sections are renumbered Prepare, Select, Approve. `runbook-tabs.css` and `steps-workflow.css` style the toolbar and state. The Tauri README and [Source validation](docs/validation/tauri-source-review.md) describe the flow.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, the runbook opened on Current source; Changes from parent showed the existing unified diff, changing versions reset the switch, and the first version displayed a no-parent message. Marking an unreviewed fixture version from the Source toolbar updated the version pill, right inspector, and Steps review status. Selecting the runbook again opened Source. The fixture runtime and temporary app home were removed. No Rust service or approval payload changed.
+
+### TAURI-073 — 2026-12-02T13:06:28Z — Steps workflow layout
+
+Objective: make the Steps tab follow the operator's review, prepare, select, and approve sequence, and explain why Prepare or Approve is unavailable.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: reorder the existing Steps UI without changing approval requests or run semantics; place the selection summary and approval action next to the executable step list; add concise action requirements derived from current state. Format and build the frontend, then inspect the packaged layout with disposable data.
+
+Actual changes: `apps/tauri/src/approval-controls.tsx` renders Review, Prepare, Select, and Approve in task order. The selected count and final action share one approval row below the executable step cards. Disabled Prepare and Approve actions state the next unmet requirement, including review, environment, working directory, timeout, pending request, run preparation, and step selection. `steps-workflow.css` styles the action row and requirement text. The README explains the revised flow; [Steps validation](docs/validation/tauri-steps-workflow.md#review-prepare-select-approve-layout--2-december-2026) records the packaged UI check. Existing effect payloads and service behavior are unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. A disposable packaged result fixture showed the four sections in order; changing one of three selected steps updated both counts; review changed the Prepare explanation to the missing cwd and Approve explanation to missing preparation. The attempted-only run showed zero available steps and an explanatory disabled action. The fixture service and app home were removed. No new approval was dispatched in this layout pass; the existing approval flow remains covered by earlier Steps validation.
 
 ### TAURI-072 — 2026-12-02T08:19:07Z — Window size restore registration
 

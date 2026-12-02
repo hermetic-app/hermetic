@@ -23,12 +23,14 @@ export function ReviewStateAction({
   selected,
   onRefresh,
   onOpenSteps,
+  placement = "inspector",
 }: {
   version: Version;
   reviewed: boolean;
   selected: boolean;
   onRefresh: () => void;
   onOpenSteps: () => void;
+  placement?: "inspector" | "source";
 }) {
   const [busy, setBusy] = useState(false);
   const [completed, setCompleted] = useState(false);
@@ -86,27 +88,47 @@ export function ReviewStateAction({
     }
   }
 
+  const button = (
+    <button
+      className={`review-badge review-state-action ${isReviewed ? "reviewed" : ""} ${placement === "source" ? "source-review-button" : ""}`}
+      aria-label={isReviewed ? "Reviewed" : "Mark inspected version reviewed"}
+      disabled={!selected || isReviewed || busy}
+      onClick={() => void markReviewed()}
+    >
+      {isReviewed
+        ? "✓ Reviewed"
+        : busy
+          ? "○ Reviewing…"
+          : placement === "source"
+            ? "Mark reviewed"
+            : "○ Not reviewed"}
+    </button>
+  );
+  const statusMessage = status && (
+    <div className="review-state-status" role="status">
+      {status} {savedPending() && <button onClick={onOpenSteps}>Open Steps</button>}
+    </div>
+  );
+
+  if (placement === "source") {
+    return (
+      <div className="source-review-action">
+        {button}
+        {statusMessage}
+      </div>
+    );
+  }
+
   return (
     <div className="inspector-block">
       <label>REVIEW STATE</label>
-      <button
-        className={`review-badge review-state-action ${isReviewed ? "reviewed" : ""}`}
-        aria-label={isReviewed ? "Reviewed" : "Mark inspected version reviewed"}
-        disabled={!selected || isReviewed || busy}
-        onClick={() => void markReviewed()}
-      >
-        {isReviewed ? "✓ Reviewed" : busy ? "○ Reviewing…" : "○ Not reviewed"}
-      </button>
+      {button}
       <p>
         {isReviewed
           ? "This immutable version was reviewed."
-          : "Inspect Source and Steps, then click the review state to mark this exact version reviewed."}
+          : "Inspect Source and Steps, then mark this exact version reviewed."}
       </p>
-      {status && (
-        <div className="review-state-status" role="status">
-          {status} {savedPending() && <button onClick={onOpenSteps}>Open Steps</button>}
-        </div>
-      )}
+      {statusMessage}
     </div>
   );
 }

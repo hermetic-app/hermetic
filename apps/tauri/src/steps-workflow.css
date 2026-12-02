@@ -46,7 +46,6 @@
 .steps-selection-bar {
   display: flex;
   align-items: center;
-  justify-content: space-between;
   gap: 12px;
   margin: 0 0 18px;
   color: #cbd9ca;
@@ -61,14 +60,15 @@
   cursor: pointer;
 }
 
+.approval-section .steps-selection-bar label,
+.approval-section .steps-card-select {
+  display: flex;
+  margin: 0;
+}
+
 .steps-selection-bar input,
 .steps-card-select input {
   accent-color: #9bd6a1;
-}
-
-.steps-selection-bar span {
-  color: #9daf9f;
-  white-space: nowrap;
 }
 
 .steps-card-select strong {
@@ -76,6 +76,56 @@
   font-size: 13px;
 }
 
+.inspector-run-settings {
+  margin: 0;
+}
+
+.inspector-run-settings dt {
+  margin: 13px 0 4px;
+  color: #8fa896;
+  font-size: 10px;
+}
+
+.inspector-run-settings dt:first-child {
+  margin-top: 0;
+}
+
+.inspector-run-settings dd {
+  margin: 0;
+  color: #d5e1d2;
+  font-size: 12px;
+  line-height: 1.5;
+  overflow-wrap: anywhere;
+}
+
+.inspector-run-settings dd.mono {
+  font-size: 11px;
+}
+
 .steps-live-run {
   scroll-margin-top: 18px;
+}
+
+.approval-section .action-requirement {
+  margin: 9px 0 0;
+  color: #d7c59e;
+}
+
+.approval-submit {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 7px 12px;
+  margin-top: 18px;
+  padding-top: 16px;
+  border-top: 1px solid #405745;
+}
+
+.approval-submit button {
+  margin-left: auto;
+}
+
+.approval-submit .action-requirement {
+  flex-basis: 100%;
+  text-align: right;
 }

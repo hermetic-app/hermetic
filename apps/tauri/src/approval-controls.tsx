@@ -34,12 +34,22 @@ type Run = {
   finished_at: string | null;
   settings: Settings;
 };
+export type PreparedRunSummary = Pick<
+  Run,
+  "id" | "version_id" | "revision" | "lifecycle" | "advancement" | "settings"
+>;
 type Attempt = { step_id: string };
 type Environment = { id: string; name: string; current_revision_id: string };
 type ProjectShellSettings = {
   revision: number;
   tool_search_paths: string[];
   host_passthrough_names: string[];
+};
+export type StepSelectionSummary = {
+  versionId: string;
+  selected: number;
+  available: number;
+  wholeRunbook: boolean;
 };
 const read = <T,>(request: object) => invoke<T>("operator_read", { request });
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
@@ -53,6 +63,8 @@ export function ApprovalControls({
   onRefresh,
   onSelectRun,
   onApproved,
+  onSelectionChange,
+  onPreparedRunChange,
 }: {
   version: Version;
   reviewed: boolean;
@@ -62,6 +74,8 @@ export function ApprovalControls({
   onRefresh: () => void;
   onSelectRun: (id: string) => void;
   onApproved: (id: string) => void;
+  onSelectionChange: (summary: StepSelectionSummary) => void;
+  onPreparedRunChange: (run: PreparedRunSummary | null) => void;
 }) {
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [environmentId, setEnvironmentId] = useState("");
@@ -170,6 +184,60 @@ export function ApprovalControls({
   const selectedAvailableSteps = availableSteps.filter((step) =>
     selectedSteps.includes(step.step_id),
   );
+  useEffect(() => {
+    onSelectionChange({
+      versionId: version.id,
+      selected: selectedAvailableSteps.length,
+      available: availableSteps.length,
+      wholeRunbook:
+        version.steps.length > 0 &&
+        attemptedStepIds.length === 0 &&
+        selectedAvailableSteps.length === version.steps.length,
+    });
+  }, [
+    onSelectionChange,
+    version.id,
+    version.steps.length,
+    attemptedStepIds.length,
+    selectedAvailableSteps.length,
+    availableSteps.length,
+  ]);
+  useEffect(() => {
+    onPreparedRunChange(targetRun);
+  }, [onPreparedRunChange, targetRun]);
+  const invalidTimeout =
+    timeout.trim() !== "" && (!Number.isSafeInteger(Number(timeout)) || Number(timeout) <= 0);
+  const prepareRequirement = busy
+    ? "An action is in progress."
+    : pending
+      ? "Resolve the pending request above first."
+      : !reviewed
+        ? "Mark the inspected version reviewed."
+        : !environment
+          ? "Choose an environment."
+          : !cwd.trim()
+            ? "Enter an initial working directory."
+            : invalidTimeout
+              ? "Enter a positive timeout in milliseconds, or leave it blank."
+              : !shellSettings
+                ? "Wait for project Shell settings to load."
+                : null;
+  const approveRequirement = busy
+    ? "An action is in progress."
+    : pending
+      ? "Resolve the pending request above first."
+      : !reviewed
+        ? "Mark the inspected version reviewed."
+        : !targetRun
+          ? "Prepare a run above."
+          : targetRun.advancement !== "awaiting_approval" ||
+              !["created", "active"].includes(targetRun.lifecycle)
+            ? "This run is not awaiting approval. Use Active for an ongoing run, or prepare a new run."
+            : !availableSteps.length
+              ? "No available steps remain in this run."
+              : !selectedAvailableSteps.length
+                ? "Select at least one available step."
+                : null;
   const pendingOtherVersion =
     pending && "version_id" in pending.request && pending.request.version_id !== version.id;
 
@@ -295,6 +363,7 @@ export function ApprovalControls({
     setTimeoutValue(targetRun.settings.timeout_ms?.toString() ?? "");
     setPrivateHome(targetRun.settings.private_home);
     setSelectedSteps(version.steps.map((step) => step.step_id));
+    setTargetRun(null);
     setStatus(
       matchingEnvironment
         ? "Previous run settings copied for review. Prepare and approve the separate run explicitly."
@@ -308,85 +377,18 @@ export function ApprovalControls({
 
   return (
     <section className="approval-panel" aria-label="Review and approval">
-      {targetRun && ["active", "finished", "interrupted"].includes(targetRun.lifecycle) && (
+      {targetRun && ["finished", "interrupted"].includes(targetRun.lifecycle) && (
         <div className="steps-run-summary">
           <div>
             <strong>Run {targetRun.id.slice(0, 8).toUpperCase()}</strong>
             <span>{targetRun.lifecycle.replaceAll("_", " ")}</span>
-            {targetRun.lifecycle !== "active" && (
-              <p>Review the settings below before preparing and approving a new run.</p>
-            )}
+            <p>Run again copies the settings into preparation for review.</p>
           </div>
-          {targetRun.lifecycle !== "active" && (
-            <button disabled={busy || !!pending} onClick={runAgain}>
-              Run again as new run…
-            </button>
-          )}
+          <button disabled={busy || !!pending} onClick={runAgain}>
+            Run again as new run…
+          </button>
         </div>
       )}
-      <div className="steps-selection">
-        <div className="steps-selection-bar">
-          <label>
-            <input
-              type="checkbox"
-              checked={
-                availableSteps.length > 0 && selectedAvailableSteps.length === availableSteps.length
-              }
-              disabled={!availableSteps.length || busy || !!pending}
-              onChange={(event) =>
-                setSelectedSteps(
-                  event.target.checked ? availableSteps.map((step) => step.step_id) : [],
-                )
-              }
-            />{" "}
-            Select all available steps
-          </label>
-          <span>
-            {selectedAvailableSteps.length} of {availableSteps.length} selected
-          </span>
-        </div>
-        {version.steps.length ? (
-          version.steps.map((step) => (
-            <article className="step-card" key={step.step_id}>
-              <div className="step-heading">
-                <label className="steps-card-select">
-                  <input
-                    type="checkbox"
-                    checked={
-                      selectedSteps.includes(step.step_id) &&
-                      !attemptedStepIds.includes(step.step_id)
-                    }
-                    disabled={busy || !!pending || attemptedStepIds.includes(step.step_id)}
-                    onChange={(event) =>
-                      setSelectedSteps((current) =>
-                        event.target.checked
-                          ? [...current, step.step_id]
-                          : current.filter((id) => id !== step.step_id),
-                      )
-                    }
-                  />{" "}
-                  <span className="step-index">{String(step.ordinal + 1).padStart(2, "0")}</span>
-                  <strong>{step.step_id}</strong>
-                </label>
-                <span>{attemptedStepIds.includes(step.step_id) ? "ATTEMPTED" : "BASH"}</span>
-              </div>
-              <pre>{step.execution_text}</pre>
-              <footer>Execution SHA-256 {step.execution_sha256.slice(0, 20)}…</footer>
-            </article>
-          ))
-        ) : (
-          <div className="empty-panel">No executable steps in this version.</div>
-        )}
-        {version.findings.map((finding, index) => (
-          <div className={`finding ${finding.severity}`} key={index}>
-            {finding.severity}: {finding.message}
-          </div>
-        ))}
-      </div>
-      <div className="content-note">
-        Operator actions use the inspected immutable source and ordered execution hashes. Every
-        effect keeps one request key through retries.
-      </div>
       {pending && (
         <div className="observation-alert">
           <strong>{pending.label} has an unresolved request.</strong>{" "}
@@ -408,26 +410,8 @@ export function ApprovalControls({
           {status}
         </div>
       )}
-      <div className="approval-section">
-        <h3>1. Review immutable version</h3>
-        <p>
-          Source SHA-256 <code>{version.source_sha256}</code> · {version.steps.length} executable
-          steps
-        </p>
-        <button
-          disabled={busy || !!pending || reviewed}
-          onClick={() =>
-            begin(
-              { type: "mark_reviewed", version_id: version.id, expected_version: binding },
-              "Mark reviewed",
-            )
-          }
-        >
-          {reviewed ? "Reviewed" : "Mark inspected version reviewed"}
-        </button>
-      </div>
       <div className="approval-section" ref={prepareSectionRef}>
-        <h3>2. Prepare run</h3>
+        <h3>1. Prepare run</h3>
         <p>
           The controller uses Bash <code>/bin/bash --noprofile --norc -i</code>. Review each setting
           before preparing.
@@ -489,90 +473,97 @@ export function ApprovalControls({
           <p>Loading project Shell settings…</p>
         )}
         <button
-          disabled={busy || !!pending || !reviewed || !environment || !cwd.trim() || !shellSettings}
+          disabled={!!prepareRequirement}
+          aria-describedby={prepareRequirement ? "prepare-requirement" : undefined}
           onClick={prepare}
         >
-          Prepare inspected version
+          Prepare Run
         </button>
-      </div>
-      <div className="approval-section">
-        <h3>3. Approve exact scope</h3>
-        {targetRun ? (
-          <>
-            <p>
-              Run <code>{targetRun.id}</code> · revision {targetRun.revision} ·{" "}
-              {targetRun.lifecycle}
-            </p>
-            <p>
-              Version <code>{targetRun.version_id}</code> · environment{" "}
-              <code>{targetRun.settings.environment_revision_id}</code>
-            </p>
-            <p>
-              Shell{" "}
-              <code>
-                {targetRun.settings.shell_path} {targetRun.settings.shell_flags.join(" ")}
-              </code>{" "}
-              · observed {targetRun.settings.shell_version}
-            </p>
-            <p>
-              Cwd <code>{targetRun.settings.initial_cwd}</code> · timeout{" "}
-              {targetRun.settings.timeout_ms ?? "none"} · private home{" "}
-              {String(targetRun.settings.private_home)}
-            </p>
-            <p>
-              Tool paths {targetRun.settings.tool_search_paths.join(", ") || "none"} · host names{" "}
-              {targetRun.settings.host_passthrough_names.join(", ") || "none"}
-            </p>
-            <p>
-              {selectedAvailableSteps.length} available steps selected above for this approval.
-              {attemptedStepIds.length === 0 &&
-                selectedAvailableSteps.length === version.steps.length &&
-                " This approves the whole runbook in document order."}
-            </p>
-            {attemptedStepIds.length > 0 && (
-              <p>
-                Steps with prior attempts are omitted here. Their outcomes appear in the run details
-                below.
-              </p>
-            )}
-            {attemptedStepIds.length > 0 && !availableSteps.length && (
-              <p>
-                Every step has an attempt in this run. Normal approval cannot repeat it here. Retry
-                a failed step from Operator controls during a failure pause, or prepare a new run
-                from this version to run the steps again.
-              </p>
-            )}
-            <p>
-              Host <code>{targetRun.settings.host_id}</code> · disposable{" "}
-              {String(targetRun.settings.synthetic_disposable)}
-            </p>
-            <button
-              disabled={
-                busy ||
-                !!pending ||
-                !reviewed ||
-                !availableSteps.length ||
-                !selectedAvailableSteps.length ||
-                targetRun.advancement !== "awaiting_approval" ||
-                !["created", "active"].includes(targetRun.lifecycle)
-              }
-              onClick={approve}
-            >
-              Approve selected steps and run
-            </button>
-            <p>
-              Run status: {targetRun.lifecycle.replaceAll("_", " ")}
-              {!["finished", "interrupted"].includes(targetRun.lifecycle) && (
-                <> · {targetRun.advancement.replaceAll("_", " ")}</>
-              )}
-            </p>
-          </>
-        ) : (
-          <>
-            <p>Prepare a run above to approve selected steps.</p>
-            <button disabled>Approve selected steps and run</button>
-          </>
+        {prepareRequirement && (
+          <p className="action-requirement" id="prepare-requirement">
+            To prepare: {prepareRequirement}
+          </p>
         )}
+      </div>
+      <div className="approval-section steps-selection">
+        <h3>2. Select steps</h3>
+        <div className="steps-selection-bar">
+          <label>
+            <input
+              type="checkbox"
+              checked={
+                availableSteps.length > 0 && selectedAvailableSteps.length === availableSteps.length
+              }
+              disabled={!availableSteps.length || busy || !!pending}
+              onChange={(event) =>
+                setSelectedSteps(
+                  event.target.checked ? availableSteps.map((step) => step.step_id) : [],
+                )
+              }
+            />{" "}
+            Select all available steps
+          </label>
+        </div>
+        {version.steps.length ? (
+          version.steps.map((step) => (
+            <article className="step-card" key={step.step_id}>
+              <div className="step-heading">
+                <label className="steps-card-select">
+                  <input
+                    type="checkbox"
+                    checked={
+                      selectedSteps.includes(step.step_id) &&
+                      !attemptedStepIds.includes(step.step_id)
+                    }
+                    disabled={busy || !!pending || attemptedStepIds.includes(step.step_id)}
+                    onChange={(event) =>
+                      setSelectedSteps((current) =>
+                        event.target.checked
+                          ? [...current, step.step_id]
+                          : current.filter((id) => id !== step.step_id),
+                      )
+                    }
+                  />{" "}
+                  <span className="step-index">{String(step.ordinal + 1).padStart(2, "0")}</span>
+                  <strong>{step.step_id}</strong>
+                </label>
+                <span>{attemptedStepIds.includes(step.step_id) ? "ATTEMPTED" : "BASH"}</span>
+              </div>
+              <pre>{step.execution_text}</pre>
+              <footer>Execution SHA-256 {step.execution_sha256.slice(0, 20)}…</footer>
+            </article>
+          ))
+        ) : (
+          <div className="empty-panel">No executable steps in this version.</div>
+        )}
+        {version.findings.map((finding, index) => (
+          <div className={`finding ${finding.severity}`} key={index}>
+            {finding.severity}: {finding.message}
+          </div>
+        ))}
+        {attemptedStepIds.length > 0 && (
+          <p>Steps with prior attempts are unavailable for approval in this run.</p>
+        )}
+        {attemptedStepIds.length > 0 && !availableSteps.length && (
+          <p>
+            Every step has an attempt in this run. Retry a failed step from Operator controls during
+            a failure pause, or prepare a new run from this version to run the steps again.
+          </p>
+        )}
+        <div className="approval-submit">
+          <button
+            disabled={!!approveRequirement}
+            aria-describedby={approveRequirement ? "approve-requirement" : undefined}
+            onClick={approve}
+          >
+            Approve selected steps and run
+          </button>
+          {approveRequirement && (
+            <p className="action-requirement" id="approve-requirement">
+              To approve: {approveRequirement}
+            </p>
+          )}
+        </div>
       </div>
     </section>
   );

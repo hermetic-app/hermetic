@@ -8,7 +8,11 @@ import "./sidebar.css";
 import "./runbook-tabs.css";
 import "./run-observations.css";
 import "./approval-controls.css";
-import { ApprovalControls } from "./approval-controls";
+import {
+  ApprovalControls,
+  type PreparedRunSummary,
+  type StepSelectionSummary,
+} from "./approval-controls";
 import { RunControls } from "./run-controls";
 import { EnvironmentControls } from "./environment-controls";
 import { ShellSettingsControls } from "./shell-settings-controls";
@@ -402,15 +406,17 @@ function App() {
   const [versions, setVersions] = useState<VersionSummary[]>([]);
   const [versionId, setVersionId] = useState("");
   const [version, setVersion] = useState<Version | null>(null);
+  const [stepSelection, setStepSelection] = useState<StepSelectionSummary | null>(null);
+  const [preparedRun, setPreparedRun] = useState<PreparedRunSummary | null>(null);
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
   const [activeRunId, setActiveRunId] = useState("");
   const [newRunVersionId, setNewRunVersionId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
+  const [sourceView, setSourceView] = useState<"current" | "changes">("current");
   const [tab, setTab] = useState<
     | "source"
-    | "changes"
     | "steps"
     | "active"
     | "runs"
@@ -419,7 +425,15 @@ function App() {
     | "shell_settings"
     | "clients"
     | "retention"
-  >("steps");
+  >("source");
+
+  useEffect(() => {
+    setSourceView("current");
+  }, [versionId]);
+
+  useEffect(() => {
+    if (runbookId) setTab("source");
+  }, [runbookId]);
 
   useEffect(() => {
     let active = true;
@@ -726,7 +740,7 @@ function App() {
                   setRunId("");
                   setActiveRunId("");
                   setNewRunVersionId("");
-                  setTab("steps");
+                  setTab("source");
                 }}
               >
                 <span className="nav-symbol">▤</span>
@@ -905,6 +919,12 @@ function App() {
                   </div>
                   <div className="tabs">
                     <button
+                      className={tab === "source" ? "active" : ""}
+                      onClick={() => setTab("source")}
+                    >
+                      Source
+                    </button>
+                    <button
                       className={tab === "steps" ? "active" : ""}
                       onClick={() => setTab("steps")}
                     >
@@ -932,18 +952,6 @@ function App() {
                       Run history <span>{historyRuns.length}</span>
                     </button>
                     <button
-                      className={tab === "source" ? "active" : ""}
-                      onClick={() => setTab("source")}
-                    >
-                      Source
-                    </button>
-                    <button
-                      className={tab === "changes" ? "active" : ""}
-                      onClick={() => setTab("changes")}
-                    >
-                      Changes
-                    </button>
-                    <button
                       className={tab === "cleanup" ? "active" : ""}
                       onClick={() => {
                         setRunId(runbookRuns[0]?.id ?? "");
@@ -956,15 +964,45 @@ function App() {
                   <div className="reader-body">
                     {tab === "source" && (
                       <>
-                        <div className="content-note">
-                          Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…
+                        <div className="source-panel-toolbar">
+                          <div className="source-view-switch" role="group" aria-label="Source view">
+                            <button
+                              className={sourceView === "current" ? "selected" : ""}
+                              aria-pressed={sourceView === "current"}
+                              onClick={() => setSourceView("current")}
+                            >
+                              Current source
+                            </button>
+                            <button
+                              className={sourceView === "changes" ? "selected" : ""}
+                              aria-pressed={sourceView === "changes"}
+                              onClick={() => setSourceView("changes")}
+                            >
+                              Changes from parent
+                            </button>
+                          </div>
+                          <ReviewStateAction
+                            key={`source:${version.id}`}
+                            placement="source"
+                            version={version}
+                            reviewed={
+                              selectedSummary?.id === version.id && !!selectedSummary.reviewed
+                            }
+                            selected={
+                              version.id === versionId && selectedSummary?.id === version.id
+                            }
+                            onRefresh={() => setRefresh((value) => value + 1)}
+                            onOpenSteps={() => setTab("steps")}
+                          />
                         </div>
-                        <SourceHighlight source={version.source} />
-                      </>
-                    )}
-                    {tab === "changes" && (
-                      <>
-                        {comparison ? (
+                        {sourceView === "current" ? (
+                          <>
+                            <div className="content-note">
+                              Exact stored Markdown · SHA-256 {version.source_sha256.slice(0, 16)}…
+                            </div>
+                            <SourceHighlight source={version.source} />
+                          </>
+                        ) : comparison ? (
                           <>
                             <div className="content-note">
                               Compared with parent version {short(version.parent_version_id ?? "")}{" "}
@@ -1053,6 +1091,8 @@ function App() {
                             setActiveRunId(id);
                             setTab("active");
                           }}
+                          onSelectionChange={setStepSelection}
+                          onPreparedRunChange={setPreparedRun}
                         />
                       </>
                     )}
@@ -1261,6 +1301,67 @@ function App() {
                   onRefresh={() => setRefresh((value) => value + 1)}
                   onOpenSteps={() => setTab("steps")}
                 />
+                {tab === "steps" && stepSelection?.versionId === version.id && (
+                  <div className="inspector-block">
+                    <label>STEP SELECTION</label>
+                    <div className="detail-value" aria-live="polite">
+                      {stepSelection.selected} of {stepSelection.available} available steps selected
+                    </div>
+                    {stepSelection.wholeRunbook && <p>Whole runbook in document order.</p>}
+                  </div>
+                )}
+                {tab === "steps" &&
+                  preparedRun?.version_id === version.id &&
+                  preparedRun.id === stepsRun?.id && (
+                    <div className="inspector-block">
+                      <label>RUN SETTINGS</label>
+                      <dl className="inspector-run-settings">
+                        <dt>Run</dt>
+                        <dd className="mono wrap">
+                          {preparedRun.id} · revision {preparedRun.revision}
+                        </dd>
+                        <dt>Status</dt>
+                        <dd>
+                          {preparedRun.lifecycle.replaceAll("_", " ")}
+                          {!["finished", "interrupted"].includes(preparedRun.lifecycle) &&
+                            ` · ${preparedRun.advancement.replaceAll("_", " ")}`}
+                        </dd>
+                        <dt>Environment revision</dt>
+                        <dd className="mono wrap">
+                          {preparedRun.settings.environment_revision_id}
+                        </dd>
+                        <dt>Shell</dt>
+                        <dd className="mono wrap">
+                          {preparedRun.settings.shell_path}{" "}
+                          {preparedRun.settings.shell_flags.join(" ")}
+                        </dd>
+                        <dt>Observed shell version</dt>
+                        <dd className="mono wrap">{preparedRun.settings.shell_version}</dd>
+                        <dt>Working directory</dt>
+                        <dd className="mono wrap">{preparedRun.settings.initial_cwd}</dd>
+                        <dt>Timeout</dt>
+                        <dd>
+                          {preparedRun.settings.timeout_ms === null
+                            ? "None"
+                            : `${preparedRun.settings.timeout_ms} ms`}
+                        </dd>
+                        <dt>Private home</dt>
+                        <dd>{preparedRun.settings.private_home ? "Yes" : "No"}</dd>
+                        <dt>Tool search paths</dt>
+                        <dd className="mono wrap">
+                          {preparedRun.settings.tool_search_paths.join(", ") || "None"}
+                        </dd>
+                        <dt>Host passthrough names</dt>
+                        <dd className="mono wrap">
+                          {preparedRun.settings.host_passthrough_names.join(", ") || "None"}
+                        </dd>
+                        <dt>Host</dt>
+                        <dd className="mono wrap">{preparedRun.settings.host_id}</dd>
+                        <dt>Synthetic disposable</dt>
+                        <dd>{preparedRun.settings.synthetic_disposable ? "Yes" : "No"}</dd>
+                      </dl>
+                    </div>
+                  )}
                 <div className="inspector-block">
                   <label>VERSION ID</label>
                   <div className="mono wrap">{version.id}</div>

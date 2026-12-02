@@ -7,6 +7,83 @@
   white-space: nowrap;
 }
 
+.source-panel-toolbar {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 16px;
+  margin-bottom: 18px;
+}
+
+.source-view-switch {
+  display: inline-flex;
+  flex-wrap: wrap;
+  gap: 3px;
+  padding: 3px;
+  border: 1px solid #3b5140;
+  border-radius: 7px;
+  background: #1b2922;
+}
+
+.source-view-switch button {
+  padding: 7px 11px;
+  border: 0;
+  border-radius: 4px;
+  background: none;
+  color: #a8b9aa;
+  font-size: 12px;
+}
+
+.source-view-switch button.selected {
+  background: #365640;
+  color: #edf5ea;
+}
+
+.source-view-switch button:hover:not(.selected) {
+  background: #293a2e;
+  color: #e0ece0;
+}
+
+.source-review-action {
+  display: flex;
+  flex-direction: column;
+  align-items: flex-end;
+  max-width: 300px;
+}
+
+.review-state-action.source-review-button {
+  padding: 8px 12px;
+  border: 1px solid #719979;
+  background: #365640;
+  color: #ecf5eb;
+  font-size: 12px;
+  white-space: nowrap;
+}
+
+.review-state-action.source-review-button.reviewed {
+  border-color: #46694c;
+  background: #294734;
+}
+
+.review-state-action.source-review-button:hover:not(:disabled) {
+  background: #44694d;
+  color: #f0faf0;
+}
+
+.source-review-action .review-state-status {
+  text-align: right;
+}
+
+@media (max-width: 720px) {
+  .source-panel-toolbar {
+    flex-wrap: wrap;
+  }
+
+  .source-review-action {
+    align-items: flex-start;
+  }
+}
+
 .steps-active-runs {
   max-width: 780px;
   margin-bottom: 22px;
