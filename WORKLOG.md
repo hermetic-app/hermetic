@@ -122,8 +122,19 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-66 | Align run-ending controls with active-attempt and idle-shell semantics. | Complete in local bundle and disposable UI | TAURI-066 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-ending-controls--2-december-2026). |
 | TAURI-67 | Make a deferred same-account helper update recoverable when idle active runs remain. | Complete in local bundle; account update pending operator run decisions | TAURI-067, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md#2-december-2026-amendment), and [upgrade validation](docs/validation/tauri-app-managed-upgrade.md#recovery-access-during-a-deferred-update--2-december-2026). |
 | TAURI-68 | Put the active run on a tab after Steps and navigate there after approval. | Complete in local bundle and disposable UI | TAURI-068 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-tab-after-approval--2-december-2026). |
+| TAURI-69 | Move a completed Active run to Run History with that run selected. | Complete in local bundle and disposable UI | TAURI-069 and [Steps validation](docs/validation/tauri-steps-workflow.md#completed-run-handoff-to-run-history--2-december-2026). |
 
 ## Change entries
+
+### TAURI-069 — 2026-12-02T05:51:51Z — completed run handoff to history
+
+Objective: when the run shown on Active finishes, open Run History and select that exact run.
+
+Status: complete in the local bundle and disposable UI.
+
+Decision and actual changes: `apps/tauri/src/main.tsx` records the displayed Active run ID and watches its durable lifecycle from the existing observation poll. If that run becomes `finished` or `interrupted` while Active is open, it selects the same ID and opens Run History. Clicking Active records the displayed run ID so an existing run follows the same path. Manual Run History entry still chooses its first row. The Rust state machine is unchanged. The Tauri README and [Steps validation](docs/validation/tauri-steps-workflow.md#completed-run-handoff-to-run-history--2-december-2026) describe the handoff.
+
+Verification: `npm run format`, `npm run build`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, choosing Finish on Active moved the UI to Run History with the finished synthetic run selected, Active count zero, Retained output closed, and historical result controls available. The fixture root was removed; no normal-account run was changed. The fixture had one historical row, so the UI pass did not compare selection among multiple terminal rows.
 
 ### TAURI-068 — 2026-12-02T05:31:14Z — Active tab after approval
 

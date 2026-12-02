@@ -618,6 +618,19 @@ function App() {
           ? "session"
           : "project";
 
+  useEffect(() => {
+    if (
+      tab !== "active" ||
+      !activeRunId ||
+      activeTabRun?.id !== activeRunId ||
+      !["finished", "interrupted"].includes(activeTabRun.lifecycle)
+    )
+      return;
+    setRunId(activeRunId);
+    setActiveRunId("");
+    setTab("runs");
+  }, [tab, activeRunId, activeTabRun?.id, activeTabRun?.lifecycle]);
+
   return (
     <div className="app-shell">
       <aside className="sidebar">
@@ -900,7 +913,10 @@ function App() {
                     <button
                       className={tab === "active" ? "active" : ""}
                       onClick={() => {
-                        if (activeTabRun) setVersionId(activeTabRun.version_id);
+                        if (activeTabRun) {
+                          setActiveRunId(activeTabRun.id);
+                          setVersionId(activeTabRun.version_id);
+                        }
                         setTab("active");
                       }}
                     >
