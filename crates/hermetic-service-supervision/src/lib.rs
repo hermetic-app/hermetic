@@ -271,12 +271,11 @@ pub fn ensure_service(
         keychain_service.as_deref(),
     )?;
     ensure_plist(&plist_path, &configuration)?;
-    if !launchctl(&["print", &target])? {
-        if !launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])?
-            && !launchctl(&["print", &target])?
-        {
-            return Err("per-user operator service could not be registered with launchd".into());
-        }
+    if !launchctl(&["print", &target])?
+        && !launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])?
+        && !launchctl(&["print", &target])?
+    {
+        return Err("per-user operator service could not be registered with launchd".into());
     }
     // A newly installed helper may wait for the login Keychain on its first start.
     let deadline = Instant::now() + Duration::from_secs(30);

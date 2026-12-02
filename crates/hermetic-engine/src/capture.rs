@@ -381,7 +381,9 @@ impl EncryptedCaptureStore {
                 ))
             })?
             .collect::<Result<Vec<_>, _>>()?;
-        let mut output = Zeroizing::new(Vec::with_capacity((end - start) as usize));
+        let capacity = usize::try_from(end - start)
+            .map_err(|_| CaptureError::Invalid("transcript page limit is invalid".into()))?;
+        let mut output = Zeroizing::new(Vec::with_capacity(capacity));
         for (sequence, chunk_start, chunk_end, relative, nonce, expected_hash) in rows {
             let mut ciphertext = Vec::new();
             OpenOptions::new()

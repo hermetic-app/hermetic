@@ -133,7 +133,7 @@ fn retained_output_pages_reconstruct_capture_beyond_the_first_page() {
     loop {
         let (page, next, total) = engine.read_masked_transcript_page(&run.id, cursor).unwrap();
         assert!(next > cursor);
-        assert_eq!(total as usize, expected.len());
+        assert_eq!(u64::try_from(expected.len()).unwrap(), total);
         collected.extend(page);
         cursor = next;
         if cursor == total {
@@ -156,11 +156,12 @@ fn default_environment_is_empty_revisioned_and_idempotent() {
     let listed = environments.list(&fixture.project_id).unwrap();
     assert_eq!(listed.len(), 1);
     assert_eq!(listed[0].name, DEFAULT_ENVIRONMENT_NAME);
-    assert!(
+    assert_eq!(
         environments
             .describe_for_operator_edit(&listed[0].current_revision_id)
             .unwrap()
-            .is_empty()
+            .len(),
+        0
     );
     drop(environments);
 
@@ -362,7 +363,7 @@ fn missing_or_denied_secure_store_values_fail_closed_before_shell_start() {
         })
         .unwrap_err();
     assert!(error.to_string().contains("missing"));
-    assert!(engine.list_attempts(&run.id).unwrap().is_empty());
+    assert_eq!(engine.list_attempts(&run.id).unwrap().len(), 0);
 
     fixture.secrets.put(&missing, b"value").unwrap();
     fixture.secrets.deny(&missing);

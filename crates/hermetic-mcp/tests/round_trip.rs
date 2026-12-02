@@ -44,6 +44,7 @@ async fn call(
 }
 
 #[tokio::test]
+#[allow(clippy::too_many_lines)]
 async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<(), Box<dyn Error>>
 {
     let temporary = tempfile::Builder::new()
@@ -296,7 +297,7 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     assert_eq!(status["data"]["results"], "withheld");
     assert_eq!(status["data"]["available_disclosure_count"], 0);
     let none = call(&client, "list_run_disclosures", json!({"run_id": run.id})).await?;
-    assert!(none["data"]["items"].as_array().unwrap().is_empty());
+    assert_eq!(none["data"]["items"].as_array().unwrap().len(), 0);
     let withheld = call(
         &client,
         "get_run_results",
@@ -361,11 +362,18 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
     .await?;
     assert_eq!(revoked["error"]["code"], "disclosure_revoked");
     let after_revoke = call(&client, "list_run_disclosures", json!({"run_id": run.id})).await?;
-    assert!(after_revoke["data"]["items"].as_array().unwrap().is_empty());
+    assert_eq!(after_revoke["data"]["items"].as_array().unwrap().len(), 0);
     let withheld_status = call(&client, "get_run_status", json!({"run_id": run.id})).await?;
     assert_eq!(withheld_status["data"]["results"], "withheld");
     client.cancel().await?;
-    engine.poll(Duration::from_millis(50))?;
+    let start_deadline = Instant::now() + Duration::from_secs(3);
+    while engine.get_run(&run.id)?.lifecycle == RunLifecycle::Starting {
+        engine.poll(Duration::from_millis(20))?;
+        assert!(
+            Instant::now() < start_deadline,
+            "run did not leave Starting after MCP client cancellation"
+        );
+    }
     assert_eq!(engine.get_run(&run.id)?.lifecycle, RunLifecycle::Active);
     engine.apply(OperatorIntent::Terminate {
         run_id: run.id.clone(),

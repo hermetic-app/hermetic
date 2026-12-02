@@ -48,7 +48,7 @@ macOS first: SwiftUI/AppKit host, portable Rust engine, replaceable Ghostty term
 
 ## Build and run
 
-The tested development toolchain is Rust 1.90.0, Apple Swift 6.3.3, Xcode 26.6 with the macOS 26.5 SDK, and the bundled `swift format` 6.3.0. Rust is pinned by `rust-toolchain.toml`; the tested Xcode version is recorded in `.xcode-version`. Install prerequisites explicitly through their normal toolchain managers—the repository does not change global tools.
+The tested development toolchain is Rust 1.100.1, Apple Swift 6.3.3, Xcode 26.6 with the macOS 26.5 SDK, and the bundled `swift format` 6.3.0. Rust is pinned by `rust-toolchain.toml`; the tested Xcode version is recorded in `.xcode-version`. Install prerequisites explicitly through their normal toolchain managers—the repository does not change global tools.
 
 Run the portable checks independently of the macOS harness:
 

@@ -519,16 +519,14 @@ impl Bridge {
         let mut engine =
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
                 .map_err(|error| error.to_string())?;
-        if fake {
-            if let Ok(value) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
-                let bytes = value
-                    .parse::<usize>()
-                    .map_err(|_| "invalid fixture ring size")?;
-                if !(16 * 1024..=8 * 1024 * 1024).contains(&bytes) {
-                    return Err("invalid fixture ring size".into());
-                }
-                engine.set_fixture_live_output_capacity(bytes);
+        if fake && let Ok(value) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
+            let bytes = value
+                .parse::<usize>()
+                .map_err(|_| "invalid fixture ring size")?;
+            if !(16 * 1024..=8 * 1024 * 1024).contains(&bytes) {
+                return Err("invalid fixture ring size".into());
             }
+            engine.set_fixture_live_output_capacity(bytes);
         }
         ResultService::open(&database, &capture_root, Arc::clone(&secrets))
             .and_then(|service| service.resume_confirmed_jobs().map(|_| ()))
@@ -1473,6 +1471,7 @@ fn decode(encoded: &str) -> Result<Vec<u8>, String> {
 /// # Errors
 ///
 /// Returns an error when arguments, storage, a transport, or controller polling fails.
+#[allow(clippy::too_many_lines)]
 pub fn run() -> Result<(), String> {
     let mut arguments = std::env::args().skip(1);
     let database = arguments.next().map(PathBuf::from).ok_or_else(|| {
@@ -1863,7 +1862,7 @@ fn check_run_revision(
     Ok(())
 }
 
-fn write_socket_response(stream: &mut UnixStream, response: Value) -> Result<(), String> {
+fn write_socket_response(stream: &mut UnixStream, response: &Value) -> Result<(), String> {
     let mut encoded = serde_json::to_vec(&response).map_err(display)?;
     if encoded.len() >= MAX_OPERATOR_RESPONSE_BYTES {
         let request_id = response["request_id"].as_str();
@@ -1904,7 +1903,7 @@ fn serve_operator_socket(
         match listener.accept() {
             Ok((stream, _)) => {
                 if worker_count
-                    .fetch_update(Ordering::AcqRel, Ordering::Acquire, |count| {
+                    .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                         (count < MAX_SOCKET_WORKERS).then_some(count + 1)
                     })
                     .is_ok()
@@ -2015,7 +2014,7 @@ fn handle_socket_worker(
             Err(_) => socket_error(None, "invalid operator request"),
         }
     };
-    write_socket_response(&mut stream, response)
+    write_socket_response(&mut stream, &response)
 }
 
 #[cfg(test)]
@@ -2031,7 +2030,7 @@ mod project_shell_settings_tests {
         let second = repository.create_project("second").unwrap();
         let initial = load_project_shell_settings(&database, &first.id).unwrap();
         assert_eq!(initial.revision, 0);
-        assert!(initial.tool_search_paths.is_empty());
+        assert_eq!(initial.tool_search_paths.len(), 0);
 
         let updated = save_project_shell_settings(
             &database,

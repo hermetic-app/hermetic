@@ -893,7 +893,9 @@ mod macos {
                 ));
             }
             let window_start = after_byte.saturating_sub(overlap as u64);
-            let requested = PAGE_BYTES as usize + overlap * 2;
+            let requested = usize::try_from(PAGE_BYTES).map_err(|_| {
+                EngineError::InvalidIntent("transcript page size exceeds this platform".into())
+            })? + overlap * 2;
             let (window, total) = self
                 .capture
                 .as_ref()
@@ -929,6 +931,7 @@ mod macos {
                 .read_raw_operator(run_id)?)
         }
 
+        #[allow(clippy::too_many_lines)]
         fn approve(
             &mut self,
             run_id: &str,

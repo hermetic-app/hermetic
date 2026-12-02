@@ -150,6 +150,8 @@ struct HermeticMcp {
     tool_router: ToolRouter<Self>,
 }
 
+// The rmcp macro generates a trait method that is async without an await.
+#[allow(clippy::unused_async_trait_impl)]
 #[tool_handler(router = self.tool_router)]
 impl ServerHandler for HermeticMcp {
     fn get_info(&self) -> ServerConfig {

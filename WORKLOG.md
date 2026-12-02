@@ -124,8 +124,40 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-68 | Put the active run on a tab after Steps and navigate there after approval. | Complete in local bundle and disposable UI | TAURI-068 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-tab-after-approval--2-december-2026). |
 | TAURI-69 | Move a completed Active run to Run History with that run selected. | Complete in local bundle and disposable UI | TAURI-069 and [Steps validation](docs/validation/tauri-steps-workflow.md#completed-run-handoff-to-run-history--2-december-2026). |
 | TAURI-70 | Place Run History immediately after Active in the runbook tabs. | Complete in local bundle | TAURI-070. |
+| TAURI-71 | Update Rust to current stable and restore the Tauri window size across launches. | Rust update complete; window registration corrected by TAURI-072 | TAURI-071 and TAURI-072. |
+| TAURI-72 | Register window state before Tauri creates the main window. | Complete in local bundle and disposable GUI | TAURI-072 and [window-state validation](docs/validation/tauri-window-state.md). |
 
 ## Change entries
+
+### TAURI-072 — 2026-12-02T08:19:07Z — Window size restore registration
+
+Objective: correct the observed failure to restore the adjusted main-window size on relaunch.
+
+Status: complete in the local bundle and disposable GUI.
+
+Finding: the prior implementation added the window-state plugin from `Builder::setup`. Tauri 2.12.7 creates configured windows before calling that callback, while the plugin restores state in its `on_window_ready` hook. The plugin therefore missed the main window. Registering it on the builder installs its hook before Tauri creates the configured window.
+
+Planned verification: compile and package the corrected app, then observe a disposable resize, quit, and relaunch where possible. Record any GUI validation limit explicitly.
+
+Actual changes: `apps/tauri/src-tauri/src/main.rs` installs the size-only plugin on `Builder` before `.run()`, ahead of creation of configured windows. No frontend permission or service protocol changed. `docs/validation/tauri-window-state.md` records the regression and test.
+
+Verification: Tauri Rust format and strict Clippy checks passed; `npm run tauri build -- --bundles app` passed. In an isolated temporary `HOME` with fake secrets and a disposable service root, the window opened at 1440×920, was resized to 1200×760, and quit. The state file saved `main` at 1200×760. Relaunch opened the window at 1200×760. The test LaunchAgent was booted out and temporary home removed. The normal account's state file was not modified by the test.
+
+### TAURI-071 — 2026-12-02T07:56:10Z — Rust toolchain and window state
+
+Objective: update this checkout's pinned Rust toolchain to the latest stable release and use Tauri's window-state support to restore the prior window size on launch.
+
+Status: Rust update complete; the original window-state registration was corrected and visually verified in TAURI-072.
+
+Observed starting point: the checkout pins Rust 1.90.0 in `rust-toolchain.toml`, workspace/Tauri manifest metadata, the toolchain check script, and README; the app starts a fixed 1440×920 main window with no state plugin. The official Rust release list identifies 1.100.1 as stable on 2 December 2026. Current Tauri window-state documentation requires Rust 1.94 or later and describes automatic save on exit and restore on next launch.
+
+Planned scope: install and pin 1.100.1, update the version checks/docs, add a pinned compatible window-state plugin using the Rust side only, restore size without widening frontend permissions, then build and verify a disposable app restart.
+
+Decision checkpoint: window-state plugin 2.5.1 requires Tauri 2.13, but the repository's npm `min-release-age` setting still excludes the recently released 2.13 packages. Plugin 2.4.1 supports the existing Tauri 2.12 runtime, so the implementation pins that version and retains the current Tauri Rust and npm package versions. The plugin is configured for the size flag only; no JavaScript plugin API or webview capability is added.
+
+Implementation: installed Rust 1.100.1 as the local stable toolchain and pinned the checkout to it. Updated the exact toolchain check and current README. The initial Tauri integration configured the plugin to save/restore only size and kept the existing initial and minimum dimensions, but registered it too late for the configured main window; TAURI-072 corrects that startup order. The Tauri lockfile adds only the plugin and its small dependencies. Rust 1.100 introduced new strict Clippy findings in the existing workspace; these were resolved with local lint-compatible edits and narrow annotations for established long transactions/tests. The MCP cancellation test now waits for the asynchronous `Starting` to `Active` transition with a bounded timeout.
+
+Validation at this checkpoint: `./scripts/check-toolchain.sh`, `cargo fmt --all -- --check`, `cargo fmt --manifest-path apps/tauri/src-tauri/Cargo.toml --all -- --check`, `cargo clippy --workspace --all-targets --locked -- -D warnings`, `cargo clippy --manifest-path apps/tauri/src-tauri/Cargo.toml --locked -- -D warnings`, `cargo test --workspace --locked`, `npm run build`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed on arm64 macOS with Rust 1.100.1. The unsigned `.app` is at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app`. Disposable GUI resize/relaunch was pending here and later passed after the TAURI-072 correction.
 
 ### TAURI-070 — 2026-12-02T07:43:20Z — Run History tab placement
 

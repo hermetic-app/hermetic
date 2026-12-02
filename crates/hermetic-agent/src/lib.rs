@@ -398,7 +398,7 @@ impl AgentService {
                     "results": "withheld_until_operator_disclosure"
                 }))
             }
-            AgentCommand::ValidateRunbook { markdown } => self.validate_runbook(&markdown),
+            AgentCommand::ValidateRunbook { markdown } => Self::validate_runbook(&markdown),
             AgentCommand::ListProjects { cursor, page_size } => {
                 self.list_projects(&client_id, cursor.as_deref(), page_size)
             }
@@ -462,7 +462,7 @@ impl AgentService {
                 runbook_id,
                 expected_parent_version_id,
                 revision_explanation,
-                suggested_initial_cwd,
+                suggested_initial_cwd.as_deref(),
             ),
             AgentCommand::GetRunbook { version_id } => self.get_runbook(&client_id, &version_id),
             AgentCommand::CompareVersions {
@@ -829,7 +829,7 @@ impl AgentService {
         runbook_id: Option<String>,
         expected_parent_version_id: Option<String>,
         revision_explanation: Option<String>,
-        suggested_initial_cwd: Option<String>,
+        suggested_initial_cwd: Option<&str>,
     ) -> Result<Value, AgentError> {
         self.require_project(client_id, &project_id)?;
         let session_project = self.require_session(client_id, &session_id)?;
@@ -877,7 +877,7 @@ impl AgentService {
                     display_name: None,
                 },
                 revision_explanation,
-                suggested_initial_cwd: suggested_initial_cwd.clone(),
+                suggested_initial_cwd: suggested_initial_cwd.map(str::to_owned),
             })
             .map_err(map_repository)?;
         let receipt = outcome.receipt();
@@ -893,9 +893,9 @@ impl AgentService {
         }))
     }
 
-    fn validate_runbook(&self, markdown: &str) -> Result<Value, AgentError> {
-        let parsed =
-            parse_runbook(markdown.as_bytes(), ParseLimits::default()).map_err(map_parse)?;
+    fn validate_runbook(markdown: &str) -> Result<Value, AgentError> {
+        let parsed = parse_runbook(markdown.as_bytes(), ParseLimits::default())
+            .map_err(|error| map_parse(&error))?;
         let valid = parsed.is_valid();
         let execution_eligible = parsed.execution_eligible();
         Ok(json!({
@@ -1381,7 +1381,7 @@ fn map_repository(error: RepositoryError) -> AgentError {
     }
 }
 
-fn map_parse(error: ParseError) -> AgentError {
+fn map_parse(error: &ParseError) -> AgentError {
     match error {
         ParseError::LimitExceeded { .. } => AgentError::new("limit_exceeded", error.to_string()),
         ParseError::InvalidUtf8 => AgentError::new("invalid_markdown", error.to_string()),

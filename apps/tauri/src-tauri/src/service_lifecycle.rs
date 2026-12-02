@@ -14,7 +14,11 @@ pub fn ensure_service_managed_for_operator(
     root: &Path,
     fake: bool,
 ) -> Result<(ServicePaths, Option<String>), String> {
-    hermetic_service_supervision::ensure_service_managed_for_operator(root, fake, &bundled_helper()?)
+    hermetic_service_supervision::ensure_service_managed_for_operator(
+        root,
+        fake,
+        &bundled_helper()?,
+    )
 }
 
 fn bundled_helper() -> Result<PathBuf, String> {

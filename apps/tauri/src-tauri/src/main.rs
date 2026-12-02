@@ -423,7 +423,8 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
                 service_lifecycle::ensure_service_managed_for_operator(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
-                )?.0
+                )?
+                .0
             }
         };
         let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
@@ -462,7 +463,8 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
                 service_lifecycle::ensure_service_managed_for_operator(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
-                )?.0
+                )?
+                .0
             }
         };
         let needs_operator = matches!(
@@ -558,7 +560,14 @@ fn main() {
         println!("operator service ready");
         return;
     }
-    tauri::Builder::default()
+    let builder = tauri::Builder::default();
+    #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
+    let builder = builder.plugin(
+        tauri_plugin_window_state::Builder::default()
+            .with_state_flags(tauri_plugin_window_state::StateFlags::SIZE)
+            .build(),
+    );
+    builder
         .invoke_handler(tauri::generate_handler![
             operator_read,
             operator_effect,

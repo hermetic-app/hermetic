@@ -553,6 +553,7 @@ impl ResultService {
             .collect::<Result<Vec<_>, _>>()?)
     }
 
+    #[allow(clippy::too_many_lines)]
     pub fn preview_markdown_export(&self, run_id: &str) -> Result<String, ResultError> {
         let connection = self.connection()?;
         let metadata = connection
@@ -825,7 +826,9 @@ impl ResultService {
             || settings.per_run_warning_bytes == 0
             || settings.free_space_warning_bytes == 0
             || !(1024 * 1024..=4 * 1024 * 1024).contains(&settings.max_attempt_output_bytes)
-            || settings.max_attempt_output_bytes % (1024 * 1024) != 0
+            || !settings
+                .max_attempt_output_bytes
+                .is_multiple_of(1024 * 1024)
         {
             return Err(ResultError::Invalid(
                 "retention limits must be nonzero and disclosure output must be 1–4 MiB".into(),
@@ -1174,6 +1177,7 @@ impl ResultService {
     }
 }
 
+#[allow(clippy::too_many_lines)]
 pub fn parse_runbook_export(content: &str) -> Result<ImportedRunbookArtifact, ResultError> {
     if content.len() > 4 * 1024 * 1024 {
         return Err(ResultError::Invalid(

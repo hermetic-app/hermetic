@@ -341,6 +341,10 @@ pub fn ensure_service_managed(
 
 /// Attach to a verified old service while active work defers its replacement.
 /// The caller must surface the pending reason and let the operator end runs deliberately.
+///
+/// # Errors
+///
+/// Fails closed on unexpected plist edits, invalid service identity, or unsuccessful upgrade.
 pub fn ensure_service_managed_for_operator(
     root: &Path,
     fake: bool,
@@ -349,6 +353,8 @@ pub fn ensure_service_managed_for_operator(
     ensure_service_managed_inner(root, fake, bundled_helper_path, true)
 }
 
+// Keep the update and rollback in one transaction under the same upgrade lock.
+#[allow(clippy::too_many_lines)]
 fn ensure_service_managed_inner(
     root: &Path,
     fake: bool,

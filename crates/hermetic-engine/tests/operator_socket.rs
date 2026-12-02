@@ -40,6 +40,7 @@ fn call(socket: &std::path::Path, credential: &str, mut request: Value) -> Value
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let temporary = tempfile::tempdir().unwrap();
     let private = temporary.path().join("private");
@@ -448,13 +449,13 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             json!({"type": "live_output_page", "run_id": run_id, "after_sequence": 0, "max_bytes": 16384}),
         );
         assert_eq!(output["ok"], true, "{output}");
-        if output["data"]["frames"].as_array().unwrap().len() > 0 {
+        if !output["data"]["frames"].as_array().unwrap().is_empty() {
             break;
         }
         thread::sleep(Duration::from_millis(20));
     }
     assert!(
-        output["data"]["frames"].as_array().unwrap().len() > 0,
+        !output["data"]["frames"].as_array().unwrap().is_empty(),
         "{output}"
     );
     assert!(
@@ -524,7 +525,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let past_end = call(
         &socket,
         &credential,
-        json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 999999}),
+        json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 999_999}),
     );
     assert_eq!(past_end["ok"], false);
     assert!(snapshot["data"].get("events").is_none());
@@ -548,7 +549,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             break;
         }
     }
-    assert!(!received.is_empty());
+    assert_ne!(received.len(), 0);
     assert!(
         received
             .windows(2)
@@ -611,6 +612,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn socket_effect_receipts_survive_lost_replies_and_restarts() {
     let temporary = tempfile::tempdir().unwrap();
     let database = temporary.path().join("hermetic.sqlite3");

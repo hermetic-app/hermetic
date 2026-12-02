@@ -261,7 +261,7 @@ fn dispatch_requires_current_approval_and_selection_is_document_ordered() {
     let mut engine = fixture.engine();
     let run = prepare(&mut engine, &fixture);
     engine.poll(Duration::from_millis(50)).unwrap();
-    assert!(engine.list_attempts(&run.id).unwrap().is_empty());
+    assert_eq!(engine.list_attempts(&run.id).unwrap().len(), 0);
     assert_eq!(
         engine.get_run(&run.id).unwrap().lifecycle,
         RunLifecycle::Created

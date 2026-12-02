@@ -2,7 +2,7 @@
 name = "hermetic-tauri-prototype"
 version = "0.1.0"
 edition = "2024"
-rust-version = "1.90"
+rust-version = "1.100.1"
 license = "MIT"
 
 [workspace]
@@ -11,10 +11,13 @@ license = "MIT"
 tauri-build = { version = "=2.7.6", features = [] }
 
 [dependencies]
-tauri = { version = "=2.12.7", default-features = true , features = [] }
+tauri = { version = "=2.12.7", default-features = true, features = [] }
 serde = { version = "=1.0.228", features = ["derive"] }
 serde_json = "=1.0.150"
 uuid = { version = "=1.23.2", features = ["v4"] }
 libc = "=0.2.186"
 hermetic-service-supervision = { path = "../../../crates/hermetic-service-supervision" }
+
+[target.'cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))'.dependencies]
+tauri-plugin-window-state = "=2.4.1"
 

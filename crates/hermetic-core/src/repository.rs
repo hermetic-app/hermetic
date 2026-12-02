@@ -713,12 +713,12 @@ fn validate_submission(request: &SubmitVersionRequest) -> Result<(), RepositoryE
         require_nonempty("runbook ID", runbook_id)?;
         require_nonempty("expected parent version ID", expected_parent_version_id)?;
     }
-    if let Some(cwd) = &request.suggested_initial_cwd {
-        if cwd.is_empty() || cwd.len() > 4_096 || cwd.contains('\0') {
-            return Err(RepositoryError::InvalidRequest(
-                "suggested initial cwd must be 1–4096 bytes and contain no NUL".into(),
-            ));
-        }
+    if let Some(cwd) = &request.suggested_initial_cwd
+        && (cwd.is_empty() || cwd.len() > 4_096 || cwd.contains('\0'))
+    {
+        return Err(RepositoryError::InvalidRequest(
+            "suggested initial cwd must be 1–4096 bytes and contain no NUL".into(),
+        ));
     }
     Ok(())
 }

@@ -18,7 +18,9 @@ fn decode_hex_fixture(value: &str) -> Vec<u8> {
     assert_eq!(compact.len() % 2, 0);
     compact
         .as_bytes()
-        .chunks_exact(2)
+        .as_chunks::<2>()
+        .0
+        .iter()
         .map(|pair| {
             let pair = std::str::from_utf8(pair).expect("hex fixture is ASCII");
             u8::from_str_radix(pair, 16).expect("hex fixture is valid")
@@ -134,7 +136,7 @@ fn invalid_document_findings_are_distinct_from_request_errors() {
     let malformed =
         parse_runbook(INVALID_MARKERS, ParseLimits::default()).expect("stored invalid doc");
     assert!(!malformed.is_valid());
-    assert!(malformed.steps.is_empty());
+    assert_eq!(malformed.steps.len(), 0);
     let codes: Vec<_> = malformed
         .findings
         .iter()

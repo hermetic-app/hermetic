@@ -193,6 +193,7 @@ fn validation_matches_submission_parser_without_durable_effects() {
 }
 
 #[test]
+#[allow(clippy::too_many_lines)]
 fn paired_identity_and_guessed_ids_are_uniformly_isolated() {
     let fixture = Fixture::new();
     let (service, credential) = fixture.pair("client A", std::slice::from_ref(&fixture.project_a));

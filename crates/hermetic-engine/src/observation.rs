@@ -119,7 +119,7 @@ mod tests {
         assert_eq!(second_client.latest_sequence, 2);
         let legacy = output.take_legacy();
         assert_eq!(legacy.bytes, b"onetwo");
-        assert!(output.take_legacy().bytes.is_empty());
+        assert_eq!(output.take_legacy().bytes.len(), 0);
         assert_eq!(output.page(None, 0, 6).unwrap().frames.len(), 2);
 
         output.append(b"six");
