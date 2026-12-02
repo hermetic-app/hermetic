@@ -923,6 +923,15 @@ function App() {
                       Active <span>{activeRuns.length}</span>
                     </button>
                     <button
+                      className={tab === "runs" ? "active" : ""}
+                      onClick={() => {
+                        setRunId(historyRuns[0]?.id ?? "");
+                        setTab("runs");
+                      }}
+                    >
+                      Run history <span>{historyRuns.length}</span>
+                    </button>
+                    <button
                       className={tab === "source" ? "active" : ""}
                       onClick={() => setTab("source")}
                     >
@@ -933,15 +942,6 @@ function App() {
                       onClick={() => setTab("changes")}
                     >
                       Changes
-                    </button>
-                    <button
-                      className={tab === "runs" ? "active" : ""}
-                      onClick={() => {
-                        setRunId(historyRuns[0]?.id ?? "");
-                        setTab("runs");
-                      }}
-                    >
-                      Run history <span>{historyRuns.length}</span>
                     </button>
                     <button
                       className={tab === "cleanup" ? "active" : ""}

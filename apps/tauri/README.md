@@ -8,7 +8,7 @@ A step can receive normal approval only once in a run. During a failure pause, u
 
 To stop between steps, use **Finish run** in Active once the shell is ready. It closes the shell and records the run as finished; later steps remain unattempted. After a failed step, this action is also available when the shell confirms its prompt. Turn off manual input first if it is enabled. During an active step, **Cancel step** sends SIGINT, **Terminate foreground job** sends SIGTERM to the foreground process group, and **Force kill** sends SIGKILL to the foreground job and shell, interrupting the run. SIGTERM may not stop every command; the confirmation dialog explains when Force kill is appropriate.
 
-Run history shows up to five run rows at once and scrolls the list when there are more. Opening the tab manually selects its first row; arriving from Active selects the run that just ended. Selecting another row changes the details until the next manual tab entry.
+Run history is directly after Active in the tab row. It shows up to five run rows at once and scrolls the list when there are more. Opening the tab manually selects its first row; arriving from Active selects the run that just ended. Selecting another row changes the details until the next manual tab entry.
 
 **Retained output** starts closed in Run history, like Event timeline. Open its heading to inspect the capture; bounded pages load as you scroll until all captured bytes are available. Closing it clears the local text. Active hides Retained output while the live terminal is open. Retained output is operator-only and is separate from result disclosure to MCP clients. See [ADR 0033](../../docs/decisions/0033-paged-historical-retained-output.md).
 

@@ -123,8 +123,19 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-67 | Make a deferred same-account helper update recoverable when idle active runs remain. | Complete in local bundle; account update pending operator run decisions | TAURI-067, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md#2-december-2026-amendment), and [upgrade validation](docs/validation/tauri-app-managed-upgrade.md#recovery-access-during-a-deferred-update--2-december-2026). |
 | TAURI-68 | Put the active run on a tab after Steps and navigate there after approval. | Complete in local bundle and disposable UI | TAURI-068 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-tab-after-approval--2-december-2026). |
 | TAURI-69 | Move a completed Active run to Run History with that run selected. | Complete in local bundle and disposable UI | TAURI-069 and [Steps validation](docs/validation/tauri-steps-workflow.md#completed-run-handoff-to-run-history--2-december-2026). |
+| TAURI-70 | Place Run History immediately after Active in the runbook tabs. | Complete in local bundle | TAURI-070. |
 
 ## Change entries
+
+### TAURI-070 — 2026-12-02T07:43:20Z — Run History tab placement
+
+Objective: place Run History immediately after Active in the runbook tab row.
+
+Status: complete in the local bundle.
+
+Actual changes: `apps/tauri/src/main.tsx` renders Run History immediately after Active and before Source; its click handler and run-selection behavior are unchanged. The Tauri README records the new order.
+
+Verification: source diff confirms the order Steps, Active, Run History, Source, Changes, Cleanup. `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. This placement-only change was not reopened in a packaged UI fixture; no Rust or service behavior changed.
 
 ### TAURI-069 — 2026-12-02T05:51:51Z — completed run handoff to history
 
