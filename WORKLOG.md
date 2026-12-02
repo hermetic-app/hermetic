@@ -121,8 +121,19 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-65 | Keep the Existing snapshots section in Run History, not Steps. | Complete in local bundle and disposable UI | TAURI-065 and [result validation](docs/validation/tauri-result-disclosure-export.md#existing-snapshots-in-run-history--29-november-2026). |
 | TAURI-66 | Align run-ending controls with active-attempt and idle-shell semantics. | Complete in local bundle and disposable UI | TAURI-066 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-ending-controls--2-december-2026). |
 | TAURI-67 | Make a deferred same-account helper update recoverable when idle active runs remain. | Complete in local bundle; account update pending operator run decisions | TAURI-067, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md#2-december-2026-amendment), and [upgrade validation](docs/validation/tauri-app-managed-upgrade.md#recovery-access-during-a-deferred-update--2-december-2026). |
+| TAURI-68 | Put the active run on a tab after Steps and navigate there after approval. | Complete in local bundle and disposable UI | TAURI-068 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-tab-after-approval--2-december-2026). |
 
 ## Change entries
+
+### TAURI-068 — 2026-12-02T05:31:14Z — Active tab after approval
+
+Objective: add an Active tab immediately after Steps, move the live run detail and controls there, and open that tab after a successful approval.
+
+Status: complete in the local bundle and disposable UI.
+
+Decision and actual changes: `main.tsx` places Active after Steps, keeps `ApprovalControls` and the prepared/nonterminal selector on Steps, and mounts `RunObservations` only on Active for the selected run. An accepted approval selects that run and opens Active through a callback from `approval-controls.tsx`; an uncertain or rejected approval stays on Steps. Active can reopen an existing active run and retains the just-finished run's output and result controls until navigation. Run history remains terminal-run inspection, including existing snapshot management. The deferred service-update banner points to Active for idle-run Finish actions. The Tauri README and [Steps validation](docs/validation/tauri-steps-workflow.md#active-tab-after-approval--2-december-2026) describe the new flow.
+
+Verification: `npm run format`, `npm run build`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. A packaged disposable `--approval` observation fixture showed Active immediately after Steps. Review and preparation remained on Steps; successful approval opened Active with the run selector, operator controls, live terminal, attempts, timeline, and result controls. Steps no longer showed the terminal or controls. Finishing the synthetic run on Active closed the terminal, showed Retained output, and added it to Run history. The fixture was stopped and its temporary root removed; no normal-account run was changed. A final tab-click adjustment aligns the version strip with the chosen active run; it was rebuilt but not reopened in the fixture.
 
 ### TAURI-067 — 2026-12-02T04:47:28Z — idle runs block helper update
 

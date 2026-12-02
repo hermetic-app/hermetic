@@ -389,8 +389,6 @@ function RunObservations({
 }
 
 function App() {
-  const stepsLiveRef = React.useRef<HTMLDivElement>(null);
-  const scrolledToLive = React.useRef(new Set<string>());
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [updateNotice, setUpdateNotice] = useState("");
@@ -407,12 +405,14 @@ function App() {
   const [comparison, setComparison] = useState<Comparison | null>(null);
   const [runs, setRuns] = useState<Run[]>([]);
   const [runId, setRunId] = useState("");
+  const [activeRunId, setActiveRunId] = useState("");
   const [newRunVersionId, setNewRunVersionId] = useState("");
   const [runOffline, setRunOffline] = useState(false);
   const [tab, setTab] = useState<
     | "source"
     | "changes"
     | "steps"
+    | "active"
     | "runs"
     | "cleanup"
     | "environments"
@@ -590,6 +590,10 @@ function App() {
       (a, b) =>
         Number(inFlight(b)) - Number(inFlight(a)) || b.created_at.localeCompare(a.created_at),
     );
+  const activeRuns = nonterminalRuns.filter((run) => inFlight(run));
+  const activeTabRun =
+    runbookRuns.find((run) => run.id === activeRunId && run.lifecycle !== "created") ??
+    activeRuns[0];
   const selectedRun = runbookRuns.find((run) => run.id === runId && run.version_id === versionId);
   const historyRunId = historyRuns.some((run) => run.id === runId)
     ? runId
@@ -613,18 +617,6 @@ function App() {
         : sessionId
           ? "session"
           : "project";
-
-  useEffect(() => {
-    if (
-      tab !== "steps" ||
-      !stepsRun ||
-      !["active", "finishing"].includes(stepsRun.lifecycle) ||
-      scrolledToLive.current.has(stepsRun.id)
-    )
-      return;
-    scrolledToLive.current.add(stepsRun.id);
-    stepsLiveRef.current?.scrollIntoView({ behavior: "smooth", block: "start" });
-  }, [tab, stepsRun?.id, stepsRun?.lifecycle]);
 
   return (
     <div className="app-shell">
@@ -657,6 +649,7 @@ function App() {
                     setVersion(null);
                     setComparison(null);
                     setRunId("");
+                    setActiveRunId("");
                   }
                 }}
               >
@@ -688,6 +681,7 @@ function App() {
                     setVersion(null);
                     setComparison(null);
                     setRunId("");
+                    setActiveRunId("");
                   }
                 }}
               >
@@ -717,6 +711,7 @@ function App() {
                     setVersionId(item.head_version_id);
                   }
                   setRunId("");
+                  setActiveRunId("");
                   setNewRunVersionId("");
                   setTab("steps");
                 }}
@@ -814,8 +809,8 @@ function App() {
           <div className="error-banner" role="status">
             <strong>Service update pending.</strong>
             <span>
-              {updateNotice} The old service is available. Finish the idle runs in Steps, then retry
-              the update. Remaining steps will stay unattempted.
+              {updateNotice} The old service is available. Finish the idle runs in Active, then
+              retry the update. Remaining steps will stay unattempted.
             </span>
             <button onClick={() => setRefresh((value) => value + 1)}>Retry update</button>
           </div>
@@ -903,6 +898,15 @@ function App() {
                       Steps <span>{version.steps.length}</span>
                     </button>
                     <button
+                      className={tab === "active" ? "active" : ""}
+                      onClick={() => {
+                        if (activeTabRun) setVersionId(activeTabRun.version_id);
+                        setTab("active");
+                      }}
+                    >
+                      Active <span>{activeRuns.length}</span>
+                    </button>
+                    <button
                       className={tab === "source" ? "active" : ""}
                       onClick={() => setTab("source")}
                     >
@@ -988,7 +992,7 @@ function App() {
                           >
                             <div className="steps-active-heading">
                               <strong>Prepared and active runs</strong>
-                              <span>Select a run to manage it on Steps.</span>
+                              <span>Select a run to review or approve its next steps.</span>
                             </div>
                             <div
                               className={`run-list steps-active-list ${nonterminalRuns.length > 5 ? "scrollable" : ""}`}
@@ -1001,6 +1005,7 @@ function App() {
                                   onClick={() => {
                                     setVersionId(run.version_id);
                                     setRunId(run.id);
+                                    if (inFlight(run)) setActiveRunId(run.id);
                                     setNewRunVersionId("");
                                   }}
                                 >
@@ -1027,18 +1032,51 @@ function App() {
                             setRunId(id);
                             setNewRunVersionId(id ? "" : version.id);
                           }}
+                          onApproved={(id) => {
+                            setRunId(id);
+                            setActiveRunId(id);
+                            setTab("active");
+                          }}
                         />
-                        {stepsRun && stepsRun.lifecycle !== "created" && (
-                          <div className="steps-live-run" ref={stepsLiveRef}>
-                            <RunObservations
-                              key={`steps:${stepsRun.id}`}
-                              runId={stepsRun.id}
-                              projectId={projectId}
-                              refresh={refresh}
-                              onConnectionChange={setRunOffline}
-                              onRunUpdate={setRuns}
-                              showOperatorControls
-                            />
+                      </>
+                    )}
+                    {tab === "active" && (
+                      <>
+                        {activeRuns.length > 0 && (
+                          <div className="run-list steps-active-list" aria-label="Active runs">
+                            {activeRuns.map((run) => (
+                              <button
+                                key={run.id}
+                                className={`run-row ${run.id === activeTabRun?.id ? "active" : ""}`}
+                                onClick={() => {
+                                  setActiveRunId(run.id);
+                                  setRunId(run.id);
+                                  setVersionId(run.version_id);
+                                }}
+                              >
+                                <span className="run-id">{short(run.id)}</span>
+                                <span>{run.lifecycle}</span>
+                                <small>Version {short(run.version_id)}</small>
+                                <span>›</span>
+                              </button>
+                            ))}
+                          </div>
+                        )}
+                        {activeTabRun ? (
+                          <RunObservations
+                            key={`active:${activeTabRun.id}`}
+                            runId={activeTabRun.id}
+                            projectId={projectId}
+                            refresh={refresh}
+                            onConnectionChange={setRunOffline}
+                            onRunUpdate={setRuns}
+                            showOperatorControls
+                          />
+                        ) : (
+                          <div className="empty-panel">
+                            {activeRunId
+                              ? "Loading the approved run…"
+                              : "No active run for this runbook. Review and approve steps in Steps to begin one."}
                           </div>
                         )}
                       </>
@@ -1067,8 +1105,7 @@ function App() {
                           </div>
                         ) : (
                           <div className="empty-panel">
-                            No finished or interrupted runs yet. Prepared and active runs are on
-                            Steps.
+                            No finished or interrupted runs yet. Active runs are on Active.
                           </div>
                         )}
                         {historyRunId && (

@@ -52,6 +52,7 @@ export function ApprovalControls({
   refresh,
   onRefresh,
   onSelectRun,
+  onApproved,
 }: {
   version: Version;
   reviewed: boolean;
@@ -60,6 +61,7 @@ export function ApprovalControls({
   refresh: number;
   onRefresh: () => void;
   onSelectRun: (id: string) => void;
+  onApproved: (id: string) => void;
 }) {
   const [environments, setEnvironments] = useState<Environment[]>([]);
   const [environmentId, setEnvironmentId] = useState("");
@@ -196,6 +198,7 @@ export function ApprovalControls({
         onSelectRun(run.id);
       }
       onRefresh();
+      if (effect.request.type === "approve") onApproved(effect.request.run_id);
     } catch (reason) {
       setStatus(
         `${effect.label} response unavailable: ${errorText(reason)}. Retry this same request or inspect durable state; do not create a new effect key automatically.`,
