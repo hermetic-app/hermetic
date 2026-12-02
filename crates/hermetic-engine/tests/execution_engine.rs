@@ -413,6 +413,7 @@ fn skip_and_continue_are_separate_actions() {
     approve(&mut engine, &run.id, StepSelection::All);
     wait_for(&mut engine, &run.id, |state| {
         state.advancement == AdvancementState::PausedFailure
+            && state.controller_readiness == ControllerReadiness::Ready
     });
     engine
         .apply(OperatorIntent::Skip {
@@ -949,4 +950,44 @@ fn terminate_and_force_kill_are_explicit_and_never_success() {
             Some(AttemptOutcome::Succeeded)
         );
     }
+}
+
+#[test]
+fn idle_run_can_finish_after_failure_without_false_termination_events() {
+    let fixture = Fixture::new(
+        b"```bash hermetic:step id=failed\nfalse\n```\n```bash hermetic:step id=later\nprintf 'later\\n'\n```\n",
+    );
+    let mut engine = fixture.engine();
+    let run = prepare(&mut engine, &fixture);
+    approve(&mut engine, &run.id, StepSelection::All);
+    wait_for(&mut engine, &run.id, |state| {
+        state.advancement == AdvancementState::PausedFailure
+    });
+    let event_count = engine.list_events(&run.id).unwrap().len();
+    for intent in [
+        OperatorIntent::Terminate {
+            run_id: run.id.clone(),
+        },
+        OperatorIntent::ForceKill {
+            run_id: run.id.clone(),
+        },
+    ] {
+        assert!(
+            engine
+                .apply(intent)
+                .unwrap_err()
+                .to_string()
+                .contains("requires an active attempt")
+        );
+        assert_eq!(engine.list_events(&run.id).unwrap().len(), event_count);
+    }
+    engine
+        .apply(OperatorIntent::Finish {
+            run_id: run.id.clone(),
+        })
+        .unwrap();
+    wait_for(&mut engine, &run.id, |state| {
+        state.lifecycle == RunLifecycle::Finished
+    });
+    assert_eq!(engine.list_attempts(&run.id).unwrap().len(), 1);
 }

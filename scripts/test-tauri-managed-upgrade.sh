@@ -59,6 +59,7 @@ if "$new_executable" --ensure-service-managed >"$root/active.out" 2>&1; then
 fi
 grep -q 'service update waiting:' "$root/active.out"
 grep -q '1 nonterminal run(s); first run upgrade- (paused)' "$root/active.out"
+test "$("$new_executable" --ensure-service-operator)" = 'operator service available; update pending'
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
@@ -83,6 +84,7 @@ if "$new_executable" --ensure-service-managed >"$root/deferred.out" 2>&1; then
 fi
 grep -q 'service update waiting:' "$root/deferred.out"
 grep -q '1 unfinished receipt(s)' "$root/deferred.out"
+test "$("$new_executable" --ensure-service-operator)" = 'operator service available; update pending'
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
@@ -108,6 +110,7 @@ connection.commit()
 PY
 
 "$new_executable" --ensure-service-managed >/dev/null
+test "$("$new_executable" --ensure-service-operator)" = 'operator service ready'
 new_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
 test "$new_helper" != "$old_helper"
 test -f "$backup"/upgrade-*/hermetic.sqlite3

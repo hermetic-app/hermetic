@@ -1,4 +1,4 @@
-import { useEffect, useState } from "react";
+import { useEffect, useRef, useState, type KeyboardEvent } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   pendingStoragePrefix,
@@ -9,6 +9,7 @@ import {
   type PendingOperatorEffect,
 } from "./operator-effects";
 import "./run-controls.css";
+import "./client-confirmation.css";
 
 type Run = {
   id: string;
@@ -19,6 +20,11 @@ type Run = {
   manual_enabled: boolean;
 };
 type Attempt = { step_id: string; lifecycle: string; outcome: string | null };
+type Confirmation = {
+  action: "terminate" | "force_kill";
+  runId: string;
+  revision: number;
+};
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 
@@ -34,6 +40,9 @@ export function RunControls({
   const [pending, setPending] = useState<PendingOperatorEffect | null>(savedPending);
   const [busy, setBusy] = useState(false);
   const [status, setStatus] = useState("");
+  const [confirmation, setConfirmation] = useState<Confirmation | null>(null);
+  const confirmCancelRef = useRef<HTMLButtonElement>(null);
+  const confirmActionRef = useRef<HTMLButtonElement>(null);
 
   useEffect(() => {
     const update = (event: StorageEvent) => {
@@ -49,6 +58,15 @@ export function RunControls({
       setStatus("Run interrupted; inspect its attempts and retained output.");
   }, [run.lifecycle]);
 
+  useEffect(() => {
+    if (!confirmation) return;
+    const previousFocus = document.activeElement;
+    confirmCancelRef.current?.focus();
+    return () => {
+      if (previousFocus instanceof HTMLElement) previousFocus.focus();
+    };
+  }, [confirmation]);
+
   const active = run.lifecycle === "active";
   const ready = ["ready", "executing"].includes(run.controller_readiness);
   const attemptRunning = attempts.some((attempt) => attempt.lifecycle === "running");
@@ -60,6 +78,11 @@ export function RunControls({
   const canAct = active && !offline && !busy && !pending;
   const pausedManual = run.advancement === "paused_manual";
   const pausedFailure = run.advancement === "paused_failure";
+  const finishAvailable =
+    active &&
+    run.controller_readiness === "ready" &&
+    !attemptRunning &&
+    ["awaiting_approval", "paused_failure"].includes(run.advancement);
   const canResume =
     (pausedManual && !run.manual_enabled) ||
     (run.advancement === "paused_unknown" &&
@@ -110,9 +133,43 @@ export function RunControls({
     }
   }
 
-  function intent(action: IntentAction, label: string, confirm?: string) {
-    if (confirm && !window.confirm(confirm)) return;
+  function intent(action: IntentAction, label: string) {
     begin({ type: "intent", run_id: run.id, expected_run_revision: run.revision, action }, label);
+  }
+
+  function handleConfirmationKeyDown(event: KeyboardEvent<HTMLDivElement>) {
+    if (event.key === "Escape") {
+      event.preventDefault();
+      setConfirmation(null);
+    } else if (event.key === "Tab") {
+      if (confirmActionRef.current?.disabled) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      } else if (event.shiftKey && document.activeElement === confirmCancelRef.current) {
+        event.preventDefault();
+        confirmActionRef.current?.focus();
+      } else if (!event.shiftKey && document.activeElement === confirmActionRef.current) {
+        event.preventDefault();
+        confirmCancelRef.current?.focus();
+      }
+    }
+  }
+
+  function confirmTermination() {
+    const selected = confirmation;
+    setConfirmation(null);
+    if (
+      !selected ||
+      !canAct ||
+      !attemptRunning ||
+      selected.runId !== run.id ||
+      selected.revision !== run.revision
+    )
+      return;
+    intent(
+      selected.action,
+      selected.action === "terminate" ? "Terminate foreground job" : "Force kill shell",
+    );
   }
 
   function clearAfterInspection() {
@@ -187,6 +244,19 @@ export function RunControls({
         automated run. The terminal sends only direct keyboard and paste input through the
         human-input path.
       </p>
+      {run.advancement === "paused_unknown" && canResume && (
+        <p className="run-controls-help">
+          Continue automated run clears this cancellation pause without starting another step. You
+          can then Finish run to leave later steps unattempted.
+        </p>
+      )}
+      {finishAvailable && (
+        <p className="run-controls-help">
+          {run.manual_enabled
+            ? "Turn off manual input before finishing this run."
+            : "Finish run closes this shell now. Steps that have not run remain unattempted."}
+        </p>
+      )}
       <div className="run-control-buttons">
         {canResume && (
           <button disabled={!canAct} onClick={() => intent("resume", "Continue automated run")}>
@@ -225,41 +295,77 @@ export function RunControls({
             </button>
           </>
         )}
-        {active && run.advancement === "awaiting_approval" && !attemptRunning && (
-          <button disabled={!canAct} onClick={() => intent("finish", "Finish run")}>
+        {finishAvailable && (
+          <button
+            disabled={!canAct || run.manual_enabled}
+            onClick={() => intent("finish", "Finish run")}
+          >
             Finish run
           </button>
         )}
-        {active && (
+        {active && attemptRunning && (
           <button
             disabled={!canAct}
             onClick={() =>
-              intent(
-                "terminate",
-                "Terminate shell",
-                "Terminate this run's shell? Its current attempt may be interrupted.",
-              )
+              setConfirmation({ action: "terminate", runId: run.id, revision: run.revision })
             }
           >
-            Terminate shell
+            Terminate foreground job
           </button>
         )}
-        {active && (
+        {active && attemptRunning && (
           <button
             className="danger"
             disabled={!canAct}
             onClick={() =>
-              intent(
-                "force_kill",
-                "Force kill shell",
-                "Force kill this run's shell? Use this only when normal termination cannot complete.",
-              )
+              setConfirmation({ action: "force_kill", runId: run.id, revision: run.revision })
             }
           >
             Force kill
           </button>
         )}
       </div>
+      {confirmation && (
+        <div className="client-confirm-backdrop">
+          <div
+            className="client-confirm-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="run-confirm-title"
+            aria-describedby="run-confirm-description"
+            onKeyDown={handleConfirmationKeyDown}
+          >
+            <h3 id="run-confirm-title">
+              {confirmation.action === "terminate"
+                ? "Terminate foreground job?"
+                : "Force kill shell?"}
+            </h3>
+            <p id="run-confirm-description">
+              {confirmation.action === "terminate"
+                ? "Send SIGTERM to the active step's foreground process group. Some commands may keep running; use Force kill if it does not stop. If the shell remains open, Finish run closes it without running more steps."
+                : "Send SIGKILL to the foreground job and shell. The run will be interrupted; use this only if ordinary cancellation or termination cannot complete."}
+            </p>
+            <div className="run-control-buttons client-actions">
+              <button ref={confirmCancelRef} onClick={() => setConfirmation(null)}>
+                Cancel
+              </button>
+              <button
+                ref={confirmActionRef}
+                className="danger"
+                disabled={
+                  !canAct ||
+                  !attemptRunning ||
+                  confirmation.runId !== run.id ||
+                  confirmation.revision !== run.revision
+                }
+                onClick={confirmTermination}
+              >
+                {confirmation.action === "terminate" ? "Terminate job" : "Force kill shell"}
+              </button>
+            </div>
+          </div>
+        </div>
+      )}
     </section>
   );
 }

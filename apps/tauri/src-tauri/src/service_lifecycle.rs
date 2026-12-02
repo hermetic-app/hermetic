@@ -10,12 +10,23 @@ pub fn ensure_service_managed(root: &Path, fake: bool) -> Result<ServicePaths, S
     service_with(root, fake, true)
 }
 
-fn service_with(root: &Path, fake: bool, managed: bool) -> Result<ServicePaths, String> {
+pub fn ensure_service_managed_for_operator(
+    root: &Path,
+    fake: bool,
+) -> Result<(ServicePaths, Option<String>), String> {
+    hermetic_service_supervision::ensure_service_managed_for_operator(root, fake, &bundled_helper()?)
+}
+
+fn bundled_helper() -> Result<PathBuf, String> {
     let executable = std::env::current_exe().map_err(|_| "Tauri executable is unavailable")?;
-    let helper = executable
+    Ok(executable
         .parent()
         .ok_or("Tauri executable has no parent")?
-        .join("operator-bridge");
+        .join("operator-bridge"))
+}
+
+fn service_with(root: &Path, fake: bool, managed: bool) -> Result<ServicePaths, String> {
+    let helper = bundled_helper()?;
     if managed {
         hermetic_service_supervision::ensure_service_managed(root, fake, &helper)
     } else {

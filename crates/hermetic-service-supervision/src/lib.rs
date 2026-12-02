@@ -14,7 +14,7 @@ use sha2::{Digest, Sha256};
 
 mod upgrade;
 
-pub use upgrade::ensure_service_managed;
+pub use upgrade::{ensure_service_managed, ensure_service_managed_for_operator};
 
 pub struct ServicePaths {
     pub socket: PathBuf,

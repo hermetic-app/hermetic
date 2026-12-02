@@ -26,3 +26,7 @@ If a new helper fails after the private backup is made, the supervisor stops it,
 ## 29 November 2026 amendment
 
 An untouched prepared run has lifecycle `created`, no approval or attempt, and no controller shell. It remains durable across a helper restart and can be approved later. The managed switch now permits that state while still deferring for starting, active, finishing, or anomalous `created` runs with approval or attempt rows. Pending effect receipts and cleanup jobs continue to defer the switch. The development diagnostic script uses the same predicate.
+
+## 2 December 2026 amendment
+
+An active run can have no step executing while its persistent shell remains open. That is not quiescence for a helper replacement: restarting the helper would lose shell state and could change the meaning of later approved steps. The strict managed upgrade still defers. The Tauri operator path may instead attach to the existing helper after verifying its digest-named private executable, exact LaunchAgent configuration, loaded program, and authenticated protocol 2/upgrade-contract 1 response. The app shows the pending reason while it reads and controls the old service. The operator can Finish idle runs in Steps; a cancelled attempt may first need Continue automated run to clear its pause without dispatching another step. The next status check switches helpers only after the original quiescence guard passes. This does not silently finish or interrupt a run and does not weaken the diagnostic `--ensure-service-managed` command's deferral result.

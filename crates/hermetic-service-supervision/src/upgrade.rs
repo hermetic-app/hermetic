@@ -336,12 +336,31 @@ pub fn ensure_service_managed(
     fake: bool,
     bundled_helper_path: &Path,
 ) -> Result<ServicePaths, String> {
+    ensure_service_managed_inner(root, fake, bundled_helper_path, false).map(|(paths, _)| paths)
+}
+
+/// Attach to a verified old service while active work defers its replacement.
+/// The caller must surface the pending reason and let the operator end runs deliberately.
+pub fn ensure_service_managed_for_operator(
+    root: &Path,
+    fake: bool,
+    bundled_helper_path: &Path,
+) -> Result<(ServicePaths, Option<String>), String> {
+    ensure_service_managed_inner(root, fake, bundled_helper_path, true)
+}
+
+fn ensure_service_managed_inner(
+    root: &Path,
+    fake: bool,
+    bundled_helper_path: &Path,
+    allow_deferred: bool,
+) -> Result<(ServicePaths, Option<String>), String> {
     if !root.is_absolute() {
         return Err("operator runtime root must be absolute".into());
     }
     let _lock = UpgradeLock::acquire(root)?;
     match ensure_service(root, fake, bundled_helper_path) {
-        Ok(paths) => return Ok(paths),
+        Ok(paths) => return Ok((paths, None)),
         Err(error)
             if error
                 == "launch agent configuration changed; explicit service upgrade is required" => {}
@@ -386,8 +405,6 @@ pub fn ensure_service_managed(
         fake,
         keychain_service.as_deref(),
     )?;
-    quiescent(&database)?;
-
     let target = format!("gui/{}/{}", unsafe { libc::geteuid() }, label);
     let loaded = loaded_program(&target)?;
     if loaded
@@ -398,6 +415,13 @@ pub fn ensure_service_managed(
     }
     if loaded.is_none() && UnixStream::connect(&paths.socket).is_ok() {
         return Err("an unmanaged operator socket is already active".into());
+    }
+    if let Err(error) = quiescent(&database) {
+        if allow_deferred && error.starts_with(DEFERRED) && loaded.is_some() {
+            service_info(&paths)?;
+            return Ok((paths, Some(error)));
+        }
+        return Err(error);
     }
     if loaded.is_some() && !launchctl(&["bootout", &target])? {
         return Err("existing operator service could not be stopped for update".into());
@@ -416,7 +440,7 @@ pub fn ensure_service_managed(
         Ok(service)
     })();
     match result {
-        Ok(service) => Ok(service),
+        Ok(service) => Ok((service, None)),
         Err(error) => {
             let _ = launchctl(&["bootout", &target]);
             let restore = (|| {

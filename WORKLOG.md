@@ -119,8 +119,36 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-63 | Remove the separate-run shortcut while the selected run is active. | Complete in local bundle and disposable UI | TAURI-063 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-summary-shortcut--29-november-2026). |
 | TAURI-64 | Show paged retained output in Steps only after a run finishes. | Complete in local bundle and disposable UI | TAURI-064 and [Steps validation](docs/validation/tauri-steps-workflow.md#finished-run-retained-output-in-steps--29-november-2026). |
 | TAURI-65 | Keep the Existing snapshots section in Run History, not Steps. | Complete in local bundle and disposable UI | TAURI-065 and [result validation](docs/validation/tauri-result-disclosure-export.md#existing-snapshots-in-run-history--29-november-2026). |
+| TAURI-66 | Align run-ending controls with active-attempt and idle-shell semantics. | Complete in local bundle and disposable UI | TAURI-066 and [Steps validation](docs/validation/tauri-steps-workflow.md#run-ending-controls--2-december-2026). |
+| TAURI-67 | Make a deferred same-account helper update recoverable when idle active runs remain. | Complete in local bundle; account update pending operator run decisions | TAURI-067, [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md#2-december-2026-amendment), and [upgrade validation](docs/validation/tauri-app-managed-upgrade.md#recovery-access-during-a-deferred-update--2-december-2026). |
 
 ## Change entries
+
+### TAURI-067 — 2026-12-02T04:47:28Z — idle runs block helper update
+
+Objective: diagnose the user's Service update pending state after installing the latest local build and provide a safe path to complete the upgrade without executing or discarding remaining steps automatically.
+
+Status: complete in the local bundle; the normal account's helper switch remains pending deliberate Finish actions on two active runs.
+
+Observed state: the normal runtime contains two `active` runs, both with controller readiness `ready` and zero running attempts: `790434c4` is `paused_unknown` with one cancelled attempt; `559a9a59` is `awaiting_approval` with five succeeded attempts. All effect receipts and cleanup jobs are completed. The disposable UI fixture used a separate root and was removed. The update guard correctly sees both runs as nonterminal, but the new app blocks every operator read and effect while the update is pending, so it offers no path to finish them.
+
+Decision and rationale: an idle active run still owns a persistent shell, so switching helpers automatically would discard that shell state. The strict managed update remains deferred. A separate Tauri operator attach path now accepts the verified old helper while reporting the pending reason. The new app shows active runs and their controls on Steps, polls the update condition, and switches only after quiescence. The paused-unknown run requires Continue automated run before Finish; this clears the cancellation pause without dispatching the remaining step. No real run state was changed.
+
+Actual changes: `crates/hermetic-service-supervision/src/upgrade.rs` adds an operator attach result with a pending reason, gated by the existing private helper, plist, and loaded-program checks plus an authenticated protocol probe. The strict managed CLI retains its fail-closed result. The Tauri lifecycle adapter and commands use that attach path for reads/effects and expose update status; `main.tsx` shows the persistent pending banner while loading the old service. `run-controls.tsx` hides Finish during an unresolved pause and explains the safe resume-then-finish path. The disposable upgrade script checks both strict deferral and recovery attach. ADR 0029, Tauri README, and the upgrade validation describe the boundary.
+
+Verification: read-only SQLite and authenticated socket inspections found two active, idle runs (`790434c4` paused unknown after one cancelled attempt; `559a9a59` awaiting approval after five succeeded attempts), zero running attempts, zero unfinished receipts, and zero unfinished cleanup jobs. The prior disposable UI fixture had been removed. `cargo check -p hermetic-service-supervision`, `cargo test -p hermetic-service-supervision --locked`, `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, `cargo fmt --all -- --check`, `sh -n scripts/test-tauri-managed-upgrade.sh`, and `git diff --check` passed. The disposable managed-upgrade fixture passed outside the sandbox, including strict deferral, operator attach to the verified old helper, switch after blockers clear, rollback, and tamper refusal. The rebuilt app's read-only account CLI reported `operator service available; update pending`; packaged UI inspection showed six projects, the pending banner, and the first blocked run's Continue automated run control while connected to the old helper. No real run was resumed or finished, so the account's service update has not yet happened.
+
+Next action: the operator decides whether to Finish the two idle active runs, leaving any remaining steps unattempted. The app will then recheck and update the helper. Do not treat this pending account switch as an implementation failure or as a disposable test-root conflict.
+
+### TAURI-066 — 2026-12-02T04:18:08Z — clarify run termination controls
+
+Objective: make the between-step path for stopping a run explicit and prevent the Terminate shell control from submitting an intent the engine rejects while idle.
+
+Status: complete in local bundle and disposable UI.
+
+The idle Terminate shell control had no visible effect in the packaged fixture. The engine requires a running attempt for termination and force kill; it previously appended request events before rejecting an idle request. Finish is the between-step path, but the controller rejected it after a failed step because failure pause clears its ordinary ready flag. Steps now offers Finish for an active, idle, ready shell (with manual input off); it closes a confirmed idle shell after a failed step too, leaving later steps unattempted. Terminate and Force kill are shown only during an active step and use in-app confirmation. Terminate is labeled for its actual SIGTERM target, the foreground job. Engine validation now precedes termination request events.
+
+Validation: `cargo test -p hermetic-engine --test execution_engine` passed 14 tests, including idle finish after failure and rejected idle termination with no false events. `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, `cargo fmt --all -- --check`, `sh -n scripts/run-tauri-observation-fixture.sh`, and `git diff --check` passed. In disposable packaged fixtures, Finish completed an idle run, the termination dialog Cancel preserved a running attempt, confirmed SIGTERM was accepted but did not stop the waiting synthetic command, and Force kill interrupted the run and closed the live terminal. Both fixture roots were removed. Details are in [Steps validation](docs/validation/tauri-steps-workflow.md#run-ending-controls--2-december-2026).
 
 ### TAURI-065 — 2026-11-29T05:58:00Z — hide existing snapshots in Steps
 

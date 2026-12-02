@@ -516,6 +516,11 @@ mod macos {
                             "finish requires no active attempt".into(),
                         ));
                     }
+                    if live.manual_enabled {
+                        return Err(EngineError::InvalidIntent(
+                            "finish requires manual input off".into(),
+                        ));
+                    }
                     self.store.mark_finishing(&run_id)?;
                     live.controller.finish()?;
                     Ok(IntentResult::Accepted)
@@ -549,27 +554,39 @@ mod macos {
                     Ok(IntentResult::Accepted)
                 }
                 OperatorIntent::Terminate { run_id } => {
-                    self.store
-                        .append_observation(&run_id, "termination_requested", json!({}))?;
-                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
-                    if live.active.is_none() {
+                    if self
+                        .live
+                        .get(&run_id)
+                        .ok_or_else(|| no_live(&run_id))?
+                        .active
+                        .is_none()
+                    {
                         return Err(EngineError::InvalidIntent(
                             "termination requires an active attempt".into(),
                         ));
                     }
+                    self.store
+                        .append_observation(&run_id, "termination_requested", json!({}))?;
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
                     live.cancellation = Some(CancellationReason::Termination);
                     live.controller.terminate()?;
                     Ok(IntentResult::Accepted)
                 }
                 OperatorIntent::ForceKill { run_id } => {
-                    self.store
-                        .append_observation(&run_id, "force_kill_requested", json!({}))?;
-                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
-                    if live.active.is_none() {
+                    if self
+                        .live
+                        .get(&run_id)
+                        .ok_or_else(|| no_live(&run_id))?
+                        .active
+                        .is_none()
+                    {
                         return Err(EngineError::InvalidIntent(
                             "force kill requires an active attempt".into(),
                         ));
                     }
+                    self.store
+                        .append_observation(&run_id, "force_kill_requested", json!({}))?;
+                    let live = self.live.get_mut(&run_id).ok_or_else(|| no_live(&run_id))?;
                     live.cancellation = Some(CancellationReason::Termination);
                     live.controller.force_kill()?;
                     Ok(IntentResult::Accepted)

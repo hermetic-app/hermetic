@@ -420,10 +420,10 @@ async fn operator_read(request: ReadRequest) -> Result<Value, String> {
             Some(paths) => paths,
             None => {
                 let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service_managed(
+                service_lifecycle::ensure_service_managed_for_operator(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
-                )?
+                )?.0
             }
         };
         let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
@@ -459,10 +459,10 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
             Some(paths) => paths,
             None => {
                 let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service_managed(
+                service_lifecycle::ensure_service_managed_for_operator(
                     &root,
                     service_lifecycle::fake_secrets_requested(),
-                )?
+                )?.0
             }
         };
         let needs_operator = matches!(
@@ -499,7 +499,40 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
     .map_err(|_| "operator effect worker failed".to_string())?
 }
 
+#[tauri::command]
+async fn operator_service_update_status() -> Result<Option<String>, String> {
+    tauri::async_runtime::spawn_blocking(|| {
+        if service_lifecycle::override_paths()?.is_some() {
+            return Ok(None);
+        }
+        let root = service_lifecycle::runtime_root()?;
+        service_lifecycle::ensure_service_managed_for_operator(
+            &root,
+            service_lifecycle::fake_secrets_requested(),
+        )
+        .map(|(_, pending)| pending)
+    })
+    .await
+    .map_err(|_| "operator service status worker failed".to_string())?
+}
+
 fn main() {
+    if std::env::args().nth(1).as_deref() == Some("--ensure-service-operator") {
+        let root = service_lifecycle::test_runtime_root()
+            .expect("--ensure-service-operator requires HERMETIC_OPERATOR_RUNTIME_ROOT");
+        match service_lifecycle::ensure_service_managed_for_operator(
+            &root,
+            service_lifecycle::fake_secrets_requested(),
+        ) {
+            Ok((_, Some(_))) => println!("operator service available; update pending"),
+            Ok((_, None)) => println!("operator service ready"),
+            Err(error) => {
+                eprintln!("operator service: {error}");
+                std::process::exit(1);
+            }
+        }
+        return;
+    }
     if std::env::args().nth(1).as_deref() == Some("--ensure-service-managed") {
         let root = service_lifecycle::test_runtime_root()
             .expect("--ensure-service-managed requires HERMETIC_OPERATOR_RUNTIME_ROOT");
@@ -526,7 +559,11 @@ fn main() {
         return;
     }
     tauri::Builder::default()
-        .invoke_handler(tauri::generate_handler![operator_read, operator_effect])
+        .invoke_handler(tauri::generate_handler![
+            operator_read,
+            operator_effect,
+            operator_service_update_status
+        ])
         .run(tauri::generate_context!())
         .expect("Tauri operator prototype failed");
 }

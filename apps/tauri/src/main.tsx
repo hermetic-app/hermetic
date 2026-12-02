@@ -393,6 +393,7 @@ function App() {
   const scrolledToLive = React.useRef(new Set<string>());
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
+  const [updateNotice, setUpdateNotice] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectId, setProjectId] = useState("");
@@ -419,6 +420,30 @@ function App() {
     | "clients"
     | "retention"
   >("steps");
+
+  useEffect(() => {
+    let active = true;
+    invoke<string | null>("operator_service_update_status")
+      .then((pending) => {
+        if (active) setUpdateNotice(pending ?? "");
+      })
+      .catch((reason) => {
+        if (active) setError(errorText(reason));
+      });
+    return () => {
+      active = false;
+    };
+  }, [refresh]);
+
+  useEffect(() => {
+    if (!updateNotice) return;
+    const timer = window.setInterval(() => {
+      invoke<string | null>("operator_service_update_status")
+        .then((pending) => setUpdateNotice(pending ?? ""))
+        .catch((reason) => setError(errorText(reason)));
+    }, 5000);
+    return () => window.clearInterval(timer);
+  }, [updateNotice]);
 
   useEffect(() => {
     let active = true;
@@ -783,6 +808,16 @@ function App() {
             </strong>
             <span>{error}</span>
             <button onClick={() => setRefresh((value) => value + 1)}>Retry</button>
+          </div>
+        )}
+        {!error && updateNotice && (
+          <div className="error-banner" role="status">
+            <strong>Service update pending.</strong>
+            <span>
+              {updateNotice} The old service is available. Finish the idle runs in Steps, then retry
+              the update. Remaining steps will stay unattempted.
+            </span>
+            <button onClick={() => setRefresh((value) => value + 1)}>Retry update</button>
           </div>
         )}
         <div className="workspace">

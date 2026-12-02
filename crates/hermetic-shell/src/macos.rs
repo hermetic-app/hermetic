@@ -453,12 +453,17 @@ impl ShellController {
         self.send(Command::ForceKill)
     }
     pub fn finish(&self) -> Result<(), ControllerError> {
-        if !self.ready.load(Ordering::SeqCst) || self.in_flight.load(Ordering::SeqCst) {
+        let was_ready = self.ready.load(Ordering::SeqCst);
+        let prompt_confirmed = self.resume_confirmed.load(Ordering::SeqCst);
+        if self.in_flight.load(Ordering::SeqCst)
+            || self.manual_enabled.load(Ordering::SeqCst)
+            || !(was_ready || prompt_confirmed)
+        {
             return Err(ControllerError::NotReady);
         }
         self.ready.store(false, Ordering::SeqCst);
         if let Err(error) = self.send(Command::Finish) {
-            self.ready.store(true, Ordering::SeqCst);
+            self.ready.store(was_ready, Ordering::SeqCst);
             return Err(error);
         }
         Ok(())
