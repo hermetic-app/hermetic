@@ -310,14 +310,15 @@ export function ApprovalControls({
           <div>
             <strong>Run {targetRun.id.slice(0, 8).toUpperCase()}</strong>
             <span>{targetRun.lifecycle.replaceAll("_", " ")}</span>
-            <p>
-              Start a separate run from this inspected version. Review its settings before preparing
-              and approving it.
-            </p>
+            {targetRun.lifecycle !== "active" && (
+              <p>Review the settings below before preparing and approving a new run.</p>
+            )}
           </div>
-          <button disabled={busy || !!pending} onClick={runAgain}>
-            {targetRun.lifecycle === "active" ? "Start separate run…" : "Run again as new run…"}
-          </button>
+          {targetRun.lifecycle !== "active" && (
+            <button disabled={busy || !!pending} onClick={runAgain}>
+              Run again as new run…
+            </button>
+          )}
         </div>
       )}
       <div className="steps-selection">

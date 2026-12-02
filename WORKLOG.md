@@ -116,8 +116,56 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-60 | Place result release and export in a distinct section below run observations. | Complete in local bundle and disposable UI | TAURI-060 and [result validation](docs/validation/tauri-result-disclosure-export.md#separate-results-section--29-november-2026). |
 | TAURI-61 | Add Select all and compact grouping for completed-attempt disclosure choices. | Complete in local bundle and disposable UI | TAURI-061 and [result validation](docs/validation/tauri-result-disclosure-export.md#compact-attempt-selection--29-november-2026). |
 | TAURI-62 | Confirm exact snapshot revocation in an in-app dialog. | Complete in local bundle and disposable UI | TAURI-062 and [result validation](docs/validation/tauri-result-disclosure-export.md#snapshot-revocation-confirmation--29-november-2026). |
+| TAURI-63 | Remove the separate-run shortcut while the selected run is active. | Complete in local bundle and disposable UI | TAURI-063 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-summary-shortcut--29-november-2026). |
+| TAURI-64 | Show paged retained output in Steps only after a run finishes. | Complete in local bundle and disposable UI | TAURI-064 and [Steps validation](docs/validation/tauri-steps-workflow.md#finished-run-retained-output-in-steps--29-november-2026). |
+| TAURI-65 | Keep the Existing snapshots section in Run History, not Steps. | Complete in local bundle and disposable UI | TAURI-065 and [result validation](docs/validation/tauri-result-disclosure-export.md#existing-snapshots-in-run-history--29-november-2026). |
 
 ## Change entries
+
+### TAURI-065 — 2026-11-29T05:58:00Z — hide existing snapshots in Steps
+
+Objective: remove the Existing snapshots section from Steps while retaining snapshot inspection and revocation in Run History.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: scope the shared result panel's existing-snapshot section by view, update README and validation, format and rebuild the Tauri app, and check both tabs in a disposable packaged fixture. The release and export controls will remain in Steps.
+
+Decision and changes: `main.tsx` passes the Steps/Run history view choice to the shared `ResultControls`. `result-controls.tsx` renders the Existing snapshots list, refresh action, selector, and revocation dialog only for Run history, while disclosure preview/release and Markdown export remain in both tabs. The Tauri README and result validation describe the placement. No Rust service or result contract changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, Steps showed disclosure and export without Existing snapshots while active and after finishing. Run history showed Existing snapshots, Refresh result state, and Snapshot to revoke. The fixture exited with code 130 and its temporary root was removed. See [result validation](docs/validation/tauri-result-disclosure-export.md#existing-snapshots-in-run-history--29-november-2026).
+
+Limitations and next action: no snapshot release or revocation was exercised in this placement check; prior packaged result validation covers those effects. Linux and Windows UI were not tested. Continue operator UI review.
+
+
+### TAURI-064 — 2026-11-29T05:44:05Z — finished-run retained output in Steps
+
+Objective: present Retained output in Steps with the same closed, paged disclosure as Run History after Finish run closes the live terminal.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: remove the Steps-only 64 KiB tail control, mount the existing historical disclosure for finished Steps runs, retain the Run History behavior, update README and validation, format and rebuild the app, and inspect the active-to-finished transition with a disposable fixture. No Rust protocol change is planned.
+
+Decision and changes: `main.tsx` removes the Steps-only 64 KiB tail component and mounts `HistoricalTranscript` for Steps only when the run lifecycle is `finished` and `finished_at` is set. Run history continues to show that disclosure for terminal runs. The existing live-terminal condition closes it when `finished_at` is set. `run-observations.css` drops styles used only by the removed tail button. The Tauri README and Steps/historical-output validation describe the behavior. No Rust service or capture contract changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In the packaged disposable result fixture, Steps showed a live terminal without Retained output while active. After **Finish run**, the terminal was gone and a closed Retained output disclosure appeared. Opening it showed all 184 retained bytes and the known fixture line; closing it removed the output body. The fixture exited with code 130 and its temporary root was removed. See [Steps validation](docs/validation/tauri-steps-workflow.md#finished-run-retained-output-in-steps--29-november-2026).
+
+Limitations and next action: the packaged check covered the active-to-finished transition, not an interrupted run. The final timestamp guard was rebuilt but not reopened in the fixture; the checked finished run had a timestamp. Run history behavior is unchanged. Linux and Windows UI were not tested. Continue operator UI review.
+
+
+### TAURI-063 — 2026-11-29T05:23:09Z — hide active separate-run shortcut
+
+Objective: stop presenting a shortcut to start a separate run when the selected run is active, while retaining the completed-run Run again workflow.
+
+Status: complete in the local unsigned macOS bundle and disposable UI.
+
+Planned scope: change the Steps summary button and guidance for active runs, update the Tauri README and Steps validation, format and rebuild the app, and inspect an active disposable run. This is a UI-only slice; the service's concurrent-run contract is unchanged.
+
+Decision and changes: `approval-controls.tsx` keeps the active run ID and lifecycle in the Steps summary but hides its separate-run button and copy-settings guidance. Finished and interrupted runs retain the Run again button, which still copies editable settings for review. `apps/tauri/README.md` and `docs/validation/tauri-steps-workflow.md` describe the resulting UI. No Rust or operator service behavior changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. The packaged disposable result fixture showed an active run on Steps without **Start separate run…**; after **Finish run**, **Run again as new run…** appeared. The fixture exited with code 130 and removed its temporary root.
+
+Limitations and next action: this removes the active-run shortcut only. The preparation form and service still permit an explicitly prepared additional run; no one-run-per-runbook invariant was added. Continue operator UI review.
+
 
 ### TAURI-062 — 2026-11-29T04:56:15Z — confirm snapshot revocation
 

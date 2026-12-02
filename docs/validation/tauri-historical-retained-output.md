@@ -1,6 +1,6 @@
 # Tauri historical retained output — 29 November 2026
 
-Run history reads retained capture through the operator-only `masked_transcript_page` protocol 2 request. Pages use a 32 KiB raw-byte cursor, bounded encrypted chunk reads, and known-secret context on both sides of the page. The webview decodes masked bytes as neutral text and loads another page when the scroll view reaches its bottom. Steps retains its 64 KiB tail control.
+Run history reads retained capture through the operator-only `masked_transcript_page` protocol 2 request. Pages use a 32 KiB raw-byte cursor, bounded encrypted chunk reads, and known-secret context on both sides of the page. The webview decodes masked bytes as neutral text and loads another page when the scroll view reaches its bottom. Steps now uses the same disclosure after a run finishes; see TAURI-064 below.
 
 ## Paged output — TAURI-056
 
@@ -15,3 +15,7 @@ The bundle is unsigned. The CSS button polish was rebuilt after the UI observati
 The Run history retained-output view now uses the same native `details` summary pattern as Event timeline. It starts closed. Opening the summary loads the first page; closing it clears the local decoded text and cancels an in-flight page by generation. Selecting a different run remounts the disclosure closed.
 
 `npm run format`, `npm run format:check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In the packaged disposable result fixture, Run history initially showed **Retained output · View capture** with an off accessibility state and no output body. Opening the summary showed all 184 retained bytes and the captured fixture line; closing it returned the summary to off and removed the output body. Event timeline remained a separate closed disclosure below it. The fixture exited with code 130 and its temporary root was removed. No Rust protocol or capture behavior changed in this slice.
+
+## Reused in finished Steps runs — TAURI-064
+
+Steps now mounts `HistoricalTranscript` only when its selected run reaches the `finished` lifecycle. The component still begins closed, pages the full retained capture when opened, and clears local text on close. Run history continues to use the same component for finished and interrupted runs. See [Steps validation](tauri-steps-workflow.md#finished-run-retained-output-in-steps--29-november-2026) for the packaged active-to-finished UI check.

@@ -66,7 +66,15 @@ function savedMarker(): Marker | null {
   return null;
 }
 
-export function ResultControls({ runId, projectId }: { runId: string; projectId: string }) {
+export function ResultControls({
+  runId,
+  projectId,
+  showExistingSnapshots,
+}: {
+  runId: string;
+  projectId: string;
+  showExistingSnapshots: boolean;
+}) {
   const [clients, setClients] = useState<Client[]>([]);
   const [resultSettings, setResultSettings] = useState<RetentionSettings | null>(null);
   const [clientId, setClientId] = useState("");
@@ -491,64 +499,66 @@ export function ResultControls({ runId, projectId }: { runId: string; projectId:
           </div>
         )}
       </div>
-      <div className="result-section">
-        <h4>Existing snapshots</h4>
-        <button disabled={busy} onClick={() => void load()}>
-          Refresh result state
-        </button>
-        {records.length ? (
-          <div className="result-records">
-            {records.map((record) => (
-              <div key={record.id}>
-                <code>{record.id}</code>
-                <span>
-                  {record.kind} · {record.payload_bytes} bytes ·{" "}
-                  {record.revoked
-                    ? "revoked"
-                    : record.content_deleted
-                      ? "content deleted"
-                      : "available"}{" "}
-                  · client {record.client_id.slice(0, 8)}
-                </span>
-              </div>
-            ))}
-          </div>
-        ) : (
-          <p>No snapshots have been released for this run.</p>
-        )}
-        <label>
-          Snapshot to revoke
-          <select
-            value={revokeId}
-            disabled={locked}
-            onChange={(event) => {
-              setRevokeId(event.target.value);
-              setConfirmation(null);
-            }}
-          >
-            <option value="">Choose an active snapshot</option>
-            {records
-              .filter((record) => !record.revoked)
-              .map((record) => (
-                <option value={record.id} key={record.id}>
-                  {record.kind} · {record.id.slice(0, 8)}
-                </option>
+      {showExistingSnapshots && (
+        <div className="result-section">
+          <h4>Existing snapshots</h4>
+          <button disabled={busy} onClick={() => void load()}>
+            Refresh result state
+          </button>
+          {records.length ? (
+            <div className="result-records">
+              {records.map((record) => (
+                <div key={record.id}>
+                  <code>{record.id}</code>
+                  <span>
+                    {record.kind} · {record.payload_bytes} bytes ·{" "}
+                    {record.revoked
+                      ? "revoked"
+                      : record.content_deleted
+                        ? "content deleted"
+                        : "available"}{" "}
+                    · client {record.client_id.slice(0, 8)}
+                  </span>
+                </div>
               ))}
-          </select>
-        </label>
-        {revokeId && (
-          <>
-            <p>
-              Revocation blocks future retrieval. It cannot retract content a client already
-              received.
-            </p>
-            <button className="danger" disabled={locked} onClick={revoke}>
-              Revoke selected snapshot
-            </button>
-          </>
-        )}
-      </div>
-      {confirmation && (
+            </div>
+          ) : (
+            <p>No snapshots have been released for this run.</p>
+          )}
+          <label>
+            Snapshot to revoke
+            <select
+              value={revokeId}
+              disabled={locked}
+              onChange={(event) => {
+                setRevokeId(event.target.value);
+                setConfirmation(null);
+              }}
+            >
+              <option value="">Choose an active snapshot</option>
+              {records
+                .filter((record) => !record.revoked)
+                .map((record) => (
+                  <option value={record.id} key={record.id}>
+                    {record.kind} · {record.id.slice(0, 8)}
+                  </option>
+                ))}
+            </select>
+          </label>
+          {revokeId && (
+            <>
+              <p>
+                Revocation blocks future retrieval. It cannot retract content a client already
+                received.
+              </p>
+              <button className="danger" disabled={locked} onClick={revoke}>
+                Revoke selected snapshot
+              </button>
+            </>
+          )}
+        </div>
+      )}
+      {showExistingSnapshots && confirmation && (
         <div className="client-confirm-backdrop">
           <div
             className="client-confirm-dialog"

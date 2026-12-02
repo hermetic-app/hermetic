@@ -83,7 +83,6 @@ type ReadRequest =
   | { type: "runs"; project_id: string; session_id: string | null }
   | { type: "run_snapshot"; run_id: string }
   | { type: "events_page"; run_id: string; after_sequence: number; limit: number }
-  | { type: "masked_transcript_tail"; run_id: string }
   | { type: "masked_transcript_page"; run_id: string; after_byte: number };
 
 const read = <T,>(request: ReadRequest) => invoke<T>("operator_read", { request });
@@ -94,53 +93,6 @@ const inFlight = (run: Run) => ["active", "finishing"].includes(run.lifecycle);
 const TerminalView = React.lazy(() =>
   import("./terminal-view").then((module) => ({ default: module.TerminalView })),
 );
-
-function RetainedTranscript({ runId }: { runId: string }) {
-  const [result, setResult] = useState<{ text: string; truncated: boolean } | null>(null);
-  const [status, setStatus] = useState("");
-  useEffect(() => {
-    setResult(null);
-    setStatus("");
-  }, [runId]);
-  async function load() {
-    setStatus("Loading retained output…");
-    try {
-      const next = await read<{ text: string; truncated: boolean }>({
-        type: "masked_transcript_tail",
-        run_id: runId,
-      });
-      setResult(next);
-      setStatus("");
-    } catch (reason) {
-      setStatus(`Retained output unavailable: ${errorText(reason)}`);
-    }
-  }
-  return (
-    <section className="retained-transcript" aria-label="Retained transcript tail">
-      <div className="retained-heading">
-        <strong>Retained output</strong>
-        <button type="button" onClick={() => void load()}>
-          {result ? "Refresh tail" : "Show last 64 KiB"}
-        </button>
-      </div>
-      <p>
-        Plain text from encrypted capture · known secrets masked on a best-effort basis · terminal
-        controls shown as text
-      </p>
-      {status && <div className="observation-note">{status}</div>}
-      {result && (
-        <>
-          {result.truncated && (
-            <div className="observation-note">
-              Earlier retained bytes are omitted from this view.
-            </div>
-          )}
-          <pre className="retained-text">{result.text || "(No retained output)"}</pre>
-        </>
-      )}
-    </section>
-  );
-}
 
 type TranscriptPage = { bytes_base64: string; next_byte: number; total_bytes: number };
 
@@ -394,11 +346,10 @@ function RunObservations({
           </div>
         )}
         {snapshot &&
-          (showOperatorControls ? (
-            <RetainedTranscript runId={runId} />
-          ) : (
+          (!showOperatorControls ||
+            (snapshot.run.lifecycle === "finished" && snapshot.run.finished_at !== null)) && (
             <HistoricalTranscript key={runId} runId={runId} />
-          ))}
+          )}
         <details className="event-timeline">
           <summary className="timeline-heading">
             <strong>Event timeline</strong>
@@ -426,7 +377,13 @@ function RunObservations({
           )}
         </details>
       </div>
-      {snapshot && <ResultControls runId={runId} projectId={projectId} />}
+      {snapshot && (
+        <ResultControls
+          runId={runId}
+          projectId={projectId}
+          showExistingSnapshots={!showOperatorControls}
+        />
+      )}
     </>
   );
 }
