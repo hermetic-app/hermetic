@@ -134,8 +134,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-77 | Move the selected run's immutable settings into the right inspector without repeating version ID. | Complete in local bundle and disposable UI | TAURI-077 and [Steps validation](docs/validation/tauri-steps-workflow.md#selected-run-settings-in-the-inspector--2-december-2026). |
 | TAURI-78 | Remove the duplicate active-run banner from Steps while retaining the run list. | Complete in local bundle and disposable UI | TAURI-078 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-banner-removal--2-december-2026). |
 | TAURI-79 | Put the manual-input gate and run actions directly below the Active terminal. | Complete in local bundle and disposable UI | TAURI-079 and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026). |
+| TAURI-80 | Name the Tauri macOS product and bundle Hermetic without prototype branding. | Complete in local bundle and unsigned ZIP | TAURI-080 and [ZIP validation](docs/validation/tauri-unsigned-zip.md#hermetic-bundle-identity--3-december-2026). |
 
 ## Change entries
+
+### TAURI-080 — 2026-12-03T05:13:52Z — Hermetic Tauri bundle identity
+
+Objective: build the Tauri macOS application as `Hermetic.app` with no prototype branding in its visible bundle identity.
+
+Status: complete, 2026-12-03T05:18:36Z.
+
+Planned scope: update Tauri product and executable naming, bundle identifier, packaging and fixture paths, ZIP verification, and current documentation. Preserve compatibility with the existing supervised helper where possible; build and inspect the macOS bundle and run targeted checks.
+
+Decision: set the Tauri product and bundle display name to `Hermetic`, bundle ID to `com.hermetic.operator`, and desktop executable/package name to `hermetic-desktop`. Retain the existing internal LaunchAgent label format to allow the managed helper to recognize existing local development installations; its historical `prototype` segment is not part of the app bundle identity.
+
+Actual changes: `apps/tauri/src-tauri/tauri.conf.json`, its Cargo manifest/lockfile, and the frontend package manifest/lockfile define the new name and identity. Packaging, ZIP verification, managed-upgrade, and disposable fixture scripts now locate `Hermetic.app` and `hermetic-desktop`; the ZIP verifier checks the new bundle ID and display name. `README.md` and `apps/tauri/README.md` state the exact bundle path. [ZIP validation](docs/validation/tauri-unsigned-zip.md#hermetic-bundle-identity--3-december-2026) records the new artifact. The Rust engine, service protocol, and app UI behavior did not change.
+
+Verification: `sh -n` on the modified shell scripts, `python3 -m py_compile scripts/tauri-fault-fixture.py`, `npm run format:check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed on arm64 macOS. `PlistBuddy` on the actual bundle reported name and display name `Hermetic`, executable `hermetic-desktop`, and identifier `com.hermetic.operator`. `./scripts/package-tauri-macos-zip.sh` rebuilt and verified the unsigned ZIP, including extracted bundle metadata and helper smoke. `sh ./scripts/test-tauri-managed-upgrade.sh` passed its disposable fake-secret service lifecycle checks outside the sandbox; the sandboxed attempt could not register a per-user LaunchAgent. No normal-account app launch was performed.
+
+Limitations and next action: this artifact is unsigned and unnotarized, and clean-account testing remains pending. The changed bundle ID may affect macOS app/Keychain identity, so validate a signed two-build helper upgrade and any prompt before release. Linux and Windows remain unvalidated. The internal LaunchAgent label is intentionally unchanged for local service compatibility.
 
 ### RELEASE-003 — 2026-12-03T05:05:43Z — Tauri-only operator app direction
 

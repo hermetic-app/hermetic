@@ -7,7 +7,7 @@ if [ "$mode" != dev ] && [ "$mode" != --bundle ] && [ "$mode" != --supervised ];
   echo "usage: $0 [--bundle|--supervised]" >&2
   exit 2
 fi
-temporary=$(mktemp -d /private/tmp/hermetic-tauri-prototype.XXXXXX)
+temporary=$(mktemp -d /private/tmp/hermetic-desktop.XXXXXX)
 service_pid=
 
 cleanup() {
@@ -55,7 +55,7 @@ fi
 cd "$repository_root/apps/tauri"
 if [ "$mode" = --bundle ] || [ "$mode" = --supervised ]; then
   npm run tauri build -- --bundles app
-  "$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype"
+  "$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app/Contents/MacOS/hermetic-desktop"
 else
   npm run tauri dev
 fi

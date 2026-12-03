@@ -12,9 +12,9 @@ repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 temporary=$(mktemp -d /private/tmp/hermetic-tauri-results.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_FAKE_SECRETS=1
-source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app"
 bundle="$temporary/Hermetic Result Fixture.app"
-executable="$bundle/Contents/MacOS/hermetic-tauri-prototype"
+executable="$bundle/Contents/MacOS/hermetic-desktop"
 app_pid=
 
 cleanup() {

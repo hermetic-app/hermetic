@@ -44,7 +44,7 @@ cd ../..
 ./scripts/run-tauri-prototype.sh
 ```
 
-For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. See the [Tauri app guide](apps/tauri/README.md) for the exact fixture, bundle, and verification workflow. Neither artifact is a signed public release.
+For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. See the [Tauri app guide](apps/tauri/README.md) for the exact fixture, bundle, and verification workflow. Neither artifact is a signed public release.
 
 Run portable Rust checks independently with `make check-portable`. Tauri frontend checks are `npm run format:check` and `npm run build` from `apps/tauri`; the Tauri Rust shell check is `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`.
 

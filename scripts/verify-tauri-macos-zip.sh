@@ -17,7 +17,7 @@ unzip -tqq "$archive"
 manifest="$archive.manifest.txt"
 field() { sed -n "s/^$1=//p" "$manifest"; }
 test "$(field artifact)" = "$name"
-test "$(field bundle_id)" = com.hermetic.operator.prototype
+test "$(field bundle_id)" = com.hermetic.operator
 test "$(field minimum_macos)" = 13.0
 test "$(field signing)" = unsigned-for-distribution
 test "$(field notarization)" = not-submitted
@@ -30,16 +30,16 @@ esac
 temporary=$(mktemp -d /private/tmp/hermetic-tauri-zip-verify.XXXXXX)
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
 ditto -x -k "$archive" "$temporary"
-app="$temporary/Hermetic Operator Prototype.app"
+app="$temporary/Hermetic.app"
 info="$app/Contents/Info.plist"
 test -d "$app"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundlePackageType' "$info")" = APPL
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$info")" = 'Hermetic Operator Prototype'
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$info")" = 'Hermetic'
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = "$(field bundle_id)"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info")" = "$(field version)"
 test "$(/usr/libexec/PlistBuddy -c 'Print :LSMinimumSystemVersion' "$info")" = 13.0
 
-for executable in hermetic-tauri-prototype operator-bridge hermetic-mcp; do
+for executable in hermetic-desktop operator-bridge hermetic-mcp; do
   path="$app/Contents/MacOS/$executable"
   test -x "$path"
   file "$path" | grep -q "Mach-O 64-bit executable $architecture"

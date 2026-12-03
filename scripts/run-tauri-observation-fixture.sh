@@ -6,9 +6,9 @@ temporary=$(mktemp -d /private/tmp/hermetic-tauri-observations.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_FAKE_SECRETS=1
 if [ "${1:-normal}" = "--stress" ]; then export HERMETIC_FIXTURE_LIVE_RING_BYTES=65536; fi
-source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app"
 bundle="$temporary/Hermetic Observation Fixture.app"
-executable="$bundle/Contents/MacOS/hermetic-tauri-prototype"
+executable="$bundle/Contents/MacOS/hermetic-desktop"
 first_pid=
 second_pid=
 

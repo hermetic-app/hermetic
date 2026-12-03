@@ -2,7 +2,7 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-app=${1:-/Applications/Hermetic Operator Prototype.app}
+app=${1:-/Applications/Hermetic.app}
 temporary=$(mktemp -d /private/tmp/hermetic-tauri-upgrade.XXXXXX)
 backup=
 label=
@@ -19,7 +19,7 @@ trap cleanup EXIT HUP INT TERM
 
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_FAKE_SECRETS=1
-"$app/Contents/MacOS/hermetic-tauri-prototype" --ensure-service >/dev/null
+"$app/Contents/MacOS/hermetic-desktop" --ensure-service >/dev/null
 label=$(plutil -extract Label raw -o - "$temporary/launch-agent.plist")
 launchctl bootout "gui/$(id -u)/$label"
 

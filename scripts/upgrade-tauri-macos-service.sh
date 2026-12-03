@@ -6,7 +6,7 @@ check_only=0
 if [ "${1:-}" = --check ]; then check_only=1; shift; fi
 if [ "$#" -gt 2 ]; then echo "$usage" >&2; exit 2; fi
 
-app=${1:-/Applications/Hermetic Operator Prototype.app}
+app=${1:-/Applications/Hermetic.app}
 root=${2:-"$HOME/Library/Application Support/Hermetic"}
 normal_root="$HOME/Library/Application Support/Hermetic"
 if [ "$root" != "$normal_root" ]; then
@@ -22,9 +22,9 @@ fi
 
 umask 077
 test -d "$app"
-test -x "$app/Contents/MacOS/hermetic-tauri-prototype"
+test -x "$app/Contents/MacOS/hermetic-desktop"
 test -x "$app/Contents/MacOS/operator-bridge"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = com.hermetic.operator.prototype
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$app/Contents/Info.plist")" = com.hermetic.operator
 test "$(stat -f %Su "$root")" = "$(id -un)"
 test "$(stat -f %Lp "$root")" = 700
 plist="$root/launch-agent.plist"
@@ -105,7 +105,7 @@ switched=1
   export HERMETIC_OPERATOR_RUNTIME_ROOT="$root"
   unset HERMETIC_OPERATOR_SOCKET HERMETIC_OPERATOR_CREDENTIAL_FILE HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE
   if [ "$root" = "$normal_root" ]; then unset HERMETIC_OPERATOR_FAKE_SECRETS; fi
-  "$app/Contents/MacOS/hermetic-tauri-prototype" --ensure-service
+  "$app/Contents/MacOS/hermetic-desktop" --ensure-service
 )
 test "$(plutil -extract ProgramArguments.0 raw -o - "$plist")" = "$new_helper"
 launchctl print "$target" >/dev/null

@@ -1,8 +1,8 @@
 {
   "$schema": "https://schema.tauri.app/config/2",
-  "productName": "Hermetic Operator Prototype",
+  "productName": "Hermetic",
   "version": "0.1.0",
-  "identifier": "com.hermetic.operator.prototype",
+  "identifier": "com.hermetic.operator",
   "build": {
     "beforeDevCommand": "npm run dev:with-helper",
     "devUrl": "http://127.0.0.1:1420",

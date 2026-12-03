@@ -1,8 +1,8 @@
 #!/bin/sh
 set -eu
 
-new_app=${2:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app}
-new_executable="$new_app/Contents/MacOS/hermetic-tauri-prototype"
+new_app=${2:-$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app}
+new_executable="$new_app/Contents/MacOS/hermetic-desktop"
 root=$(mktemp -d /private/tmp/hermetic-tauri-managed.XXXXXX)
 backup="${root}-service-backups"
 bad_app=$(mktemp -d /private/tmp/hermetic-tauri-bad-upgrade.XXXXXX)
@@ -11,11 +11,11 @@ if [ -n "${1:-}" ]; then
   old_app=$1
 else
   old_app_copy=$(mktemp -d /private/tmp/hermetic-tauri-old-app.XXXXXX)
-  old_app="$old_app_copy/Hermetic Operator Prototype.app"
+  old_app="$old_app_copy/Hermetic.app"
   ditto "$new_app" "$old_app"
   printf '\nhermetic-fixture-old-helper\n' >> "$old_app/Contents/MacOS/operator-bridge"
 fi
-old_executable="$old_app/Contents/MacOS/hermetic-tauri-prototype"
+old_executable="$old_app/Contents/MacOS/hermetic-desktop"
 label=
 fresh_root=
 fresh_label=
@@ -119,8 +119,8 @@ test -f "$backup"/upgrade-*/operator.credential
 test "$(sqlite3 -readonly "$root/hermetic.sqlite3" "SELECT lifecycle || '/' || advancement || '/' || revision FROM runs WHERE id = 'upgrade-prepared-fixture'")" = 'created/awaiting_approval/0'
 "$new_executable" --ensure-service-managed >/dev/null
 
-ditto "$new_app" "$bad_app/Hermetic Operator Prototype.app"
-bad_helper="$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/operator-bridge"
+ditto "$new_app" "$bad_app/Hermetic.app"
+bad_helper="$bad_app/Hermetic.app/Contents/MacOS/operator-bridge"
 cat > "$bad_helper" <<'SH'
 #!/bin/sh
 sqlite3 "$1" 'CREATE TABLE upgrade_probe(value INTEGER); PRAGMA user_version = 13;'
@@ -128,7 +128,7 @@ touch "$1.bad-helper-ran"
 exit 1
 SH
 chmod 700 "$bad_helper"
-if "$bad_app/Hermetic Operator Prototype.app/Contents/MacOS/hermetic-tauri-prototype" --ensure-service-managed >"$root/failed.out" 2>&1; then
+if "$bad_app/Hermetic.app/Contents/MacOS/hermetic-desktop" --ensure-service-managed >"$root/failed.out" 2>&1; then
   echo 'unhealthy helper update unexpectedly succeeded' >&2
   exit 1
 fi

@@ -34,9 +34,9 @@ def main():
     root = pathlib.Path(sys.argv[1])
     mode = sys.argv[2] if len(sys.argv) > 2 else "concurrent"
     expect(mode in ("concurrent", "--ui-reply-loss"), f"unknown fixture mode: {mode}")
-    bundle = root / "apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app/Contents/MacOS"
+    bundle = root / "apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app/Contents/MacOS"
     bridge = bundle / "operator-bridge"
-    frontend = bundle / "hermetic-tauri-prototype"
+    frontend = bundle / "hermetic-desktop"
     fixture = pathlib.Path(tempfile.mkdtemp(prefix="hermetic-tauri-fault-", dir="/private/tmp"))
     database = fixture / "hermetic.sqlite3"
     captures = fixture / "captures"

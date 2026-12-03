@@ -6,9 +6,9 @@ temporary=$(mktemp -d /private/tmp/hermetic-tauri-keychain.XXXXXX)
 export HERMETIC_OPERATOR_RUNTIME_ROOT="$temporary"
 export HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE=1
 unset HERMETIC_OPERATOR_FAKE_SECRETS
-source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+source_bundle="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app"
 bundle="$temporary/Hermetic Keychain Fixture.app"
-executable="$bundle/Contents/MacOS/hermetic-tauri-prototype"
+executable="$bundle/Contents/MacOS/hermetic-desktop"
 keychain_service=$(python3 - "$temporary" <<'PY'
 import hashlib
 import sys

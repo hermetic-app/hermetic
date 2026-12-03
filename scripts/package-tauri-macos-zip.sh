@@ -7,7 +7,7 @@ export MACOSX_DEPLOYMENT_TARGET=13.0
 cd "$repository_root/apps/tauri"
 npm run tauri build -- --bundles app
 
-app="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic Operator Prototype.app"
+app="$repository_root/apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app"
 info="$app/Contents/Info.plist"
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info")
 architecture=$(uname -m)
