@@ -1,4 +1,4 @@
-# Hermetic Tauri operator app (macOS candidate)
+# Hermetic Tauri operator app
 
 This React/Tauri operator frontend uses the shared Rust operator service. It shows projects, sessions, runbooks, immutable source and diffs, extracted steps, version metadata, a reconnecting run view with paged events, a gated live terminal, and paged retained output for completed runs. **Source** opens first for a selected runbook. Its switch shows the current Markdown or changes from the parent version, and its top-right action marks the exact inspected version reviewed. **Steps** follows: all available steps are selected by default, and operators can adjust individual execution-text cards, prepare a run with visible settings, and approve the selected scope. Successful approval opens **Active**, the next tab, with the run's live terminal and its manual-input gate and run actions directly below, plus attempts, event timeline, and result disclosure and export. When the run finishes or is interrupted, the app opens **Run history** with that run selected and Retained output available as a closed disclosure. Selecting every available step before any attempt approves the whole runbook in document order. The **Environments** view can create, revise, duplicate, and confirm deletion of local environments without reading stored values. **MCP clients** pairs installations, manages exact project grants, and revokes access. **Retention** shows application-wide policy and pressure; a runbook's **Cleanup** tab shows exact dependency plans and confirmed deletion jobs for its runs. The Tauri Rust layer keeps the operator credential out of the webview and exposes narrow typed read and effect requests.
 
@@ -31,6 +31,10 @@ Under Project settings, **Shell settings** saves tool search directories and hos
 The sidebar keeps Projects, Sessions, Runbooks, and a Project settings section with Environments in a scrollable upper area. MCP clients and Retention sit in a separate application-wide Management section above the connection status. Client project grants are chosen explicitly; the currently viewed project is not selected by default. Each runbook has a Cleanup tab for its recorded runs.
 
 The macOS bundle uses the same icon as the AppKit app, generated from `apps/macos/Assets/HermeticIcon-paper-master.png`. After changing that master, run `./scripts/sync-tauri-icon.sh` from the repository root to regenerate the Tauri `.icns` and RGBA PNG. This regeneration command requires macOS `sips` and ImageMagick; normal builds use the checked-in assets.
+
+## Linux development fixture
+
+The Ubuntu arm64 desktop uses the systemd-supervised operator bridge and the session Secret Service. Follow the [Linux build and validation instructions](../../docs/validation/linux-tauri-desktop.md) to run the unpackaged executable against an isolated keyring and seeded runbook.
 
 ## Local synthetic fixture
 

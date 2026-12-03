@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 mod service_lifecycle;
 
@@ -326,9 +326,15 @@ fn bundled_mcp_executable() -> Result<String, String> {
         .ok_or("Tauri executable has no parent")?
         .join("hermetic-mcp");
     let metadata = fs::symlink_metadata(&path).map_err(|_| "bundled MCP helper is absent")?;
+    let owner = metadata.uid();
+    let mode = metadata.mode();
+    // SAFETY: geteuid takes no arguments.
+    let trusted_owner =
+        owner == unsafe { libc::geteuid() } || (cfg!(target_os = "linux") && owner == 0);
     if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o111 == 0
+        || !trusted_owner
+        || mode & 0o111 == 0
+        || (cfg!(target_os = "linux") && mode & 0o022 != 0)
     {
         return Err("bundled MCP helper is not a trusted executable file".into());
     }
@@ -341,7 +347,11 @@ fn call_service(
     terminal_page: bool,
     raw_response: bool,
 ) -> Result<Value, String> {
-    checked_socket(&paths.socket)?;
+    if let Err(error) = checked_socket(&paths.socket) {
+        #[cfg(target_os = "linux")]
+        service_lifecycle::forget_attachment(paths);
+        return Err(error);
+    }
     let credential = private_file(&paths.credential)?;
     let request_id = uuid::Uuid::new_v4().to_string();
     if terminal_page {
@@ -351,8 +361,11 @@ fn call_service(
     message["request_id"] = json!(request_id);
     message["protocol_version"] = json!(PROTOCOL_VERSION);
     message["credential"] = json!(credential);
-    let mut stream =
-        UnixStream::connect(&paths.socket).map_err(|_| "operator service is unavailable")?;
+    let mut stream = UnixStream::connect(&paths.socket).map_err(|_| {
+        #[cfg(target_os = "linux")]
+        service_lifecycle::forget_attachment(paths);
+        "operator service is unavailable"
+    })?;
     stream
         .set_read_timeout(Some(Duration::from_secs(5)))
         .map_err(|_| "operator socket could not set read timeout")?;
@@ -416,17 +429,7 @@ fn call_service(
 #[tauri::command]
 async fn operator_read(request: ReadRequest) -> Result<Value, String> {
     tauri::async_runtime::spawn_blocking(move || {
-        let paths = match service_lifecycle::override_paths()? {
-            Some(paths) => paths,
-            None => {
-                let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service_managed_for_operator(
-                    &root,
-                    service_lifecycle::fake_secrets_requested(),
-                )?
-                .0
-            }
-        };
+        let paths = service_lifecycle::operator_paths()?;
         let terminal_page = matches!(&request, ReadRequest::LiveTerminalPage { .. });
         let client_configuration = matches!(&request, ReadRequest::ClientConfiguration { .. });
         let message = serde_json::to_value(request).map_err(|_| "request encoding failed")?;
@@ -456,17 +459,7 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
         if matches!(&request, EffectRequest::PairClient { .. }) {
             bundled_mcp_executable()?;
         }
-        let paths = match service_lifecycle::override_paths()? {
-            Some(paths) => paths,
-            None => {
-                let root = service_lifecycle::runtime_root()?;
-                service_lifecycle::ensure_service_managed_for_operator(
-                    &root,
-                    service_lifecycle::fake_secrets_requested(),
-                )?
-                .0
-            }
-        };
+        let paths = service_lifecycle::operator_paths()?;
         let needs_operator = matches!(
             &request,
             EffectRequest::MarkReviewed { .. }
@@ -503,22 +496,13 @@ async fn operator_effect(request: EffectRequest, idempotency_key: String) -> Res
 
 #[tauri::command]
 async fn operator_service_update_status() -> Result<Option<String>, String> {
-    tauri::async_runtime::spawn_blocking(|| {
-        if service_lifecycle::override_paths()?.is_some() {
-            return Ok(None);
-        }
-        let root = service_lifecycle::runtime_root()?;
-        service_lifecycle::ensure_service_managed_for_operator(
-            &root,
-            service_lifecycle::fake_secrets_requested(),
-        )
-        .map(|(_, pending)| pending)
-    })
-    .await
-    .map_err(|_| "operator service status worker failed".to_string())?
+    tauri::async_runtime::spawn_blocking(service_lifecycle::update_status)
+        .await
+        .map_err(|_| "operator service status worker failed".to_string())?
 }
 
 fn main() {
+    #[cfg(target_os = "macos")]
     if std::env::args().nth(1).as_deref() == Some("--ensure-service-operator") {
         let root = service_lifecycle::test_runtime_root()
             .expect("--ensure-service-operator requires HERMETIC_OPERATOR_RUNTIME_ROOT");
@@ -535,6 +519,7 @@ fn main() {
         }
         return;
     }
+    #[cfg(target_os = "macos")]
     if std::env::args().nth(1).as_deref() == Some("--ensure-service-managed") {
         let root = service_lifecycle::test_runtime_root()
             .expect("--ensure-service-managed requires HERMETIC_OPERATOR_RUNTIME_ROOT");

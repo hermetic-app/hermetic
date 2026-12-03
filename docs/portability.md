@@ -1,6 +1,6 @@
 # Portability boundaries and future adapters
 
-Hermetic has an unsigned local macOS Tauri candidate; it has no public release or validated Linux or Windows desktop build. [ADR 0034](decisions/0034-tauri-only-operator-app.md) makes Tauri the sole operator desktop app on every supported platform. The Swift/AppKit candidate is deprecated historical work. Portable Rust owns runbook parsing/versioning/diffs, approvals, immutable execution evidence, disclosure/retention policy, storage contracts, and the MCP-facing authorization model. Native/process capabilities remain adapters.
+Hermetic has an unsigned local macOS Tauri candidate; it has an unpackaged Linux development build and no public release. [ADR 0034](decisions/0034-tauri-only-operator-app.md) makes Tauri the sole operator desktop app on every supported platform. The Swift/AppKit candidate is deprecated historical work. Portable Rust owns runbook parsing/versioning/diffs, approvals, immutable execution evidence, disclosure/retention policy, storage contracts, and the MCP-facing authorization model. Native/process capabilities remain adapters.
 
 ## Linux
 
@@ -12,7 +12,7 @@ The foreground `operator-bridge` uses the unlocked persistent default Secret Ser
 
 On Ubuntu arm64, an isolated GNOME Keyring fixture exercised approval and execution through the operator socket, then decrypted the same retained transcript after killing and restarting the bridge. See the [Linux Secret Service validation](validation/linux-secret-service.md) for the command, startup failure cases, and tested scope.
 
-The Linux bridge can also run under a transient systemd user unit. The isolated supervision fixture verified that systemd replaces a killed bridge and the replacement decrypts retained output using the same keyring. See the [Linux supervision validation](validation/linux-systemd-supervision.md). The next milestone is Tauri/xterm.js integration, followed by native packaging and target acceptance. Distribution must choose supported shells and reject incompatible runbooks.
+The Linux bridge can also run under a transient systemd user unit. The isolated supervision fixture verified that systemd replaces a killed bridge and the replacement decrypts retained output using the same keyring. See the [Linux supervision validation](validation/linux-systemd-supervision.md). The native Tauri/xterm.js desktop has exercised review, approval, live output, retained capture after a bridge restart, and MCP pairing on [Ubuntu arm64](validation/linux-tauri-desktop.md). Native packaging and full target acceptance are next. Distribution must choose supported shells and reject incompatible runbooks.
 
 Risks include terminal/locale variance, Secret Service availability in headless sessions, filesystem permission defaults, desktop packaging fragmentation, process-group behavior, and renderer/input/accessibility differences.
 

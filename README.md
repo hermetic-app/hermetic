@@ -2,7 +2,7 @@
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Tauri is the only operator desktop app being developed for all supported platforms. The original Swift/AppKit app is deprecated and frozen; it was never publicly released. Tauri currently has an unsigned local macOS candidate, not a beta release. An isolated real-Keychain and supervised-helper fixture passed on one development host, and an [unsigned Tauri ZIP](docs/validation/tauri-unsigned-zip.md) is ready for a clean-account installation test. Clean-target, signed distribution, remaining UI fault, and platform validation are still needed. Linux and Windows are not yet supported. See [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md) and the historical AppKit [acceptance matrix](docs/validation/acceptance-matrix.md).
+**Current status:** Tauri is the only operator desktop app being developed for all supported platforms. The original Swift/AppKit app is deprecated and frozen; it was never publicly released. Tauri currently has an unsigned local macOS candidate, not a beta release. An isolated real-Keychain and supervised-helper fixture passed on one development host, and an [unsigned Tauri ZIP](docs/validation/tauri-unsigned-zip.md) is ready for a clean-account installation test. Clean-target, signed distribution, remaining UI fault, and platform validation are still needed. An unpackaged Linux arm64 Tauri build has passed the local operator workflow. Linux and Windows distribution remain unsupported. See [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md) and the historical AppKit [acceptance matrix](docs/validation/acceptance-matrix.md).
 
 ## Intended behavior
 
@@ -45,6 +45,12 @@ cd ../..
 ```
 
 For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. For a CI-buildable drag-to-Applications DMG, use `./scripts/package-tauri-macos-dmg.sh` on a macOS runner. See the [Tauri app guide](apps/tauri/README.md) for the exact fixture, packaging, and verification workflow. These local artifacts are not signed public releases.
+
+## Build and run on Linux
+
+On Ubuntu arm64, build the desktop with its two sidecars and launch the disposable operator fixture using the [Linux Tauri development instructions](docs/validation/linux-tauri-desktop.md).
+
+## Operator workflow
 
 Tauri frontend checks are `npm run format:check` and `npm run build` from `apps/tauri`; the Tauri Rust shell check is `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`.
 

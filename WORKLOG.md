@@ -5446,3 +5446,32 @@ Evidence: [Linux supervision validation](docs/validation/linux-systemd-supervisi
 Limitations: supervision was exercised on one systemd user session. Keyring daemon restart, login and logout behavior, macOS regression tests, managed upgrades, and Linux desktop and packaging validation were not run.
 
 Next action: bring up the Linux Tauri desktop against the supervised bridge and verify the operator workflow in a disposable session.
+
+### LINUX-TAURI-001 — 2026-12-03T07:12:33Z — Linux Tauri desktop
+
+Objective: build the shared Tauri operator desktop on Ubuntu arm64, connect it to the systemd-supervised bridge, and exercise the review, approval, execution, and retained-output workflow in a disposable session.
+
+Status: complete for the native, unpackaged Ubuntu arm64 desktop workflow.
+
+Scope: local desktop integration and native WebKitGTK validation. Native release packaging and managed Linux helper upgrades remain separate work.
+
+Changes and decisions:
+
+- Enabled the shared typed Tauri operator adapter on Linux. The first operator request authenticates to the user-supervised bridge and caches its socket paths. A socket failure invalidates the attachment for the next request, without replaying an effect. The macOS managed-upgrade path still runs on macOS.
+- Enabled Linux glibc sidecars in the existing build hook and explicitly selected both binaries. The initial clean build selected only `operator-bridge` because Cargo's binary filter applied across both packages.
+- Made the shared select control render its themed background on WebKitGTK. Verified that the selected environment and open dropdown choices are legible.
+- Added a local Tauri fixture sharing the isolated keyring setup with backend tests. An early desktop run left empty mount directories while WebKitGTK portals were exiting. The fixture now retries cleanup without crossing filesystem boundaries, and the final run exited 0 with its private root and unit removed.
+
+Verification on Ubuntu 24.04.4 LTS arm64, WebKitGTK 2.52.6, systemd 255.4, and GNOME Keyring 46.1:
+
+| Command or procedure | Result |
+| --- | --- |
+| `npm ci` and `npm run format:check` from `apps/tauri` | Passed. |
+| `env CARGO_PROFILE_DEV_DEBUG=0 npm run tauri build -- --debug --no-bundle -- --locked` from `apps/tauri` | Passed. Vite and TypeScript, both native sidecars, and the local Tauri executable built successfully. |
+| `./scripts/run-tauri-linux-fixture.sh` in Xvfb with the X11 GTK backend | Passed review and diff, approval of three exact steps, live xterm output, Finish, retained output after forced bridge replacement, and MCP pairing followed by a sidecar tool call for the granted project. [Desktop validation](docs/validation/linux-tauri-desktop.md) |
+| `./scripts/test-linux-secret-service.sh --supervised` | Passed with the shared isolated keyring launcher. |
+| Tauri Rust formatting check, shell syntax checks, and `git diff --check` | Passed. |
+
+Limitations: this was an unpackaged development executable under Xvfb. Wayland, macOS regression checks, managed Linux upgrades, clean-target installs, and the complete acceptance matrix remain unverified.
+
+Next action: build and verify a native Linux package on the supported target, including its sidecars, desktop launch, and association with the per-user service.

@@ -1,15 +1,19 @@
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "linux")]
+use std::sync::Mutex;
 
 pub use hermetic_service_supervision::ServicePaths;
 
 pub fn ensure_service(root: &Path, fake: bool) -> Result<ServicePaths, String> {
-    service_with(root, fake, false)
+    hermetic_service_supervision::ensure_service(root, fake, &bundled_helper()?)
 }
 
+#[cfg(target_os = "macos")]
 pub fn ensure_service_managed(root: &Path, fake: bool) -> Result<ServicePaths, String> {
-    service_with(root, fake, true)
+    hermetic_service_supervision::ensure_service_managed(root, fake, &bundled_helper()?)
 }
 
+#[cfg(target_os = "macos")]
 pub fn ensure_service_managed_for_operator(
     root: &Path,
     fake: bool,
@@ -29,13 +33,58 @@ fn bundled_helper() -> Result<PathBuf, String> {
         .join("operator-bridge"))
 }
 
-fn service_with(root: &Path, fake: bool, managed: bool) -> Result<ServicePaths, String> {
-    let helper = bundled_helper()?;
-    if managed {
-        hermetic_service_supervision::ensure_service_managed(root, fake, &helper)
-    } else {
-        hermetic_service_supervision::ensure_service(root, fake, &helper)
+#[cfg(target_os = "linux")]
+static ATTACHED_SERVICE: Mutex<Option<ServicePaths>> = Mutex::new(None);
+
+pub fn operator_paths() -> Result<ServicePaths, String> {
+    if let Some(paths) = override_paths()? {
+        return Ok(paths);
     }
+    #[cfg(target_os = "macos")]
+    {
+        ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
+            .map(|(paths, _)| paths)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        // Linux has no managed service swap. Authenticate the initial attachment
+        // once, then use the same socket across normal requests and restarts.
+        let mut attached = ATTACHED_SERVICE
+            .lock()
+            .map_err(|_| "operator attachment lock failed")?;
+        if attached.is_none() {
+            *attached = Some(ensure_service(&runtime_root()?, fake_secrets_requested())?);
+        }
+        let paths = attached.as_ref().expect("operator service was attached");
+        Ok(ServicePaths {
+            socket: paths.socket.clone(),
+            credential: paths.credential.clone(),
+        })
+    }
+}
+
+#[cfg(target_os = "linux")]
+pub fn forget_attachment(paths: &ServicePaths) {
+    if let Ok(mut attached) = ATTACHED_SERVICE.lock()
+        && attached
+            .as_ref()
+            .is_some_and(|cached| cached.socket == paths.socket)
+    {
+        *attached = None;
+    }
+}
+
+pub fn update_status() -> Result<Option<String>, String> {
+    #[cfg(target_os = "macos")]
+    {
+        if override_paths()?.is_some() {
+            return Ok(None);
+        }
+        ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
+            .map(|(_, pending)| pending)
+    }
+    #[cfg(target_os = "linux")]
+    Ok(None)
 }
 
 pub fn override_paths() -> Result<Option<ServicePaths>, String> {
