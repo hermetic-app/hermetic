@@ -104,7 +104,7 @@ Run the portable and real-PTY checks on macOS or Ubuntu 24.04 arm64. These targe
 make check-portable check-shell
 ```
 
-On macOS, run `make check` for the combined Rust checks, including the operator engine, secure capture, agent API, and MCP bridge. To run those suites separately, use `make check-engine check-agent`. See the [Tauri app guide](apps/tauri/README.md) for desktop validation and the [portability notes](docs/portability.md#linux) for the Linux backend status.
+On macOS or Ubuntu 24.04 arm64, run `make check` for the combined Rust checks, including the operator engine, encrypted capture with synthetic secrets, the agent API, and the MCP bridge. To run those suites separately, use `make check-engine check-agent`. See the [Tauri app guide](apps/tauri/README.md) for desktop validation and the [portability notes](docs/portability.md#linux) for the Linux backend status.
 
 ## Execution and data boundaries
 

@@ -3,6 +3,8 @@
 use std::collections::{HashMap, HashSet};
 use std::fs::{self, OpenOptions, Permissions};
 use std::io::{self, BufRead, Read, Write};
+#[cfg(target_os = "linux")]
+use std::os::fd::AsRawFd;
 use std::os::unix::fs::{DirBuilderExt, FileTypeExt, MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::{UnixListener, UnixStream};
 use std::path::{Path, PathBuf};
@@ -11,12 +13,14 @@ use std::sync::atomic::{AtomicUsize, Ordering};
 use std::sync::mpsc::{self, SyncSender, TrySendError};
 use std::time::Duration;
 
+#[cfg(target_os = "macos")]
+use crate::KeychainSecretStore;
 use crate::operator_receipts::{BeginReceipt, OperatorReceipts};
 use crate::store::ExecutionStore;
 use crate::{
     CleanupRequest, DisclosureRequest, EnvironmentEntry, EnvironmentService, EnvironmentValue,
-    ExecutionEngine, FakeSecretStore, KeychainSecretStore, OperatorIntent, ResultService,
-    RetentionSettings, RunSettings, SecretStore, StepSelection,
+    ExecutionEngine, FakeSecretStore, OperatorIntent, ResultService, RetentionSettings,
+    RunSettings, SecretStore, StepSelection,
 };
 use base64::Engine as _;
 use hermetic_agent::{AgentService, serve_socket};
@@ -507,14 +511,19 @@ impl Bridge {
         credential_root: PathBuf,
         mcp_socket: Option<PathBuf>,
         fake: bool,
-        keychain_service: Option<String>,
+        #[cfg(target_os = "macos")] keychain_service: Option<String>,
     ) -> Result<Self, String> {
         let secrets: Arc<dyn SecretStore> = if fake {
             Arc::new(FakeSecretStore::new())
         } else {
-            Arc::new(KeychainSecretStore::new(
-                keychain_service.unwrap_or_else(|| "com.hermetic.operator".into()),
-            ))
+            #[cfg(target_os = "macos")]
+            {
+                Arc::new(KeychainSecretStore::new(
+                    keychain_service.unwrap_or_else(|| "com.hermetic.operator".into()),
+                ))
+            }
+            #[cfg(target_os = "linux")]
+            return Err("Linux operator bridge requires --fake-secrets".into());
         };
         let mut engine =
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
@@ -1482,6 +1491,7 @@ pub fn run() -> Result<(), String> {
         .map(PathBuf::from)
         .ok_or_else(|| "capture root is required".to_string())?;
     let mut fake = false;
+    #[cfg(target_os = "macos")]
     let mut keychain_service = None;
     let mut mcp_socket = None;
     let mut credential_root = None;
@@ -1490,6 +1500,7 @@ pub fn run() -> Result<(), String> {
     while let Some(argument) = arguments.next() {
         match argument.as_str() {
             "--fake-secrets" => fake = true,
+            #[cfg(target_os = "macos")]
             "--fixture-keychain-service" => {
                 let service = arguments
                     .next()
@@ -1543,15 +1554,33 @@ pub fn run() -> Result<(), String> {
             .unwrap_or_else(|| std::path::Path::new("."))
             .join("mcp-clients")
     });
+    #[cfg(target_os = "macos")]
     if fake && keychain_service.is_some() {
         return Err("fixture Keychain service cannot be combined with fake secrets".into());
     }
+    #[cfg(target_os = "linux")]
+    let _database_lock = {
+        if !fake {
+            return Err("Linux operator bridge requires --fake-secrets".into());
+        }
+        secure_parent(&database)?;
+        secure_directory(&capture_root)?;
+        secure_directory(&credential_root)?;
+        for path in [&operator_socket, &operator_credential_file, &mcp_socket]
+            .into_iter()
+            .flatten()
+        {
+            secure_parent(path)?;
+        }
+        lock_fixture_database(&database)?
+    };
     let mut bridge = Bridge::open(
         database.clone(),
         capture_root,
         credential_root,
         mcp_socket.clone(),
         fake,
+        #[cfg(target_os = "macos")]
         keychain_service,
     )?;
     if let Some(socket) = mcp_socket {
@@ -1624,12 +1653,16 @@ fn secure_parent(path: &std::path::Path) -> Result<(), String> {
     let parent = path
         .parent()
         .ok_or("IPC path requires a parent directory")?;
-    if !parent.exists() {
+    secure_directory(parent)
+}
+
+fn secure_directory(directory: &Path) -> Result<(), String> {
+    if !directory.exists() {
         let mut builder = fs::DirBuilder::new();
         builder.recursive(true).mode(0o700);
-        builder.create(parent).map_err(display)?;
+        builder.create(directory).map_err(display)?;
     }
-    let metadata = fs::symlink_metadata(parent).map_err(display)?;
+    let metadata = fs::symlink_metadata(directory).map_err(display)?;
     if !metadata.is_dir()
         || metadata.uid() != unsafe { libc::geteuid() }
         || metadata.permissions().mode() & 0o077 != 0
@@ -1637,6 +1670,36 @@ fn secure_parent(path: &std::path::Path) -> Result<(), String> {
         return Err("operator IPC directory must be owned by this user and private".into());
     }
     Ok(())
+}
+
+#[cfg(target_os = "linux")]
+fn lock_fixture_database(database: &Path) -> Result<fs::File, String> {
+    let mut path = database.as_os_str().to_os_string();
+    path.push(".operator.lock");
+    let file = OpenOptions::new()
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .mode(0o600)
+        .custom_flags(libc::O_NOFOLLOW | libc::O_NONBLOCK)
+        .open(path)
+        .map_err(display)?;
+    let metadata = file.metadata().map_err(display)?;
+    // SAFETY: geteuid takes no arguments.
+    if !metadata.is_file()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.mode() & 0o077 != 0
+    {
+        return Err("operator lock must be an owner-only regular file".into());
+    }
+    // SAFETY: file owns a live descriptor for the duration of the call.
+    if unsafe { libc::flock(file.as_raw_fd(), libc::LOCK_EX | libc::LOCK_NB) } != 0 {
+        return Err(format!(
+            "could not acquire the operator database lock: {}",
+            io::Error::last_os_error()
+        ));
+    }
+    Ok(file)
 }
 
 fn operator_credential(path: &std::path::Path) -> Result<String, String> {
@@ -1876,6 +1939,26 @@ fn write_socket_response(stream: &mut UnixStream, response: &Value) -> Result<()
     stream.write_all(&encoded).map_err(display)
 }
 
+#[cfg(target_os = "linux")]
+fn operator_peer_is_owner(stream: &UnixStream) -> bool {
+    let mut credentials = std::mem::MaybeUninit::<libc::ucred>::uninit();
+    let expected = libc::socklen_t::try_from(std::mem::size_of::<libc::ucred>())
+        .expect("ucred size fits socklen_t");
+    let mut length = expected;
+    // SAFETY: the connected stream is live and both output pointers are writable.
+    unsafe {
+        libc::getsockopt(
+            stream.as_raw_fd(),
+            libc::SOL_SOCKET,
+            libc::SO_PEERCRED,
+            credentials.as_mut_ptr().cast(),
+            &raw mut length,
+        ) == 0
+            && length == expected
+            && credentials.assume_init().uid == libc::geteuid()
+    }
+}
+
 fn serve_operator_socket(
     bridge: &mut Bridge,
     socket: &std::path::Path,
@@ -1902,6 +1985,10 @@ fn serve_operator_socket(
     loop {
         match listener.accept() {
             Ok((stream, _)) => {
+                #[cfg(target_os = "linux")]
+                if !operator_peer_is_owner(&stream) {
+                    continue;
+                }
                 if worker_count
                     .try_update(Ordering::AcqRel, Ordering::Acquire, |count| {
                         (count < MAX_SOCKET_WORKERS).then_some(count + 1)

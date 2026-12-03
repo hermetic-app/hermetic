@@ -10,6 +10,12 @@ use hermetic_core::repository::Repository;
 use rusqlite::{Connection, params};
 use serde_json::Value;
 
+const SOCKET_TEMP_ROOT: &str = if cfg!(target_os = "macos") {
+    "/private/tmp"
+} else {
+    "/tmp"
+};
+
 struct Fixture {
     temporary: tempfile::TempDir,
     database: std::path::PathBuf,
@@ -24,7 +30,8 @@ impl Fixture {
     fn new() -> Self {
         let temporary = tempfile::Builder::new()
             .prefix("hmcp-")
-            .tempdir_in("/private/tmp")
+            .permissions(std::fs::Permissions::from_mode(0o700))
+            .tempdir_in(SOCKET_TEMP_ROOT)
             .unwrap();
         let database = temporary.path().join("agent.sqlite3");
         let repository = Repository::open(&database).unwrap();

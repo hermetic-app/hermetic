@@ -5362,3 +5362,31 @@ Changes: reconciled `README.md` and `docs/portability.md` using ADR 0034, preser
 Verification on Ubuntu 24.04 arm64: `make check-shell check-portable` passed formatting, Clippy, and 37 tests. `make -n check` listed Rust formatting, Clippy, and tests for the portable, shell, engine, and agent groups. macOS engine and agent runtime checks and the DMG build were not rerun on this Linux host.
 
 Next action: the isolated Linux operator-service milestone remains as recorded in LINUX-PTY-001.
+
+### LINUX-SERVICE-001 — 2026-12-03T06:40:43Z — isolated Linux operator service
+
+Objective: run the shared operator bridge and real PTY on Linux using synthetic secrets, validate private IPC and peer identity, and run approval, capture, and recovery regressions.
+
+Status: complete for the synthetic operator service. The Linux desktop port is partial.
+
+Scope: foreground development bridge and shared Rust tests. Production secure storage, supervision, and desktop packaging are later increments.
+
+Changes and decisions:
+
+- Enabled the shared execution engine and foreground operator bridge on Linux. Linux startup requires explicit fake secrets. Keychain selection and LaunchAgent startup remain macOS-specific.
+- Required owner-only fixture directories before opening the database, and held a nonblocking Linux lock beside the database for the life of the service. Operator IPC checks the kernel peer UID and the existing application credential. [Linux Unix sockets](https://man7.org/linux/man-pages/man7/unix.7.html)
+- Adapted filesystem statistics conversions to the native field widths. Enabled the engine, socket, encrypted-capture, and disclosure/retention regressions on Linux. Socket fixtures use private temporary roots, including the agent and official MCP SDK fixtures.
+- Added Linux socket coverage for explicit fixture mode, rejection of public IPC directories, and refusal to start a second bridge on the same database.
+
+Verification on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and Bash 5.2.21:
+
+| Command | Result |
+| --- | --- |
+| `make check-engine` | Passed formatting, Clippy, and 33 tests. Initial socket startup rejected fixture roots created with default permissions. Explicit mode-0700 fixtures resolved the failure. |
+| `make check-agent` | Passed formatting, Clippy, five agent tests, and two official SDK round trips. |
+| `make check` | Passed formatting, Clippy, and all 77 tests across the portable, PTY, engine, agent, and MCP suites. |
+| `git diff --check` | Passed. |
+
+Limitations: socket requests exercised the same-user kernel credential path and wrong application credentials. A different-UID connection was not exercised. Restart tests covered durable metadata and receipts. The in-memory fake store cannot recover the key needed to decrypt captures written before a bridge-process restart. macOS regression tests and Linux release/performance and desktop validation were not run.
+
+Next action: implement a Linux secure-store adapter and verify retained-output decryption across a helper restart with a real isolated Secret Service.

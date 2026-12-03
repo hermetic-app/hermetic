@@ -1,7 +1,7 @@
 //! Local operator-only execution engine with secure revisioned environments and
 //! encrypted raw transcript capture. These APIs remain absent from the agent protocol.
 
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#![cfg_attr(not(any(target_os = "macos", target_os = "linux")), allow(dead_code))]
 
 mod capture;
 mod crypto;
@@ -9,10 +9,10 @@ mod disclosure;
 mod environment;
 mod masking;
 mod model;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 mod observation;
 mod operator_receipts;
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod operator_service;
 mod secure_store;
 mod store;
@@ -25,12 +25,12 @@ pub use model::*;
 pub use secure_store::*;
 pub use store::StoreError;
 
-#[cfg(not(target_os = "macos"))]
-compile_error!("the Stage 03 execution adapter currently supports macOS only");
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+compile_error!("the Stage 03 execution adapter supports macOS and Linux");
 
-#[cfg(target_os = "macos")]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
 #[allow(clippy::missing_errors_doc)]
-mod macos {
+mod unix {
     use std::collections::{HashMap, HashSet, VecDeque};
     use std::fmt::{self, Write as _};
     use std::path::{Path, PathBuf};
@@ -1501,5 +1501,5 @@ mod macos {
     }
 }
 
-#[cfg(target_os = "macos")]
-pub use macos::{EngineError, ExecutionEngine};
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use unix::{EngineError, ExecutionEngine};

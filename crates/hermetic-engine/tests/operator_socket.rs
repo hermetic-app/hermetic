@@ -1,7 +1,8 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use std::io::{BufRead, BufReader, Write};
 use std::net::Shutdown;
+use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
 use std::process::{Child, Command, Stdio};
 use std::thread;
@@ -42,7 +43,10 @@ fn call(socket: &std::path::Path, credential: &str, mut request: Value) -> Value
 #[test]
 #[allow(clippy::too_many_lines)]
 fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let private = temporary.path().join("private");
     let socket = private.join("operator.sock");
     let credential_file = private.join("operator.credential");
@@ -73,6 +77,15 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
         thread::sleep(Duration::from_millis(20));
     }
     assert!(socket.exists(), "operator socket was not created");
+    for (path, mode) in [
+        (&private, 0o700),
+        (&socket, 0o600),
+        (&credential_file, 0o600),
+    ] {
+        let metadata = std::fs::symlink_metadata(path).unwrap();
+        assert_eq!(metadata.mode() & 0o777, mode);
+        assert_eq!(metadata.uid(), unsafe { libc::geteuid() });
+    }
     let credential = std::fs::read_to_string(&credential_file).unwrap();
     let wrong = call(&socket, "hmcp_wrong", json!({"type": "projects"}));
     assert_eq!(wrong["ok"], false);
@@ -614,7 +627,10 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
 #[test]
 #[allow(clippy::too_many_lines)]
 fn socket_effect_receipts_survive_lost_replies_and_restarts() {
-    let temporary = tempfile::tempdir().unwrap();
+    let temporary = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
     let database = temporary.path().join("hermetic.sqlite3");
     let private = temporary.path().join("private");
     let socket = private.join("operator.sock");
@@ -763,5 +779,75 @@ fn socket_effect_receipts_survive_lost_replies_and_restarts() {
             .filter(|item| item["name"] == "receipt-project")
             .count(),
         1
+    );
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+fn linux_bridge_requires_explicit_fixture_mode_and_private_paths() {
+    let temporary = tempfile::Builder::new()
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir()
+        .unwrap();
+    let database = temporary.path().join("hermetic.sqlite3");
+    let captures = temporary.path().join("captures");
+    let socket_dir = temporary.path().join("ipc");
+    std::fs::create_dir(&socket_dir).unwrap();
+    std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o755)).unwrap();
+    let socket = socket_dir.join("operator.sock");
+    let credential = socket_dir.join("operator.credential");
+    let bridge = || {
+        let mut command = Command::new(env!("CARGO_BIN_EXE_operator-bridge"));
+        command
+            .arg(&database)
+            .arg(&captures)
+            .arg("--operator-socket")
+            .arg(&socket)
+            .arg("--operator-credential-file")
+            .arg(&credential);
+        command
+    };
+    let output = bridge().output().unwrap();
+    assert!(!output.status.success());
+    assert!(String::from_utf8_lossy(&output.stderr).contains("requires --fake-secrets"));
+    assert!(!database.exists());
+
+    let output = bridge().arg("--fake-secrets").output().unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr).contains("must be owned by this user and private")
+    );
+    assert!(!database.exists());
+    assert!(!credential.exists());
+    assert!(!socket.exists());
+
+    std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let mut service = Service(
+        bridge()
+            .arg("--fake-secrets")
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    );
+    let deadline = Instant::now() + Duration::from_secs(5);
+    while UnixStream::connect(&socket).is_err() {
+        assert!(service.0.try_wait().unwrap().is_none());
+        assert!(
+            Instant::now() < deadline,
+            "fixture bridge never accepted connections"
+        );
+        thread::sleep(Duration::from_millis(20));
+    }
+    let output = bridge().arg("--fake-secrets").output().unwrap();
+    assert!(!output.status.success());
+    assert!(
+        String::from_utf8_lossy(&output.stderr)
+            .contains("could not acquire the operator database lock")
+    );
+    let token = std::fs::read_to_string(&credential).unwrap();
+    assert_eq!(
+        call(&socket, &token, json!({"type": "service_info"}))["ok"],
+        true
     );
 }

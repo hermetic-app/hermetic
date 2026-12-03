@@ -1,4 +1,5 @@
 use std::error::Error;
+use std::os::unix::fs::PermissionsExt;
 use std::thread;
 use std::time::{Duration, Instant};
 
@@ -10,6 +11,12 @@ use rmcp::model::CallToolRequestParams;
 use rmcp::transport::{ConfigureCommandExt, TokioChildProcess};
 use rmcp::{RoleClient, ServiceExt, service::RunningService};
 use serde_json::{Map, Value, json};
+
+const SOCKET_TEMP_ROOT: &str = if cfg!(target_os = "macos") {
+    "/private/tmp"
+} else {
+    "/tmp"
+};
 
 fn arguments(value: &Value) -> Map<String, Value> {
     value.as_object().unwrap().clone()
@@ -49,7 +56,8 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
 {
     let temporary = tempfile::Builder::new()
         .prefix("hmcp-")
-        .tempdir_in("/private/tmp")?;
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(SOCKET_TEMP_ROOT)?;
     let database = temporary.path().join("mcp.sqlite3");
     Repository::open(&database)?;
     let agent = AgentService::open(&database)?;
@@ -230,7 +238,8 @@ async fn cancelling_mcp_connection_does_not_cancel_operator_approved_run()
 -> Result<(), Box<dyn Error>> {
     let temporary = tempfile::Builder::new()
         .prefix("hmcp-")
-        .tempdir_in("/private/tmp")?;
+        .permissions(std::fs::Permissions::from_mode(0o700))
+        .tempdir_in(SOCKET_TEMP_ROOT)?;
     let database = temporary.path().join("live.sqlite3");
     let repository = Repository::open(&database)?;
     let project = repository.create_project("Live project")?;

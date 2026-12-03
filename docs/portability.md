@@ -8,7 +8,11 @@ The Rust shell controller runs on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and
 
 `make check-shell` passed Clippy, one step-integrity test, and all 16 real-PTY tests. The suite covers 26 exact sourced Bash blocks, persistent and isolated shell state, resize, interrupt and escalation, unknown outcomes on shell or control-channel loss, and manual-input gating. `make check-portable` passed Clippy and 20 core/FFI tests. Both checks run without Swift or Xcode.
 
-The next milestone is an isolated Linux operator service with synthetic credentials. It needs Linux startup and peer-identity handling, owner-only runtime socket and credential paths, and execution, capture, and recovery integration tests. A production build also needs a secure-store adapter such as Secret Service with defined locked, denied, and unavailable behavior, per-user supervision, Tauri/xterm.js integration, and native packaging. Linux rendering, other distributions and architectures, and full acceptance remain unverified. Distribution must choose supported shells and reject incompatible runbooks.
+The foreground `operator-bridge` now runs on the same Ubuntu target with explicit `--fake-secrets` and owner-only fixture directories. On Linux, the operator socket checks the connection UID through `SO_PEERCRED` as well as requiring the application credential. A database sidecar lock prevents a second bridge from opening the same fixture database concurrently.
+
+`make check-engine` exercises approval, real-PTY execution, encrypted capture with synthetic secrets, recovery without replay, and authenticated socket reconnect and receipt recovery. The fake store lives in process memory. Metadata and receipts survive a bridge restart, while decrypting captures from a previous bridge process requires a persistent secure store.
+
+The next milestone is a Linux secure-store adapter such as Secret Service with defined locked, denied, and unavailable behavior, including retained-output decryption after a helper restart. The desktop port also needs per-user supervision, Tauri/xterm.js integration, and native packaging. Linux rendering, other distributions and architectures, and full acceptance remain unverified. Distribution must choose supported shells and reject incompatible runbooks.
 
 Risks include terminal/locale variance, Secret Service availability in headless sessions, filesystem permission defaults, desktop packaging fragmentation, process-group behavior, and renderer/input/accessibility differences.
 

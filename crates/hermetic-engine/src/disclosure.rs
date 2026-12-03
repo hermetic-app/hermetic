@@ -1458,6 +1458,10 @@ fn checked_capture_path(root: &Path, relative: &str) -> Result<PathBuf, ResultEr
     Ok(root.join(relative))
 }
 
+#[allow(
+    clippy::useless_conversion,
+    reason = "statvfs field widths vary by target"
+)]
 fn available_space(path: &Path) -> Option<u64> {
     let path = CString::new(path.as_os_str().as_bytes()).ok()?;
     let mut statistics = std::mem::MaybeUninit::<libc::statvfs>::uninit();
@@ -1468,7 +1472,7 @@ fn available_space(path: &Path) -> Option<u64> {
     }
     // SAFETY: statvfs returned success and initialized the structure.
     let statistics = unsafe { statistics.assume_init() };
-    Some(u64::from(statistics.f_bavail).saturating_mul(statistics.f_frsize))
+    Some(u64::from(statistics.f_bavail).saturating_mul(u64::from(statistics.f_frsize)))
 }
 
 fn cleanup_mode(mode: CleanupMode) -> &'static str {
