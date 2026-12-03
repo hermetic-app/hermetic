@@ -9,6 +9,7 @@ license.workspace = true
 hermetic-core = { path = "../hermetic-core" }
 hermetic-agent = { path = "../hermetic-agent" }
 hermetic-shell = { path = "../hermetic-shell" }
+hermetic-service-supervision = { path = "../hermetic-service-supervision" }
 libc.workspace = true
 rusqlite.workspace = true
 serde.workspace = true
@@ -22,7 +23,6 @@ base64.workspace = true
 
 [target.'cfg(target_os = "macos")'.dependencies]
 security-framework.workspace = true
-hermetic-service-supervision = { path = "../hermetic-service-supervision" }
 
 [target.'cfg(target_os = "linux")'.dependencies]
 secret-service = { version = "=5.2.0", features = ["crypto-rust", "rt-async-io"] }

@@ -1,8 +1,7 @@
 #![cfg(any(target_os = "macos", target_os = "linux"))]
 
 fn main() {
-    #[cfg(target_os = "macos")]
-    if ensure_macos_service() {
+    if ensure_platform_service() {
         return;
     }
     if let Err(error) = hermetic_engine::operator_service::run() {
@@ -11,8 +10,7 @@ fn main() {
     }
 }
 
-#[cfg(target_os = "macos")]
-fn ensure_macos_service() -> bool {
+fn ensure_platform_service() -> bool {
     let mut arguments = std::env::args_os();
     let _program = arguments.next();
     if arguments.next().as_deref() == Some(std::ffi::OsStr::new("--ensure-service")) {

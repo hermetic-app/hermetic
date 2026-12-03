@@ -1,5 +1,5 @@
 use std::fs::{self, File, OpenOptions};
-use std::io::{BufRead, BufReader, Read, Write};
+use std::io::Write;
 use std::os::fd::AsRawFd;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
@@ -7,12 +7,11 @@ use std::path::{Path, PathBuf};
 use std::time::Duration;
 
 use rusqlite::{Connection, OpenFlags, OptionalExtension, backup::Backup};
-use serde_json::{Value as JsonValue, json};
 use sha2::{Digest, Sha256};
 
 use super::{
-    ServicePaths, ensure_service, hex_prefix, installed_helper, keychain_service_for,
-    launch_agent_bytes, launchctl, private_directory, service_label,
+    ServicePaths, ensure_service, health::service_info, hex_prefix, installed_helper,
+    keychain_service_for, launch_agent_bytes, launchctl, private_directory, service_label,
 };
 
 const DEFERRED: &str = "service update waiting: finish or reconcile existing runs, receipts, and cleanup jobs in the old app";
@@ -267,45 +266,6 @@ fn stage_plist(path: &Path, bytes: &[u8]) -> Result<PathBuf, String> {
         .and_then(|()| file.sync_all())
         .map_err(|_| "service update could not sync the staged launch agent")?;
     Ok(staged)
-}
-
-fn service_info(paths: &ServicePaths) -> Result<(), String> {
-    private_file(&paths.credential)?;
-    let credential = fs::read_to_string(&paths.credential)
-        .map_err(|_| "service update could not read the operator credential")?;
-    let request_id = uuid::Uuid::new_v4().to_string();
-    let mut stream = UnixStream::connect(&paths.socket)
-        .map_err(|_| "updated operator service could not be reached")?;
-    stream
-        .set_read_timeout(Some(Duration::from_secs(3)))
-        .and_then(|()| stream.set_write_timeout(Some(Duration::from_secs(3))))
-        .map_err(|_| "updated operator service timeout could not be set")?;
-    let mut request = serde_json::to_vec(&json!({
-        "type": "service_info",
-        "request_id": request_id,
-        "protocol_version": 2,
-        "credential": credential,
-    }))
-    .map_err(|_| "service update probe could not be encoded")?;
-    request.push(b'\n');
-    stream
-        .write_all(&request)
-        .map_err(|_| "updated operator service probe could not be sent")?;
-    let mut response = String::new();
-    BufReader::new(stream)
-        .take(4096)
-        .read_line(&mut response)
-        .map_err(|_| "updated operator service probe could not be read")?;
-    let response: JsonValue = serde_json::from_str(&response)
-        .map_err(|_| "updated operator service probe was invalid")?;
-    if response["request_id"] != request_id
-        || response["ok"] != true
-        || response["data"]["upgrade_contract_version"] != 1
-        || response["data"]["protocol_version"] != 2
-    {
-        return Err("updated operator service did not pass its compatibility probe".into());
-    }
-    Ok(())
 }
 
 fn loaded_program(target: &str) -> Result<Option<String>, String> {

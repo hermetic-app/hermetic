@@ -1,19 +1,32 @@
 use std::fmt::Write as _;
 use std::fs::{self, DirBuilder, OpenOptions};
 use std::io::Write;
+#[cfg(target_os = "macos")]
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{DirBuilderExt, MetadataExt, OpenOptionsExt, PermissionsExt};
+#[cfg(target_os = "macos")]
 use std::os::unix::net::UnixStream;
 use std::path::{Path, PathBuf};
+#[cfg(target_os = "macos")]
 use std::process::Command;
+#[cfg(target_os = "macos")]
 use std::thread;
+#[cfg(target_os = "macos")]
 use std::time::{Duration, Instant};
 
+#[cfg(target_os = "macos")]
 use plist::{Dictionary, Value};
 use sha2::{Digest, Sha256};
 
+mod health;
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "macos")]
 mod upgrade;
 
+#[cfg(target_os = "linux")]
+pub use linux::{ensure_service, service_unit_name};
+#[cfg(target_os = "macos")]
 pub use upgrade::{ensure_service_managed, ensure_service_managed_for_operator};
 
 pub struct ServicePaths {
@@ -34,6 +47,9 @@ fn private_directory(path: &Path) -> Result<(), String> {
         return Err("operator directory is not private".into());
     }
     if metadata.permissions().mode() & 0o077 != 0 {
+        #[cfg(target_os = "linux")]
+        return Err("operator directory is not private".into());
+        #[cfg(target_os = "macos")]
         fs::set_permissions(path, fs::Permissions::from_mode(0o700))
             .map_err(|_| "operator directory could not be made private")?;
     }
@@ -42,16 +58,22 @@ fn private_directory(path: &Path) -> Result<(), String> {
 
 fn bundled_helper(helper: &Path) -> Result<PathBuf, String> {
     let metadata = fs::symlink_metadata(helper).map_err(|_| "bundled operator helper is absent")?;
+    let owner = metadata.uid();
+    let mode = metadata.mode();
+    // SAFETY: geteuid takes no arguments.
+    let trusted_owner =
+        owner == unsafe { libc::geteuid() } || (cfg!(target_os = "linux") && owner == 0);
     if !metadata.is_file()
-        || metadata.uid() != unsafe { libc::geteuid() }
-        || metadata.permissions().mode() & 0o111 == 0
+        || !trusted_owner
+        || mode & 0o111 == 0
+        || (cfg!(target_os = "linux") && mode & 0o022 != 0)
     {
         return Err("bundled operator helper is not a trusted executable file".into());
     }
     Ok(helper.to_path_buf())
 }
 
-/// Shared production data root used by both macOS frontends.
+/// Per-user production data root.
 ///
 /// # Errors
 ///
@@ -62,7 +84,15 @@ pub fn default_runtime_root() -> Result<PathBuf, String> {
     if !home.is_absolute() {
         return Err("home directory is not absolute".into());
     }
-    Ok(home.join("Library/Application Support/Hermetic"))
+    #[cfg(target_os = "macos")]
+    let root = home.join("Library/Application Support/Hermetic");
+    #[cfg(target_os = "linux")]
+    let root = std::env::var_os("XDG_DATA_HOME")
+        .map(PathBuf::from)
+        .filter(|path| path.is_absolute())
+        .unwrap_or_else(|| home.join(".local/share"))
+        .join("hermetic");
+    Ok(root)
 }
 
 fn installed_helper(root: &Path, bundled_path: &Path) -> Result<PathBuf, String> {
@@ -102,17 +132,20 @@ fn installed_helper(root: &Path, bundled_path: &Path) -> Result<PathBuf, String>
     Ok(destination)
 }
 
+#[cfg(target_os = "macos")]
 fn service_label(root: &Path) -> String {
     let digest = Sha256::digest(root.as_os_str().as_bytes());
     let suffix = hex_prefix(&digest[..8]);
     format!("com.hermetic.operator.prototype.{suffix}")
 }
 
+#[cfg(target_os = "macos")]
 fn fixture_keychain_service(root: &Path) -> String {
     let digest = Sha256::digest(root.as_os_str().as_bytes());
     format!("com.hermetic.operator.fixture.{}", hex_prefix(&digest[..8]))
 }
 
+#[cfg(target_os = "macos")]
 fn keychain_service_for(root: &Path, fake: bool) -> Result<Option<String>, String> {
     if std::env::var("HERMETIC_OPERATOR_REAL_KEYCHAIN_FIXTURE").as_deref() != Ok("1") {
         return Ok(None);
@@ -139,6 +172,7 @@ fn hex_prefix(bytes: &[u8]) -> String {
     output
 }
 
+#[cfg(target_os = "macos")]
 fn launch_agent_bytes(
     label: &str,
     helper: &Path,
@@ -194,6 +228,7 @@ fn launch_agent_bytes(
     Ok(bytes)
 }
 
+#[cfg(target_os = "macos")]
 fn ensure_plist(path: &Path, expected: &[u8]) -> Result<(), String> {
     let temporary = path.with_extension(format!("{}.tmp", uuid::Uuid::new_v4()));
     let mut file = OpenOptions::new()
@@ -228,6 +263,7 @@ fn ensure_plist(path: &Path, expected: &[u8]) -> Result<(), String> {
     Ok(())
 }
 
+#[cfg(target_os = "macos")]
 fn launchctl(args: &[&str]) -> Result<bool, String> {
     let result = Command::new("/bin/launchctl")
         .args(args)
@@ -241,6 +277,7 @@ fn launchctl(args: &[&str]) -> Result<bool, String> {
 /// # Errors
 ///
 /// Returns an error for unsafe paths, a conflicting launch agent, or an unavailable helper.
+#[cfg(target_os = "macos")]
 pub fn ensure_service(
     root: &Path,
     fake: bool,

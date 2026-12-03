@@ -4,6 +4,7 @@ use std::io::{BufRead, BufReader, Write};
 use std::net::Shutdown;
 use std::os::unix::fs::{MetadataExt, PermissionsExt};
 use std::os::unix::net::UnixStream;
+use std::path::Path;
 use std::process::{Child, Command, Stdio};
 use std::thread;
 use std::time::{Duration, Instant};
@@ -17,6 +18,158 @@ impl Drop for Service {
     fn drop(&mut self) {
         let _ = self.0.kill();
         let _ = self.0.wait();
+    }
+}
+
+enum FixtureService {
+    Direct(Service),
+    #[cfg(target_os = "linux")]
+    Supervised(UserUnit),
+}
+
+impl FixtureService {
+    fn start(root: &Path, fake: bool) -> Self {
+        #[cfg(target_os = "linux")]
+        if !fake && std::env::var("HERMETIC_TEST_SYSTEMD").as_deref() == Ok("1") {
+            return Self::Supervised(UserUnit::start(root));
+        }
+        Self::Direct(spawn_fixture(root, fake))
+    }
+
+    fn assert_running(&mut self) {
+        match self {
+            Self::Direct(service) => {
+                assert!(
+                    service.0.try_wait().unwrap().is_none(),
+                    "operator bridge exited"
+                );
+            }
+            #[cfg(target_os = "linux")]
+            Self::Supervised(unit) => assert!(unit.pid() > 0, "operator unit has no main PID"),
+        }
+    }
+
+    fn crash_and_restart(&mut self, root: &Path, fake: bool) {
+        match self {
+            Self::Direct(service) => {
+                service.0.kill().unwrap();
+                service.0.wait().unwrap();
+                *service = spawn_fixture(root, fake);
+            }
+            #[cfg(target_os = "linux")]
+            Self::Supervised(unit) => unit.crash_and_wait_for_restart(),
+        }
+    }
+}
+
+fn spawn_fixture(root: &Path, fake: bool) -> Service {
+    Service(
+        Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
+            .arg(root.join("hermetic.sqlite3"))
+            .arg(root.join("captures"))
+            .args(fake.then_some("--fake-secrets"))
+            .arg("--operator-socket")
+            .arg(root.join("ipc/operator.sock"))
+            .arg("--operator-credential-file")
+            .arg(root.join("ipc/operator.credential"))
+            .arg("--mcp-socket")
+            .arg(root.join("agent-service.sock"))
+            .arg("--credential-root")
+            .arg(root.join("mcp-clients"))
+            .stdout(Stdio::null())
+            .stderr(Stdio::piped())
+            .spawn()
+            .unwrap(),
+    )
+}
+
+#[cfg(target_os = "linux")]
+struct UserUnit(String);
+
+#[cfg(target_os = "linux")]
+impl UserUnit {
+    fn start(root: &Path) -> Self {
+        let unit = Self(hermetic_service_supervision::service_unit_name(root));
+        let helper = root.join("fixture-operator-bridge");
+        std::fs::copy(env!("CARGO_BIN_EXE_operator-bridge"), &helper).unwrap();
+        std::fs::set_permissions(&helper, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let ensure = || {
+            let mut command = Command::new(&helper);
+            command.arg("--ensure-service").arg(root);
+            command
+        };
+        let output = ensure().output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let first_pid = unit.pid();
+        assert!(first_pid > 0);
+        let output = ensure().output().unwrap();
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        assert_eq!(unit.pid(), first_pid);
+        let mismatch = ensure()
+            .env("HERMETIC_OPERATOR_RUNTIME_ROOT", root)
+            .env("HERMETIC_OPERATOR_FAKE_SECRETS", "1")
+            .output()
+            .unwrap();
+        assert!(!mismatch.status.success());
+        assert!(String::from_utf8_lossy(&mismatch.stderr).contains("configuration changed"));
+        assert_eq!(unit.pid(), first_pid);
+        unit
+    }
+
+    fn systemctl(&self, arguments: &[&str]) -> std::process::Output {
+        Command::new("/usr/bin/systemctl")
+            .arg("--user")
+            .env_remove("DBUS_SESSION_BUS_ADDRESS")
+            .args(arguments)
+            .arg(&self.0)
+            .output()
+            .unwrap()
+    }
+
+    fn pid(&self) -> i32 {
+        let output = self.systemctl(&["show", "--value", "--property=MainPID"]);
+        String::from_utf8_lossy(&output.stdout)
+            .trim()
+            .parse()
+            .unwrap_or(0)
+    }
+
+    fn crash_and_wait_for_restart(&self) {
+        let old_pid = self.pid();
+        assert!(old_pid > 0);
+        let output = self.systemctl(&["kill", "--kill-whom=main", "--signal=SIGKILL"]);
+        assert!(
+            output.status.success(),
+            "{}",
+            String::from_utf8_lossy(&output.stderr)
+        );
+        let deadline = Instant::now() + Duration::from_secs(15);
+        loop {
+            let pid = self.pid();
+            if pid > 0 && pid != old_pid {
+                return;
+            }
+            assert!(
+                Instant::now() < deadline,
+                "systemd did not replace the crashed bridge"
+            );
+            thread::sleep(Duration::from_millis(100));
+        }
+    }
+}
+
+#[cfg(target_os = "linux")]
+impl Drop for UserUnit {
+    fn drop(&mut self) {
+        let _ = self.systemctl(&["stop"]);
     }
 }
 
@@ -60,35 +213,22 @@ fn linux_secret_service_retains_capture_across_bridge_restart() {
 fn exercise_socket_service(fake: bool) {
     let temporary = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
-        .tempdir()
+        .tempdir_in(if cfg!(target_os = "macos") {
+            "/private/tmp"
+        } else {
+            "/tmp"
+        })
         .unwrap();
-    let private = temporary.path().join("private");
+    let root = temporary.path().canonicalize().unwrap();
+    let private = root.join("ipc");
     let socket = private.join("operator.sock");
     let credential_file = private.join("operator.credential");
-    let mcp_socket = temporary.path().join("agent.sock");
-    let client_root = temporary.path().join("clients");
-    let child = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
-        .arg(temporary.path().join("hermetic.sqlite3"))
-        .arg(temporary.path().join("captures"))
-        .args(fake.then_some("--fake-secrets"))
-        .arg("--operator-socket")
-        .arg(&socket)
-        .arg("--operator-credential-file")
-        .arg(&credential_file)
-        .arg("--mcp-socket")
-        .arg(&mcp_socket)
-        .arg("--credential-root")
-        .arg(&client_root)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
-    let mut service = Service(child);
+    let mcp_socket = root.join("agent-service.sock");
+    let client_root = root.join("mcp-clients");
+    let mut service = FixtureService::start(&root, fake);
     let deadline = Instant::now() + Duration::from_secs(10);
     while UnixStream::connect(&socket).is_err() && Instant::now() < deadline {
-        if let Some(status) = service.0.try_wait().unwrap() {
-            panic!("operator service exited early: {status}");
-        }
+        service.assert_running();
         thread::sleep(Duration::from_millis(20));
     }
     assert!(socket.exists(), "operator socket was not created");
@@ -523,10 +663,7 @@ fn exercise_socket_service(fake: bool) {
     );
     // Every call used a new connection. No frontend remains connected while the command runs.
     thread::sleep(Duration::from_secs(2));
-    assert!(
-        service.0.try_wait().unwrap().is_none(),
-        "service exited on disconnect"
-    );
+    service.assert_running();
     let unbounded = call(
         &socket,
         &credential,
@@ -602,20 +739,7 @@ fn exercise_socket_service(fake: bool) {
     assert_eq!(large_read["ok"], true);
     assert!(serde_json::to_vec(&large_read).unwrap().len() > 8192);
 
-    service.0.kill().unwrap();
-    service.0.wait().unwrap();
-    service.0 = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
-        .arg(temporary.path().join("hermetic.sqlite3"))
-        .arg(temporary.path().join("captures"))
-        .args(fake.then_some("--fake-secrets"))
-        .arg("--operator-socket")
-        .arg(&socket)
-        .arg("--operator-credential-file")
-        .arg(&credential_file)
-        .stdout(Stdio::null())
-        .stderr(Stdio::piped())
-        .spawn()
-        .unwrap();
+    service.crash_and_restart(&root, fake);
     let deadline = Instant::now() + Duration::from_secs(10);
     let restarted = loop {
         if let Ok(stream) = UnixStream::connect(&socket) {
@@ -652,8 +776,7 @@ fn exercise_socket_service(fake: bool) {
         use hermetic_engine::{MASTER_KEY_ID, SecretServiceStore, SecretStore, SecretStoreError};
         use secret_service::{EncryptionType, blocking::SecretService};
 
-        service.0.kill().unwrap();
-        service.0.wait().unwrap();
+        drop(service);
         SecretServiceStore.delete(MASTER_KEY_ID).unwrap();
         let try_restart = || {
             Command::new(env!("CARGO_BIN_EXE_operator-bridge"))

@@ -12,7 +12,7 @@ The foreground `operator-bridge` uses the unlocked persistent default Secret Ser
 
 On Ubuntu arm64, an isolated GNOME Keyring fixture exercised approval and execution through the operator socket, then decrypted the same retained transcript after killing and restarting the bridge. See the [Linux Secret Service validation](validation/linux-secret-service.md) for the command, startup failure cases, and tested scope.
 
-The next milestone is Linux per-user supervision. The desktop port also needs Tauri/xterm.js integration, native packaging, and target acceptance. Distribution must choose supported shells and reject incompatible runbooks.
+The Linux bridge can also run under a transient systemd user unit. The isolated supervision fixture verified that systemd replaces a killed bridge and the replacement decrypts retained output using the same keyring. See the [Linux supervision validation](validation/linux-systemd-supervision.md). The next milestone is Tauri/xterm.js integration, followed by native packaging and target acceptance. Distribution must choose supported shells and reject incompatible runbooks.
 
 Risks include terminal/locale variance, Secret Service availability in headless sessions, filesystem permission defaults, desktop packaging fragmentation, process-group behavior, and renderer/input/accessibility differences.
 

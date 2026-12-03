@@ -5416,3 +5416,33 @@ Verification on Ubuntu 24.04.4 LTS arm64:
 Limitations: provider-denied access is mapped but was not exercised with a live denial policy. The bridge restarted while the isolated keyring daemon remained available. Other providers, macOS regression checks, Linux supervision, and desktop validation remain open.
 
 Next action: implement per-user Linux supervision and verify that a crashed bridge restarts with access to the same session keyring and retained output.
+
+### LINUX-SUPERVISION-001 — 2026-12-03T07:02:20Z — per-user Linux supervision
+
+Objective: start and attach to one systemd user service per runtime root and verify automatic bridge restart with the same isolated Secret Service and retained capture.
+
+Status: complete for on-demand Linux systemd supervision.
+
+Scope: on-demand backend service supervision and target validation. Tauri integration, managed upgrades, and packaging are later increments.
+
+Changes and decisions:
+
+- Added transient systemd user supervision to the shared supervisor and enabled the bridge's existing `--ensure-service` entry point on Linux. The service is scoped to a canonical private runtime root, uses a content-addressed helper, restarts on failure, and receives the caller's Secret Service bus address separately from the user manager connection.
+- Reused the authenticated service health check and added a Linux peer PID and UID check against the loaded unit. Repeated ensure calls attach, and incompatibility is reported without switching a running helper. Linux managed upgrades remain separate work.
+- Extended the isolated GNOME Keyring socket fixture with a systemd mode. It verifies that the same PID is reused on attach, an incompatible configuration is rejected, a killed helper is replaced automatically, retained output decrypts after restart, and the transient unit is removed on cleanup.
+
+Verification on Ubuntu 24.04.4 LTS arm64, systemd 255.4, and GNOME Keyring 46.1:
+
+| Command | Result |
+| --- | --- |
+| `./scripts/test-linux-secret-service.sh --supervised` | Passed. The first attempt rejected the default mode-0775 Cargo executable. The fixture now installs a private executable copy. The final run exited cleanly and the user manager listed no residual Hermetic unit. |
+| `./scripts/test-linux-secret-service.sh` | Passed the foreground keyring restart regression. |
+| `cargo clippy --locked -p hermetic-service-supervision --all-targets -- -D warnings` | Passed. |
+| `make check` | Passed formatting, Clippy, and 77 regular tests. |
+| `sh -n scripts/test-linux-secret-service.sh` and `git diff --check` | Passed. |
+
+Evidence: [Linux supervision validation](docs/validation/linux-systemd-supervision.md).
+
+Limitations: supervision was exercised on one systemd user session. Keyring daemon restart, login and logout behavior, macOS regression tests, managed upgrades, and Linux desktop and packaging validation were not run.
+
+Next action: bring up the Linux Tauri desktop against the supervised bridge and verify the operator workflow in a disposable session.
