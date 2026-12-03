@@ -56,7 +56,8 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | SERVICE-04 | Serve bounded operator reads concurrently with one effect/controller owner, and journal effect request identities so ambiguous retries never execute again. | Accepted for macOS service prototype | [ADR 0015](docs/decisions/0015-concurrent-operator-reads-effect-receipts.md), SERVICE-004, and [validation](docs/validation/operator-concurrent-reads-effects.md). |
 | TAURI-05 | Add typed review, prepare, and approval controls bound to the inspected immutable version and run revision. | Complete for first Tauri authority group | [ADR 0016](docs/decisions/0016-tauri-reviewed-approval.md), TAURI-005, and [validation](docs/validation/tauri-review-approval.md). |
 | SERVICE-05 | Move AppKit onto the supervised protocol 2 operator service so AppKit and Tauri share one effect/controller owner. | Complete for the disposable macOS prototype | [ADR 0017](docs/decisions/0017-shared-appkit-operator-service.md), SERVICE-005, and [validation](docs/validation/shared-appkit-tauri-service.md). |
-| RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Accepted product direction | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
+| RELEASE-02 | Plan Tauri as the sole released desktop frontend on supported platforms; retain AppKit as an internal macOS reference client. | Superseded by RELEASE-03 | [ADR 0018](docs/decisions/0018-tauri-release-appkit-reference.md) and APPKIT-001. |
+| RELEASE-03 | Use Tauri as the only operator desktop app on every supported platform; deprecate and freeze the Swift/AppKit app. | Accepted product direction | [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md); RELEASE-003. |
 | TAURI-06 | Route direct keyboard/paste through the Rust human-input gate, keep lifecycle effects typed and revision-bound, and leave protocol replies separate. | Complete for macOS prototype | [ADR 0019](docs/decisions/0019-tauri-manual-input-lifecycle.md), TAURI-006, and [validation](docs/validation/tauri-manual-lifecycle.md). |
 | TAURI-07 | Manage local environments through narrow shared-service reads and effects, keeping stored values concealed and binding mutations to the inspected revision. | Complete for macOS prototype | [ADR 0020](docs/decisions/0020-tauri-environment-editing.md), TAURI-007, and [validation](docs/validation/tauri-environment-editing.md). |
 | TAURI-08 | Preview and release client-bound result snapshots, revoke future retrieval, and write hash-bound Markdown exports through typed Tauri requests. | Complete for macOS prototype | [ADR 0021](docs/decisions/0021-tauri-result-disclosure-export.md), TAURI-008, and [validation](docs/validation/tauri-result-disclosure-export.md). |
@@ -135,6 +136,22 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-79 | Put the manual-input gate and run actions directly below the Active terminal. | Complete in local bundle and disposable UI | TAURI-079 and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026). |
 
 ## Change entries
+
+### RELEASE-003 — 2026-12-03T05:05:43Z — Tauri-only operator app direction
+
+Objective: make Tauri the sole operator desktop app direction on every supported platform and stop development of the original Swift/AppKit app.
+
+Status: complete, 2026-12-03T05:08:23Z.
+
+Planned scope: supersede the AppKit-reference maintenance decision in ADR 0018, document the new direction in an ADR, update contributor and platform guidance, and keep historical validation accurate. No implementation changes.
+
+Decision: [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md) makes Tauri the only desktop operator app for every supported platform and deprecates/freezes the Swift/AppKit source as historical material. It supersedes ADR 0018's reference-client maintenance clause without changing shared Rust backend ownership or asserting unsupported ports.
+
+Actual changes: added ADR 0034 and marked ADR 0018 superseded. `CODEX.md` and `docs/stages/README.md` now route future work away from the completed AppKit stages. `README.md` promotes Tauri build/use guidance and removes active AppKit packaging directions. `apps/tauri/README.md`, `docs/portability.md`, and `docs/future/tauri-operator-backend.md` state the sole desktop direction and platform limits. `docs/operator-guide-macos.md` is explicitly archived. No implementation changes.
+
+Verification: `git diff --check` passed on this documentation diff. A targeted `rg -n 'AppKit remains|reference client|AppKit reference|planned release frontend|SwiftUI/AppKit host|make build-macos|make package-release-macos|run-appkit-reference' README.md CODEX.md apps/tauri/README.md docs/portability.md docs/future/tauri-operator-backend.md docs/operator-guide-macos.md` found only the historical-reference wording in the backend roadmap. No build or runtime checks were run because no code changed.
+
+Limitations and next action: the Swift source and historical scripts remain in the repository until separately removed; they are no longer a development or release gate. The Tauri macOS candidate remains unsigned and needs clean-target/release validation. Linux and Windows still need adapters and target validation before they are supported.
 
 ### TAURI-079 — 2026-12-03T00:27:25Z — Inline Active terminal controls
 

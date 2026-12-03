@@ -2,14 +2,16 @@
 
 ## Scope and starting point
 
-Build the application described by docs/hermetic-specification.md and docs/hermetic-technical-specification.md using the ordered prompts in docs/stages/. This handoff contains documentation, not a completed scaffold or tested application.
+Build the application described by docs/hermetic-specification.md and docs/hermetic-technical-specification.md. The ordered prompts in docs/stages/ document the completed original implementation; their Swift/AppKit direction is historical.
+
+The desktop product direction is [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md): develop and release only the Tauri operator app on supported platforms. The original Swift/AppKit app is deprecated and frozen. Do not plan new Swift/AppKit features, fixes, compatibility work, or validation gates. Keep product authority and platform-independent logic in the shared Rust backend. Linux and Windows remain future ports until their adapters and target validation are complete.
 
 At the start of every task:
 
-1. Read applicable AGENTS.md files, this file, WORKLOG.md, and the selected stage prompt.
+1. Read applicable AGENTS.md files, this file, WORKLOG.md, and a selected stage prompt when working on a stage.
 2. Inspect the repository and uncommitted changes; do not overwrite or revert unrelated work.
 3. Check prerequisite stage evidence against actual code. A worklog checkbox is not proof that an interface exists or a test passed.
-4. Record the task objective and mark only the stage being started as in progress.
+4. Record the task objective and mark only a stage being started as in progress.
 5. Implement the authorized scope; keep the worklog current as decisions and outcomes become concrete.
 
 ## Source of decisions
@@ -35,7 +37,7 @@ If implementation would change a product requirement, explain the concrete confl
 
 ## Engineering workflow
 
-Choose the next ready stage from docs/stages/README.md unless the user names one. A single-stage task stops after its completion/handoff; do not begin an unrequested later stage. A request to build all stages authorizes progression through each stage with a separate worklog checkpoint.
+For a staged task, follow the applicable prompt in docs/stages/README.md. The completed AppKit stages are historical evidence, not a queue of new Swift work. A single-stage task stops after its completion/handoff; do not begin an unrequested later stage.
 
 Use minimal vertical slices and real working paths. Prototype terminal/shell behavior before committing to unstable APIs. Verify current official documentation when selecting dependencies or using unfamiliar APIs. Pin tested versions, commit hashes, and lockfiles. Do not invent flags or advertise commands not actually run.
 

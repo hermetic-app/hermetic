@@ -1,6 +1,6 @@
 # ADR 0018 — Tauri as the release frontend
 
-Status: accepted product direction, 27 November 2026.
+Status: superseded by [ADR 0034](0034-tauri-only-operator-app.md) on 3 December 2026. Historical decision accepted 27 November 2026.
 
 ## Context
 

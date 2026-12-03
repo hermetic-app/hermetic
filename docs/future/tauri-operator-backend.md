@@ -1,6 +1,6 @@
 # Backend work after the first Tauri prototype
 
-Status: next implementation slices; not yet completed or validated for a Tauri release. Tauri is the sole planned release frontend, with AppKit retained as a macOS reference client under [ADR 0018](../decisions/0018-tauri-release-appkit-reference.md). The macOS prototype is a React interface over the version 2 operator socket with typed review, prepare, approval, manual-input, lifecycle, environment, client-management, result disclosure/export, and confirmed-retention actions. It does not own the Rust engine, the PTY, or credentials in JavaScript.
+Status: next implementation slices; not yet completed or validated for a Tauri release. Tauri is the only operator desktop app being developed for supported platforms; Swift/AppKit is deprecated and frozen under [ADR 0034](../decisions/0034-tauri-only-operator-app.md). AppKit references below document completed historical validation, not future work. The macOS prototype is a React interface over the version 2 operator socket with typed review, prepare, approval, manual-input, lifecycle, environment, client-management, result disclosure/export, and confirmed-retention actions. It does not own the Rust engine, the PTY, or credentials in JavaScript.
 
 ## 1. Supervise the service
 

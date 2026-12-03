@@ -1,12 +1,12 @@
-# Hermetic for macOS
+# Archived AppKit operator guide for macOS
 
-This guide covers the AppKit reference application: connecting an MCP client, reviewing agent-submitted runbooks, approving local execution, handling interactive commands, and deliberately releasing or removing retained results. Tauri is the sole planned release frontend; see [ADR 0018](decisions/0018-tauri-release-appkit-reference.md).
+This guide records the unreleased Swift/AppKit application's original workflow. That app is deprecated and frozen; its controls below are historical and are not instructions for the current product. Use the [Tauri app guide](../apps/tauri/README.md) for current macOS behavior. Tauri is the only operator desktop app being developed for supported platforms; see [ADR 0034](decisions/0034-tauri-only-operator-app.md).
 
 > Hermetic separates four actions: **submission**, **review**, **execution approval**, and **result disclosure**. Pairing an MCP client authorizes submission and bounded metadata access. It never authorizes command execution.
 
 ## Current release status
 
-The earlier AppKit 0.1.0 candidate was unsigned, unnotarized, and tested on one macOS 26.3.1 host. It was never publicly released. The development build is locally ad hoc signed so it can be exercised as a reference client; that does not establish a distributable release. It declares macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 have not been exercised.
+The earlier AppKit 0.1.0 candidate was unsigned, unnotarized, and tested on one macOS 26.3.1 host. It was never publicly released. Its development build was locally ad hoc signed for validation; that did not establish a distributable release. It declared macOS 13.0 as its binary minimum, but macOS 13–15 and x86_64 were not exercised.
 
 Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
 

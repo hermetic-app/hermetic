@@ -1,6 +1,6 @@
 # Ordered build instructions
 
-Read ../../CODEX.md and ../../WORKLOG.md before executing a stage. Each file is a self-contained task prompt plus links to the shared contracts. Implement only the requested stage(s). Stage completion requires actual evidence, not merely a list of planned tests.
+Read ../../CODEX.md and ../../WORKLOG.md before executing a stage. These stage prompts document the original implementation, including the now-deprecated Swift/AppKit app. They are historical evidence, not an instruction to continue Swift development. Current desktop direction is [ADR 0034](../decisions/0034-tauri-only-operator-app.md). Stage completion requires actual evidence, not merely a list of planned tests.
 
 | Stage | Objective | Prerequisites |
 | --- | --- | --- |
