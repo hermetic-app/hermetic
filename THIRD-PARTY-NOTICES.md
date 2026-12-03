@@ -13,5 +13,7 @@ Notable direct components include:
 - rmcp, Apache-2.0 License.
 - serde and serde_json, MIT OR Apache-2.0 License.
 - security-framework, MIT OR Apache-2.0 License.
+- secret-service, MIT OR Apache-2.0 License.
+- zbus, MIT License.
 
 This inventory is an engineering aid and is not a substitute for a distribution-time legal review of every transitive component and enabled feature. Source and license metadata for the pinned packages must accompany any public binary distribution.

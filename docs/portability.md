@@ -8,11 +8,11 @@ The Rust shell controller runs on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and
 
 `make check-shell` passed Clippy, one step-integrity test, and all 16 real-PTY tests. The suite covers 26 exact sourced Bash blocks, persistent and isolated shell state, resize, interrupt and escalation, unknown outcomes on shell or control-channel loss, and manual-input gating. `make check-portable` passed Clippy and 20 core/FFI tests. Both checks run without Swift or Xcode.
 
-The foreground `operator-bridge` now runs on the same Ubuntu target with explicit `--fake-secrets` and owner-only fixture directories. On Linux, the operator socket checks the connection UID through `SO_PEERCRED` as well as requiring the application credential. A database sidecar lock prevents a second bridge from opening the same fixture database concurrently.
+The foreground `operator-bridge` uses the unlocked persistent default Secret Service collection on Linux. It requires owner-only runtime directories, checks the operator socket's peer UID and application credential, and holds a database sidecar lock for the life of the bridge. Use explicit `--fake-secrets` only with a separate disposable fixture root.
 
-`make check-engine` exercises approval, real-PTY execution, encrypted capture with synthetic secrets, recovery without replay, and authenticated socket reconnect and receipt recovery. The fake store lives in process memory. Metadata and receipts survive a bridge restart, while decrypting captures from a previous bridge process requires a persistent secure store.
+On Ubuntu arm64, an isolated GNOME Keyring fixture exercised approval and execution through the operator socket, then decrypted the same retained transcript after killing and restarting the bridge. See the [Linux Secret Service validation](validation/linux-secret-service.md) for the command, startup failure cases, and tested scope.
 
-The next milestone is a Linux secure-store adapter such as Secret Service with defined locked, denied, and unavailable behavior, including retained-output decryption after a helper restart. The desktop port also needs per-user supervision, Tauri/xterm.js integration, and native packaging. Linux rendering, other distributions and architectures, and full acceptance remain unverified. Distribution must choose supported shells and reject incompatible runbooks.
+The next milestone is Linux per-user supervision. The desktop port also needs Tauri/xterm.js integration, native packaging, and target acceptance. Distribution must choose supported shells and reject incompatible runbooks.
 
 Risks include terminal/locale variance, Secret Service availability in headless sessions, filesystem permission defaults, desktop packaging fragmentation, process-group behavior, and renderer/input/accessibility differences.
 

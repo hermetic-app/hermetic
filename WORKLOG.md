@@ -5390,3 +5390,29 @@ Verification on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and Bash 5.2.21:
 Limitations: socket requests exercised the same-user kernel credential path and wrong application credentials. A different-UID connection was not exercised. Restart tests covered durable metadata and receipts. The in-memory fake store cannot recover the key needed to decrypt captures written before a bridge-process restart. macOS regression tests and Linux release/performance and desktop validation were not run.
 
 Next action: implement a Linux secure-store adapter and verify retained-output decryption across a helper restart with a real isolated Secret Service.
+
+### LINUX-SECRETS-001 — 2026-12-03T06:52:13Z — Linux Secret Service
+
+Objective: connect the foreground Linux operator bridge to the desktop Secret Service and verify retained encrypted output across a helper restart on an isolated D-Bus session.
+
+Status: complete for the isolated Linux secure-store and bridge restart milestone.
+
+Scope: persistent secure-store adapter and fail-closed startup. Per-user service supervision and Tauri integration remain later increments.
+
+Changes and decisions:
+
+- Added the Linux `SecretStore` adapter using pinned `secret-service` 5.2.0 and `zbus` 5.19.0. It uses encrypted D-Bus sessions with the default collection, rejects the session-only alias, distinguishes missing, locked, denied, and unavailable outcomes, and redacts provider details. A D-Bus name guard serializes first-key provisioning across bridge processes on the same bus.
+- Wired the Linux bridge to the real store by default. Existing capture keys or encrypted environment revisions require opening with the existing master. Explicit synthetic mode remains available for isolated fixtures.
+- Reused the end-to-end socket fixture with a disposable GNOME Keyring session. It compared retained transcript pages across a killed and restarted bridge, then tested missing and locked startup failures. The regular socket suite covers an unavailable bus.
+
+Verification on Ubuntu 24.04.4 LTS arm64:
+
+| Command | Result |
+| --- | --- |
+| `./scripts/test-linux-secret-service.sh` | Passed against GNOME Keyring 46.1. The first launcher attempt ran snap-packaged Cargo on the isolated D-Bus session and hit snap process tracking. Building outside the bus and running only the test binary inside resolved it. [Fixture evidence](docs/validation/linux-secret-service.md) |
+| `make check` | Passed formatting, Clippy, and all 77 regular tests. The real-keyring test runs separately. |
+| `sh -n scripts/test-linux-secret-service.sh` and `git diff --check` | Passed. |
+
+Limitations: provider-denied access is mapped but was not exercised with a live denial policy. The bridge restarted while the isolated keyring daemon remained available. Other providers, macOS regression checks, Linux supervision, and desktop validation remain open.
+
+Next action: implement per-user Linux supervision and verify that a crashed bridge restarts with access to the same session keyring and retained output.

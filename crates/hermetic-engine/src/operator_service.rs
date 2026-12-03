@@ -15,6 +15,8 @@ use std::time::Duration;
 
 #[cfg(target_os = "macos")]
 use crate::KeychainSecretStore;
+#[cfg(target_os = "linux")]
+use crate::SecretServiceStore;
 use crate::operator_receipts::{BeginReceipt, OperatorReceipts};
 use crate::store::ExecutionStore;
 use crate::{
@@ -523,11 +525,20 @@ impl Bridge {
                 ))
             }
             #[cfg(target_os = "linux")]
-            return Err("Linux operator bridge requires --fake-secrets".into());
+            {
+                Arc::new(SecretServiceStore)
+            }
         };
-        let mut engine =
+        #[cfg(target_os = "linux")]
+        let open_existing = !fake && has_encrypted_records(&database)?;
+        #[cfg(target_os = "macos")]
+        let open_existing = false;
+        let mut engine = if open_existing {
+            ExecutionEngine::open_secure(&database, &capture_root, Arc::clone(&secrets))
+        } else {
             ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
-                .map_err(|error| error.to_string())?;
+        }
+        .map_err(|error| error.to_string())?;
         if fake && let Ok(value) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
             let bytes = value
                 .parse::<usize>()
@@ -1560,9 +1571,6 @@ pub fn run() -> Result<(), String> {
     }
     #[cfg(target_os = "linux")]
     let _database_lock = {
-        if !fake {
-            return Err("Linux operator bridge requires --fake-secrets".into());
-        }
         secure_parent(&database)?;
         secure_directory(&capture_root)?;
         secure_directory(&credential_root)?;
@@ -1572,7 +1580,7 @@ pub fn run() -> Result<(), String> {
         {
             secure_parent(path)?;
         }
-        lock_fixture_database(&database)?
+        lock_operator_database(&database)?
     };
     let mut bridge = Bridge::open(
         database.clone(),
@@ -1673,7 +1681,25 @@ fn secure_directory(directory: &Path) -> Result<(), String> {
 }
 
 #[cfg(target_os = "linux")]
-fn lock_fixture_database(database: &Path) -> Result<fs::File, String> {
+fn has_encrypted_records(database: &Path) -> Result<bool, String> {
+    if !database.try_exists().map_err(display)? {
+        return Ok(false);
+    }
+    let _ = Repository::open(database).map_err(display)?;
+    Connection::open(database)
+        .and_then(|connection| {
+            connection.query_row(
+                "SELECT EXISTS(SELECT 1 FROM run_capture_keys)
+                     OR EXISTS(SELECT 1 FROM environment_revisions)",
+                [],
+                |row| row.get(0),
+            )
+        })
+        .map_err(display)
+}
+
+#[cfg(target_os = "linux")]
+fn lock_operator_database(database: &Path) -> Result<fs::File, String> {
     let mut path = database.as_os_str().to_os_string();
     path.push(".operator.lock");
     let file = OpenOptions::new()

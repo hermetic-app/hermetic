@@ -10,6 +10,7 @@ use zeroize::Zeroizing;
 pub enum SecretStoreError {
     Missing,
     Denied,
+    Locked,
     Unavailable,
 }
 
@@ -18,6 +19,7 @@ impl fmt::Display for SecretStoreError {
         formatter.write_str(match self {
             Self::Missing => "secure-store item is missing",
             Self::Denied => "secure-store access was denied",
+            Self::Locked => "secure-store collection is locked",
             Self::Unavailable => "secure store is unavailable",
         })
     }
@@ -171,3 +173,8 @@ fn map_keychain_error(error: security_framework::base::Error) -> SecretStoreErro
         _ => SecretStoreError::Unavailable,
     }
 }
+
+#[cfg(target_os = "linux")]
+mod linux;
+#[cfg(target_os = "linux")]
+pub use linux::SecretServiceStore;

@@ -24,6 +24,11 @@ base64.workspace = true
 security-framework.workspace = true
 hermetic-service-supervision = { path = "../hermetic-service-supervision" }
 
+[target.'cfg(target_os = "linux")'.dependencies]
+secret-service = { version = "=5.2.0", features = ["crypto-rust", "rt-async-io"] }
+
+zbus = { version = "=5.19.0", default-features = false, features = ["blocking-api"] }
+
 [dev-dependencies]
 tempfile.workspace = true
 

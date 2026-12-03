@@ -41,8 +41,23 @@ fn call(socket: &std::path::Path, credential: &str, mut request: Value) -> Value
 }
 
 #[test]
-#[allow(clippy::too_many_lines)]
 fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
+    exercise_socket_service(true);
+}
+
+#[cfg(target_os = "linux")]
+#[test]
+#[ignore = "run in a disposable GNOME Keyring session with scripts/test-linux-secret-service.sh"]
+fn linux_secret_service_retains_capture_across_bridge_restart() {
+    assert_eq!(
+        std::env::var("HERMETIC_TEST_ISOLATED_KEYRING").as_deref(),
+        Ok("1")
+    );
+    exercise_socket_service(false);
+}
+
+#[allow(clippy::too_many_lines)]
+fn exercise_socket_service(fake: bool) {
     let temporary = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -55,7 +70,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     let child = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
         .arg(temporary.path().join("hermetic.sqlite3"))
         .arg(temporary.path().join("captures"))
-        .arg("--fake-secrets")
+        .args(fake.then_some("--fake-secrets"))
         .arg("--operator-socket")
         .arg(&socket)
         .arg("--operator-credential-file")
@@ -592,7 +607,7 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
     service.0 = Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
         .arg(temporary.path().join("hermetic.sqlite3"))
         .arg(temporary.path().join("captures"))
-        .arg("--fake-secrets")
+        .args(fake.then_some("--fake-secrets"))
         .arg("--operator-socket")
         .arg(&socket)
         .arg("--operator-credential-file")
@@ -622,6 +637,47 @@ fn authenticated_service_survives_frontend_disconnect_and_polls_run() {
             .starts_with(&received),
         "previously observed events must survive service restart"
     );
+    if !fake {
+        let retained = call(
+            &socket,
+            &credential,
+            json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 0}),
+        );
+        assert_eq!(retained["ok"], true, "{retained}");
+        assert_eq!(retained["data"], transcript_page["data"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    if !fake {
+        use hermetic_engine::{MASTER_KEY_ID, SecretServiceStore, SecretStore, SecretStoreError};
+        use secret_service::{EncryptionType, blocking::SecretService};
+
+        service.0.kill().unwrap();
+        service.0.wait().unwrap();
+        SecretServiceStore.delete(MASTER_KEY_ID).unwrap();
+        let try_restart = || {
+            Command::new(env!("CARGO_BIN_EXE_operator-bridge"))
+                .arg(temporary.path().join("hermetic.sqlite3"))
+                .arg(temporary.path().join("captures"))
+                .output()
+                .unwrap()
+        };
+        let missing = try_restart();
+        assert!(!missing.status.success());
+        assert!(String::from_utf8_lossy(&missing.stderr).contains("secure-store item is missing"));
+        assert_eq!(
+            SecretServiceStore.get(MASTER_KEY_ID),
+            Err(SecretStoreError::Missing)
+        );
+
+        let keyring = SecretService::connect(EncryptionType::Dh).unwrap();
+        keyring.get_default_collection().unwrap().lock().unwrap();
+        let locked = try_restart();
+        assert!(!locked.status.success());
+        assert!(
+            String::from_utf8_lossy(&locked.stderr).contains("secure-store collection is locked")
+        );
+    }
 }
 
 #[test]
@@ -784,7 +840,7 @@ fn socket_effect_receipts_survive_lost_replies_and_restarts() {
 
 #[cfg(target_os = "linux")]
 #[test]
-fn linux_bridge_requires_explicit_fixture_mode_and_private_paths() {
+fn linux_bridge_requires_secure_store_and_private_paths() {
     let temporary = tempfile::Builder::new()
         .permissions(std::fs::Permissions::from_mode(0o700))
         .tempdir()
@@ -807,11 +863,6 @@ fn linux_bridge_requires_explicit_fixture_mode_and_private_paths() {
             .arg(&credential);
         command
     };
-    let output = bridge().output().unwrap();
-    assert!(!output.status.success());
-    assert!(String::from_utf8_lossy(&output.stderr).contains("requires --fake-secrets"));
-    assert!(!database.exists());
-
     let output = bridge().arg("--fake-secrets").output().unwrap();
     assert!(!output.status.success());
     assert!(
@@ -822,6 +873,21 @@ fn linux_bridge_requires_explicit_fixture_mode_and_private_paths() {
     assert!(!socket.exists());
 
     std::fs::set_permissions(&socket_dir, std::fs::Permissions::from_mode(0o700)).unwrap();
+    let unavailable = bridge()
+        .env(
+            "DBUS_SESSION_BUS_ADDRESS",
+            format!(
+                "unix:path={}",
+                temporary.path().join("missing-bus").display()
+            ),
+        )
+        .output()
+        .unwrap();
+    assert!(!unavailable.status.success());
+    assert!(String::from_utf8_lossy(&unavailable.stderr).contains("secure store is unavailable"));
+    assert!(!credential.exists());
+    assert!(!socket.exists());
+
     let mut service = Service(
         bridge()
             .arg("--fake-secrets")
