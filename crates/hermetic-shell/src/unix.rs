@@ -29,7 +29,15 @@ const CONTROL_FD: RawFd = 9;
 const MAX_CONTROL_HEADER: usize = 256;
 const MAX_CWD: usize = 16 * 1024;
 const MAX_HUMAN_WRITE: usize = 1024 * 1024;
+#[cfg(target_os = "macos")]
 pub const HOST_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/opt/homebrew/bin:/opt/homebrew/sbin:/usr/local/bin:/usr/local/sbin";
+#[cfg(target_os = "linux")]
+pub const HOST_PATH: &str = "/usr/bin:/bin:/usr/sbin:/sbin:/usr/local/bin:/usr/local/sbin";
+
+#[cfg(target_os = "macos")]
+const HOST_LOCALE: &str = "en_US.UTF-8";
+#[cfg(target_os = "linux")]
+const HOST_LOCALE: &str = "C.UTF-8";
 const BASELINE_NAMES: &[&str] = &[
     "HOME",
     "PATH",
@@ -52,7 +60,7 @@ struct AccountIdentity {
 fn account_identity() -> io::Result<AccountIdentity> {
     let mut entry = std::mem::MaybeUninit::<libc::passwd>::uninit();
     let mut result = std::ptr::null_mut();
-    let mut buffer = vec![0_i8; 16 * 1024];
+    let mut buffer = vec![0 as libc::c_char; 16 * 1024];
     // SAFETY: all pointers reference writable storage for the duration of the reentrant lookup.
     let status = unsafe {
         libc::getpwuid_r(
@@ -552,8 +560,8 @@ fn spawn_bash(
         CString::new("SHELL=/bin/bash").unwrap(),
         CString::new(format!("TMPDIR={}/", temporary.display())).unwrap(),
         CString::new("TERM=xterm-256color").unwrap(),
-        CString::new("LANG=en_US.UTF-8").unwrap(),
-        CString::new("LC_ALL=en_US.UTF-8").unwrap(),
+        CString::new(format!("LANG={HOST_LOCALE}")).unwrap(),
+        CString::new(format!("LC_ALL={HOST_LOCALE}")).unwrap(),
         CString::new("HISTFILE=/dev/null").unwrap(),
         CString::new("BASH_SILENCE_DEPRECATION_WARNING=1").unwrap(),
     ];
@@ -571,19 +579,26 @@ fn spawn_bash(
     let mut envp: Vec<_> = env_values.iter().map(|value| value.as_ptr()).collect();
     envp.push(std::ptr::null());
     let mut master = -1;
-    let mut window = libc::winsize {
+    let window = libc::winsize {
         ws_row: 24,
         ws_col: 80,
         ws_xpixel: 0,
         ws_ypixel: 0,
     };
+    // libc exposes a mutable window-size pointer on macOS and a const pointer on Linux.
+    #[cfg(target_os = "macos")]
+    let mut window = window;
+    #[cfg(target_os = "macos")]
+    let window = &mut window;
+    #[cfg(target_os = "linux")]
+    let window = &window;
     // SAFETY: arguments reference initialized storage and forkpty populates master in the parent.
     let pid = unsafe {
         libc::forkpty(
             &mut master,
             std::ptr::null_mut(),
             std::ptr::null_mut(),
-            &mut window,
+            window,
         )
     };
     if pid < 0 {

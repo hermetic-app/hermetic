@@ -1,4 +1,4 @@
-#![cfg(target_os = "macos")]
+#![cfg(any(target_os = "macos", target_os = "linux"))]
 
 use hermetic_shell::{ControllerError, Event, ShellContext, ShellController, UnknownReason};
 use std::fs;

@@ -46,7 +46,7 @@ cd ../..
 
 For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. For a CI-buildable drag-to-Applications DMG, use `./scripts/package-tauri-macos-dmg.sh` on a macOS runner. See the [Tauri app guide](apps/tauri/README.md) for the exact fixture, packaging, and verification workflow. These local artifacts are not signed public releases.
 
-Run portable Rust checks independently with `make check-portable`. Tauri frontend checks are `npm run format:check` and `npm run build` from `apps/tauri`; the Tauri Rust shell check is `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`.
+Tauri frontend checks are `npm run format:check` and `npm run build` from `apps/tauri`; the Tauri Rust shell check is `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked`.
 
 Pair an MCP client in Tauri's **MCP clients** view by entering an installation name and choosing any existing-project grants. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Authorized clients can resolve explicit project IDs with `get_project`.
 
@@ -86,7 +86,7 @@ Use **Management → Retention** to configure application-wide age/quota/per-run
 - **Results remain withheld:** project access is not disclosure authority. The operator must preview and release a fixed snapshot to the exact paired client.
 - **Cleanup did not reclaim expected disk space:** deletion is logical and estimates are conservative; SQLite/WAL pages, SSD behavior, caches, and backups may retain bytes.
 
-For the historical AppKit packaging evidence, use the [Stage 08 report](docs/validation/stage-08-release-candidate.md). Current Tauri packaging evidence is in the [unsigned ZIP report](docs/validation/tauri-unsigned-zip.md). Future platform work is bounded in [portability notes](docs/portability.md); Linux and Windows builds do not exist yet.
+For the historical AppKit packaging evidence, use the [Stage 08 report](docs/validation/stage-08-release-candidate.md). See the [unsigned ZIP report](docs/validation/tauri-unsigned-zip.md) and [DMG validation](docs/validation/tauri-dmg-packaging.md) for current Tauri packaging evidence.
 
 ## Shared service and Tauri frontend
 
@@ -96,42 +96,15 @@ The [macOS Tauri prototype](apps/tauri/README.md) provides React navigation, imm
 
 The earlier [terminal-only TUI direction](docs/future/hermetic-tui.md) remains exploratory. It is outside the current Tauri release plan.
 
-Run the paired agent checks independently:
+## Rust checks
+
+Run the portable and real-PTY checks on macOS or Ubuntu 24.04 arm64. These targets use the pinned Rust toolchain, a native C toolchain for bundled SQLite, and `/bin/bash`.
 
 ```sh
-make check-agent
+make check-portable check-shell
 ```
 
-Run all implemented checks:
-
-```sh
-make check
-```
-
-Run the Stage 01 real-PTY checks on macOS:
-
-```sh
-make check-shell
-cargo run --locked --package hermetic-shell --example validate
-```
-
-Run the Stage 04 operator-engine and secure-capture checks on macOS:
-
-```sh
-make check-engine
-```
-
-Build and manually exercise the disposable terminal renderer:
-
-```sh
-make setup-terminal-prototype
-make build-terminal-prototype
-make run-terminal-prototype
-```
-
-The setup target clones SwiftTerm at the exact tested commit and applies the committed one-line adapter patch. The build emits an unsigned local `.app` under ignored prototype build output. The Demo, Restore, Pager, Manual input, Resume, and Interrupt controls exercise the Stage 01 boundary; this harness must not be treated as production UI.
-
-`make format` rewrites Rust and Swift sources; `make check-format` only verifies formatting. The Stage 00 macOS harness sends a non-executing foundation probe through the C ABI. The Stage 01 shell harness executes only the committed harmless fixtures or text deliberately entered into the local prototype.
+On macOS, run `make check` for the combined Rust checks, including the operator engine, secure capture, agent API, and MCP bridge. To run those suites separately, use `make check-engine check-agent`. See the [Tauri app guide](apps/tauri/README.md) for desktop validation and the [portability notes](docs/portability.md#linux) for the Linux backend status.
 
 ## Execution and data boundaries
 

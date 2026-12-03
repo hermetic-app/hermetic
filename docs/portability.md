@@ -1,10 +1,14 @@
 # Portability boundaries and future adapters
 
-Hermetic has an unsigned local macOS Tauri candidate; it has no public release or validated Linux/Windows build. [ADR 0034](decisions/0034-tauri-only-operator-app.md) makes Tauri the sole operator desktop app on every supported platform. The Swift/AppKit candidate is deprecated historical work. Portable Rust owns runbook parsing/versioning/diffs, approvals, immutable execution evidence, disclosure/retention policy, storage contracts, and the MCP-facing authorization model. Native/process capabilities remain adapters.
+Hermetic has an unsigned local macOS Tauri candidate; it has no public release or validated Linux or Windows desktop build. [ADR 0034](decisions/0034-tauri-only-operator-app.md) makes Tauri the sole operator desktop app on every supported platform. The Swift/AppKit candidate is deprecated historical work. Portable Rust owns runbook parsing/versioning/diffs, approvals, immutable execution evidence, disclosure/retention policy, storage contracts, and the MCP-facing authorization model. Native/process capabilities remain adapters.
 
 ## Linux
 
-A Linux port needs a Unix PTY/process-group shell controller with the same explicit completion channel; the Tauri/xterm.js terminal view; a secure-store adapter such as Secret Service with well-defined locked/denied/unavailable states; owner-only runtime socket and credential paths; native packaging; and target validation. Distribution must choose supported shells and reject incompatible runbooks rather than translate them.
+The Rust shell controller runs on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and Bash 5.2.21. It shares the macOS controller, including its separate Bash completion channel, serialized input gate, and foreground process-group signalling. On Linux the controlled child environment uses `C.UTF-8` and a baseline PATH without Homebrew directories.
+
+`make check-shell` passed Clippy, one step-integrity test, and all 16 real-PTY tests. The suite covers 26 exact sourced Bash blocks, persistent and isolated shell state, resize, interrupt and escalation, unknown outcomes on shell or control-channel loss, and manual-input gating. `make check-portable` passed Clippy and 20 core/FFI tests. Both checks run without Swift or Xcode.
+
+The next milestone is an isolated Linux operator service with synthetic credentials. It needs Linux startup and peer-identity handling, owner-only runtime socket and credential paths, and execution, capture, and recovery integration tests. A production build also needs a secure-store adapter such as Secret Service with defined locked, denied, and unavailable behavior, per-user supervision, Tauri/xterm.js integration, and native packaging. Linux rendering, other distributions and architectures, and full acceptance remain unverified. Distribution must choose supported shells and reject incompatible runbooks.
 
 Risks include terminal/locale variance, Secret Service availability in headless sessions, filesystem permission defaults, desktop packaging fragmentation, process-group behavior, and renderer/input/accessibility differences.
 

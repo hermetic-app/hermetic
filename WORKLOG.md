@@ -5324,3 +5324,41 @@ Verification:
 Limitations/blockers: project visibility remains client-grant scoped, so the instruction distinguishes an exact authorized-name miss from an uncertain lookup. Tool schemas and descriptions remain unchanged.
 
 Next action: no further work required for this increment.
+
+### LINUX-PTY-001 — 2026-12-03T04:55:16Z — Linux shell controller
+
+Objective: start the Linux port by adapting the existing controller and exercising its real-PTY regression suite on Ubuntu aarch64.
+
+Status: complete for the PTY increment. The Linux application port is partial.
+
+Scope: reuse the controller and explicit Bash completion channel from Stage 01. Establish a Rust-only validation path before enabling the operator engine, secure store, or desktop frontend on Linux.
+
+Decisions and changes:
+
+- Moved the existing shell implementation to `crates/hermetic-shell/src/unix.rs` and enabled it on macOS and Linux. Used native `libc::c_char` for the account buffer and matched each target's `forkpty` signature. Linux uses `C.UTF-8` and a default PATH without Homebrew directories.
+- Enabled the existing real-PTY integration suite on Linux. Split Rust-only format checks in the Makefile so portable and shell validation can run without Apple tools.
+- Documented the development commands and tested scope in the README and [portability notes](docs/portability.md#linux).
+
+Verification on Ubuntu 24.04.4 LTS arm64 with Rust 1.100.1 and Bash 5.2.21:
+
+| Command | Outcome |
+| --- | --- |
+| `make check-shell` | Rust format and Clippy passed. All 16 real-PTY integration tests and the step-integrity test passed. |
+| `make check-portable` | Rust format and Clippy passed. All 20 core and FFI tests passed. |
+| `git diff --check` | Passed. |
+
+Limitations: macOS checks were not rerun on this Linux host. Linux evidence covers the shared shell and portable crates on this target. It does not cover operator approvals, secure storage, capture and recovery integration, renderer behavior, packaging, or full product acceptance.
+
+Next action: bring up an isolated Linux operator service using synthetic credentials, verify private runtime paths and Unix peer credentials, and run the engine and operator-socket suites against the Linux PTY.
+
+### LINUX-PTY-002 — 2026-12-03T06:36:57Z — reconcile Linux work with Tauri-only guidance
+
+Objective: resolve the README and portability conflicts, preserve macOS Tauri packaging guidance, and remove frozen AppKit validation from active Rust checks.
+
+Status: complete.
+
+Changes: reconciled `README.md` and `docs/portability.md` using ADR 0034, preserving the current Tauri ZIP/DMG instructions and the Ubuntu PTY results. In `Makefile`, engine and agent checks now use the Rust formatting prerequisite, and the combined Rust check drops the AppKit smoke prerequisite. The standalone historical AppKit targets remain available. No product code changed in this reconciliation.
+
+Verification on Ubuntu 24.04 arm64: `make check-shell check-portable` passed formatting, Clippy, and 37 tests. `make -n check` listed Rust formatting, Clippy, and tests for the portable, shell, engine, and agent groups. macOS engine and agent runtime checks and the DMG build were not rerun on this Linux host.
+
+Next action: the isolated Linux operator-service milestone remains as recorded in LINUX-PTY-001.

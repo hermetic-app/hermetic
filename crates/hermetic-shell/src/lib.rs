@@ -4,13 +4,11 @@
 //! Bash reports readiness and step completion on a separate control socket; PTY
 //! text is never interpreted as a completion signal.
 
-#![cfg_attr(not(target_os = "macos"), allow(dead_code))]
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+mod unix;
 
-#[cfg(target_os = "macos")]
-mod macos;
+#[cfg(any(target_os = "macos", target_os = "linux"))]
+pub use unix::*;
 
-#[cfg(target_os = "macos")]
-pub use macos::*;
-
-#[cfg(not(target_os = "macos"))]
-compile_error!("the Stage 01 real-PTY prototype currently supports macOS only");
+#[cfg(not(any(target_os = "macos", target_os = "linux")))]
+compile_error!("the Stage 01 real-PTY prototype currently supports macOS and Linux");
