@@ -188,22 +188,7 @@ export function RunControls({
   }
 
   return (
-    <section className="run-controls" aria-label="Run controls">
-      <div className="run-controls-heading">
-        <strong>Operator controls</strong>
-        <span>
-          Revision {run.revision} · {run.controller_readiness.replaceAll("_", " ")}
-        </span>
-      </div>
-      <p className="run-controls-state">
-        {["finished", "interrupted"].includes(run.lifecycle)
-          ? `Run ${run.lifecycle}`
-          : run.manual_enabled
-            ? "Manual input enabled · off script"
-            : pausedManual
-              ? "Manual input off · explicit resume required"
-              : run.advancement.replaceAll("_", " ")}
-      </p>
+    <div className="run-controls" role="group" aria-label="Live terminal controls">
       {pending && (
         <div className="observation-alert">
           <strong>{pending.label} has an unresolved request.</strong>{" "}
@@ -240,9 +225,7 @@ export function RunControls({
         Enable off-script keyboard and paste input
       </label>
       <p className="run-controls-help">
-        The service controls the gate. Turning it off pauses advancement until you choose Continue
-        automated run. The terminal sends only direct keyboard and paste input through the
-        human-input path.
+        Enabling off-script input pauses advancement until you choose "Continue automated run".
       </p>
       {run.advancement === "paused_unknown" && canResume && (
         <p className="run-controls-help">
@@ -366,6 +349,6 @@ export function RunControls({
           </div>
         </div>
       )}
-    </section>
+    </div>
   );
 }

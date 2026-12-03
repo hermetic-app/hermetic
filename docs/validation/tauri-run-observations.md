@@ -1,5 +1,11 @@
 # Tauri read-only run observations validation
 
+## Active terminal controls placement — 3 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+The packaged fixture opened an active run. In the Active view's accessibility tree, the live terminal preceded a **Live terminal controls** group containing the off-script keyboard checkbox and Finish run button. The old **Operator controls** heading was absent. The same RunControls effect and confirmation handlers are used, and Run History still omits controls. The first fixture's screenshot request timed out in the computer-use service while the terminal was loading. A second packaged disposable fixture loaded fully and its screenshot showed the controls as an attached footer directly below the terminal, with Event timeline beneath the combined panel. Both fixtures exited cleanly and removed their temporary runtimes. No control action was sent.
+
 Date: 26 November 2026. Host: arm64 macOS development machine. A disposable fake-secret runtime under `/private/tmp` was used; no normal Hermetic database or Keychain item was accessed.
 
 | Procedure | Result |

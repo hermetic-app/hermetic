@@ -190,8 +190,8 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
       </div>
       <div className="terminal-footnote">
         80 × 24 grid matches the controller's initial PTY size · best-effort masked live output ·
-        direct keyboard and paste use the human-input gate · terminal-generated protocol replies and
-        links are disabled · closing this view does not affect the run
+        terminal-generated protocol replies and links are disabled · closing this view does not
+        affect the run
       </div>
     </section>
   );

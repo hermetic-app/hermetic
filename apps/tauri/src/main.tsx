@@ -328,21 +328,20 @@ function RunObservations({
             until reconnection.
           </div>
         )}
-        {snapshot && showOperatorControls && (
-          <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
-        )}
         {showOperatorControls && snapshot?.run.finished_at === null && (
-          <React.Suspense fallback={<div className="observation-note">Loading live terminal…</div>}>
-            <TerminalView
-              runId={runId}
-              inputEnabled={
-                showOperatorControls &&
-                snapshot.run.lifecycle === "active" &&
-                snapshot.run.manual_enabled &&
-                !connection
-              }
-            />
-          </React.Suspense>
+          <div className="active-terminal-panel">
+            <React.Suspense
+              fallback={<div className="observation-note">Loading live terminal…</div>}
+            >
+              <TerminalView
+                runId={runId}
+                inputEnabled={
+                  snapshot.run.lifecycle === "active" && snapshot.run.manual_enabled && !connection
+                }
+              />
+            </React.Suspense>
+            <RunControls run={snapshot.run} attempts={snapshot.attempts} offline={!!connection} />
+          </div>
         )}
         {snapshot?.run.finished_at && (
           <div className="observation-note">

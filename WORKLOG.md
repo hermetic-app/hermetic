@@ -132,8 +132,21 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-76 | Move the selected-step summary to the inspector and the approval action below the step list. | Complete in local bundle and disposable UI | TAURI-076 and [Steps validation](docs/validation/tauri-steps-workflow.md#selection-summary-and-approval-placement--2-december-2026). |
 | TAURI-77 | Move the selected run's immutable settings into the right inspector without repeating version ID. | Complete in local bundle and disposable UI | TAURI-077 and [Steps validation](docs/validation/tauri-steps-workflow.md#selected-run-settings-in-the-inspector--2-december-2026). |
 | TAURI-78 | Remove the duplicate active-run banner from Steps while retaining the run list. | Complete in local bundle and disposable UI | TAURI-078 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-banner-removal--2-december-2026). |
+| TAURI-79 | Put the manual-input gate and run actions directly below the Active terminal. | Complete in local bundle and disposable UI | TAURI-079 and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026). |
 
 ## Change entries
+
+### TAURI-079 — 2026-12-03T00:27:25Z — Inline Active terminal controls
+
+Objective: remove the separate Operator controls card and place its manual-input gate and actions directly below the live terminal on Active.
+
+Status: complete in the local bundle and disposable UI.
+
+Planned scope: reorder the existing RunControls below TerminalView, visually attach them as a terminal footer, remove the duplicate controls heading and status text, preserve pending-effect handling, help, confirmation, and action gates, then format, build, and inspect a packaged disposable Active view.
+
+Actual changes: `apps/tauri/src/main.tsx` places the existing RunControls directly after TerminalView inside a shared Active terminal wrapper. `run-controls.tsx` removes the redundant Operator controls heading and status line while retaining the manual-input checkbox, action buttons, pending request recovery, help, and confirmation behavior. `run-controls.css` attaches the controls as a footer to the terminal card. The Tauri README and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026) describe the placement. No Rust service or control effect payload changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In packaged disposable result fixtures, Active exposed the live terminal followed by a Live terminal controls group with the off-script keyboard checkbox and Finish run button; the Operator controls heading was absent. The first screenshot request timed out while the terminal loaded. A second fixture loaded fully, and its screenshot showed the controls attached immediately below the terminal with Event timeline beneath. Both fixtures exited cleanly. No control action was dispatched. The bundle remains unsigned; signing and clean-target validation remain release gates.
 
 ### TAURI-078 — 2026-12-02T14:25:47Z — Remove duplicate active-run banner
 
