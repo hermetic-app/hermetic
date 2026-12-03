@@ -3,9 +3,9 @@ set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 desktop=$(realpath -e -- "${1:-$repository_root/apps/tauri/src-tauri/target/debug/hermetic-desktop}")
-bridge=$(dirname "$desktop")/operator-bridge
+bridge=$(dirname "$desktop")/hermetic-operator-bridge
 if [ ! -x "$desktop" ] || [ ! -x "$bridge" ]; then
-    echo "the built Tauri executable and its operator-bridge sibling are required" >&2
+    echo "the built Tauri executable and its Hermetic operator bridge sibling are required" >&2
     exit 1
 fi
 : "${XDG_RUNTIME_DIR:?A systemd user runtime directory is required}"

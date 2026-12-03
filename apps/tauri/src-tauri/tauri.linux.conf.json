@@ -1,0 +1,15 @@
+{
+  "bundle": {
+    "category": "Utility",
+    "shortDescription": "Review and run Markdown runbooks",
+    "longDescription": "Review versioned runbooks, approve shell execution, and inspect retained results in a local operator desktop app.",
+    "externalBin": ["binaries/hermetic-operator-bridge", "binaries/hermetic-mcp"],
+    "linux": {
+      "deb": {
+        "depends": ["bash", "dbus-user-session", "libc6 (>= 2.39)", "systemd (>= 254)"],
+        "recommends": ["gnome-keyring"],
+        "section": "utils"
+      }
+    }
+  }
+}

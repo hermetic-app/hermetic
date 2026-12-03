@@ -32,6 +32,10 @@ The sidebar keeps Projects, Sessions, Runbooks, and a Project settings section w
 
 The macOS bundle uses the same icon as the AppKit app, generated from `apps/macos/Assets/HermeticIcon-paper-master.png`. After changing that master, run `./scripts/sync-tauri-icon.sh` from the repository root to regenerate the Tauri `.icns` and RGBA PNG. This regeneration command requires macOS `sips` and ImageMagick; normal builds use the checked-in assets.
 
+## Linux Debian package
+
+The Ubuntu 24.04 arm64 unsigned candidate includes the desktop entry and both Rust sidecars. See the [Debian package build and installation checks](../../docs/validation/linux-tauri-deb.md).
+
 ## Linux development fixture
 
 The Ubuntu arm64 desktop uses the systemd-supervised operator bridge and the session Secret Service. Follow the [Linux build and validation instructions](../../docs/validation/linux-tauri-desktop.md) to run the unpackaged executable against an isolated keyring and seeded runbook.

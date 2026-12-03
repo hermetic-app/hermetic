@@ -5475,3 +5475,34 @@ Verification on Ubuntu 24.04.4 LTS arm64, WebKitGTK 2.52.6, systemd 255.4, and G
 Limitations: this was an unpackaged development executable under Xvfb. Wayland, macOS regression checks, managed Linux upgrades, clean-target installs, and the complete acceptance matrix remain unverified.
 
 Next action: build and verify a native Linux package on the supported target, including its sidecars, desktop launch, and association with the per-user service.
+
+### LINUX-DEB-001 — 2026-12-03T07:53:02Z — native Linux package
+
+Objective: build an Ubuntu arm64 Debian package, inspect its runtime dependencies and payload, and launch it from an isolated installation with its packaged sidecars and systemd user service.
+
+Status: complete for the local unsigned Ubuntu arm64 Debian candidate.
+
+Scope: an unsigned local package candidate and target validation. Publication, other distributions, and managed upgrades are separate work.
+
+Changes and decisions:
+
+- Used Tauri's native Debian bundler with Linux-only package metadata. The CLI tools require systemd 254 or later, and the executable symbol tables show a glibc 2.39 floor. The package declares both floors and recommends GNOME Keyring.
+- Named the Linux bridge `hermetic-operator-bridge` in the package and development build, alongside `hermetic-desktop` and `hermetic-mcp`. This gives the globally installed helpers Hermetic-specific filenames.
+- Added paired build and verification scripts. They emit and check a SHA-256 file, inspect Debian metadata and native executable architecture and modes, validate the desktop entry and icon, and reject binaries with a glibc ABI requirement above the package's declared floor.
+
+Verification on Ubuntu 24.04.4 LTS arm64:
+
+| Command or procedure | Result |
+| --- | --- |
+| `./scripts/package-tauri-linux-deb.sh` and `./scripts/verify-tauri-linux-deb.sh .build/tauri-release/Hermetic_0.1.0_arm64.deb` | Passed including checksum verification. |
+| `apt-get -s install` on the staged package and `dpkg --root` unpack into an empty temporary package database | Passed. Unpacked executables had root ownership and mode 0755. |
+| Launch installed `Hermetic.desktop` with `gio launch` under Xvfb using an isolated keyring and empty XDG data root | Passed. The app connected to the systemd user service. The running bridge bytes matched the installed sidecar. |
+| Pair from the installed app and use its configured, root-owned MCP executable | Passed. Initialization and the empty paged project list were returned successfully. |
+| Build with `--debug --no-bundle` and run `./scripts/run-tauri-linux-fixture.sh` | Passed. The developer fixture still connected and cleaned up after the sidecar rename. |
+| Purge isolated dpkg root, shell syntax, Tauri Rust formatting, and `git diff --check` | Passed. No package remained in the host package database and no temporary Hermetic unit was left running. |
+
+Artifact: `.build/tauri-release/Hermetic_0.1.0_arm64.deb`, SHA-256 `022abfc4b652a703577267847a7b06b03475e2f3e226530b6f5cc3dfefe92e0e`. See [Debian package validation](docs/validation/linux-tauri-deb.md).
+
+Limitations: the isolated package root used the development host's system libraries and user manager. The candidate is unsigned. A separate clean-system APT install, other architectures, Wayland, and managed package upgrades were not exercised.
+
+Next action: validate installation and the operator acceptance workflow on a separate Ubuntu 24.04 arm64 system.

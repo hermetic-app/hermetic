@@ -26,11 +26,15 @@ pub fn ensure_service_managed_for_operator(
 }
 
 fn bundled_helper() -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    let helper_name = "operator-bridge";
+    #[cfg(target_os = "linux")]
+    let helper_name = "hermetic-operator-bridge";
     let executable = std::env::current_exe().map_err(|_| "Tauri executable is unavailable")?;
     Ok(executable
         .parent()
         .ok_or("Tauri executable has no parent")?
-        .join("operator-bridge"))
+        .join(helper_name))
 }
 
 #[cfg(target_os = "linux")]
