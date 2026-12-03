@@ -1,0 +1,17 @@
+<svg xmlns="http://www.w3.org/2000/svg" width="720" height="460" viewBox="0 0 720 460">
+  <rect width="720" height="460" fill="#15231b"/>
+  <rect x="0" y="155" width="720" height="255" fill="#1b2b20"/>
+  <line x1="0" y1="154" x2="720" y2="154" stroke="#6a9470" stroke-opacity="0.21"/>
+  <line x1="0" y1="409" x2="720" y2="409" stroke="#6a9470" stroke-opacity="0.21"/>
+  <rect x="29" y="24" width="38" height="2" fill="#9dcc9f"/>
+  <rect x="29" y="24" width="2" height="38" fill="#9dcc9f"/>
+  <text x="85" y="53" fill="#edf4e8" font-family="Georgia, serif" font-size="29" letter-spacing="1">Hermetic</text>
+  <text x="30" y="103" fill="#a9c2aa" font-family="Arial, sans-serif" font-size="14">Install the operator app</text>
+  <text x="30" y="131" fill="#78947d" font-family="Arial, sans-serif" font-size="12">Drag Hermetic to Applications</text>
+  <circle cx="182" cy="277" r="107" fill="#a9c4aa" stroke="#d6e8d2" stroke-opacity="0.65" stroke-width="2"/>
+  <circle cx="542" cy="277" r="107" fill="#a9c4aa" stroke="#d6e8d2" stroke-opacity="0.65" stroke-width="2"/>
+  <rect x="299" y="275" width="101" height="4" rx="2" fill="#a2d4a8"/>
+  <polygon points="393,262 411,277 393,292" fill="#a2d4a8"/>
+  <text x="33" y="437" fill="#77917b" font-family="Arial, sans-serif" font-size="11">HUMAN-SUPERVISED RUNBOOKS</text>
+  <text x="687" y="437" fill="#77917b" font-family="Arial, sans-serif" font-size="11" text-anchor="end">macOS</text>
+</svg>

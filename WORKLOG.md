@@ -135,8 +135,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-78 | Remove the duplicate active-run banner from Steps while retaining the run list. | Complete in local bundle and disposable UI | TAURI-078 and [Steps validation](docs/validation/tauri-steps-workflow.md#active-run-banner-removal--2-december-2026). |
 | TAURI-79 | Put the manual-input gate and run actions directly below the Active terminal. | Complete in local bundle and disposable UI | TAURI-079 and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026). |
 | TAURI-80 | Name the Tauri macOS product and bundle Hermetic without prototype branding. | Complete in local bundle and unsigned ZIP | TAURI-080 and [ZIP validation](docs/validation/tauri-unsigned-zip.md#hermetic-bundle-identity--3-december-2026). |
+| TAURI-81 | Package the Tauri macOS app in a CI-buildable DMG with a branded drag-to-Applications layout. | Complete for unsigned local arm64 DMG | TAURI-081 and [DMG validation](docs/validation/tauri-dmg-packaging.md). |
 
 ## Change entries
+
+### TAURI-081 — 2026-12-03T05:58:30Z — CI macOS DMG packaging
+
+Objective: create a repeatable CI script that builds a macOS DMG containing `Hermetic.app`, an Applications shortcut, and a Hermetic-themed drag-to-Applications background.
+
+Status: complete for an unsigned local arm64 DMG, 2026-12-03T06:15:23Z.
+
+Planned scope: generate and commit the background/layout assets, add headless DMG build and verification scripts, document use and release limits, then build and inspect an unsigned local DMG. Keep signing and notarization as separate release gates.
+
+Decision: use a checked-in PNG and Finder `.DS_Store` template so the CI packaging command needs no GUI session or image-rendering dependency. Keep the SVG as editable artwork source. Package only the Tauri `Hermetic.app` with a symlink to `/Applications`; permit `--app` for a separately prepared app and `--output-dir` for CI artifacts. The script does not claim or perform signing, notarization, or publication.
+
+Actual changes: `apps/tauri/dmg/background.svg`, `background.png`, and `layout.dsstore` provide the dark green Hermetic design and saved window layout. `scripts/package-tauri-macos-dmg.sh` installs pinned frontend dependencies, builds the Tauri app, creates the compressed HFS+ image, and writes checksum/manifest files; `scripts/verify-tauri-macos-dmg.sh` verifies image integrity and mounted contents. `README.md`, `apps/tauri/README.md`, and [DMG validation](docs/validation/tauri-dmg-packaging.md) document the CI command and evidence. No Rust engine, service, or UI workflow changed.
+
+Verification: `sh -n scripts/package-tauri-macos-dmg.sh scripts/verify-tauri-macos-dmg.sh` and `git diff --check` passed. The packaging-only `--app` path passed. The full `./scripts/package-tauri-macos-dmg.sh` path passed on arm64 macOS, including `npm ci`, TypeScript/Vite, Rust helpers, Tauri app, DMG creation, SHA-256, `hdiutil verify`, and mounted-content checks. Finder inspection of the final read-only image showed the 720×460 branded background, Hermetic.app, Applications target, and arrow in the saved window. The image was detached. Local `hdiutil` operations required execution outside the repository sandbox; a normal macOS CI runner needs disk-image access. Artifact: `.build/tauri-release/Hermetic-0.1.0-macos-arm64-20261203T061426Z.dmg`, SHA-256 `933c0e3601b011803063b8f01dafba3d7cf413efc640d3340b11fa5224ba3111`.
+
+Limitations and next action: the artifact is unsigned and unnotarized; no clean-account Gatekeeper test or other architecture/OS target test was run. Add signing/notarization/stapling to the release pipeline and validate the DMG on a clean supported target before public release.
 
 ### TAURI-080 — 2026-12-03T05:13:52Z — Hermetic Tauri bundle identity
 
