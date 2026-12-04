@@ -6,6 +6,8 @@ Steps presents preparation before the step list, with the approval action at the
 
 The Current source view colors Markdown structure and common Bash syntax inside fenced shell blocks. This is display-only; the stored Markdown, source hash, and Rust parser determine what is reviewed and executable. Changes from parent uses a unified diff; the first version has no parent to compare.
 
+For a project with no environments, the shared service creates one revisioned, empty **default** environment when Steps or Project settings → Environments first loads its choices. It adds no project variables, so a runbook that needs none can still be prepared with the normal explicit run settings and approval. Existing populated projects keep their environments.
+
 ## Review links
 
 MCP submissions return `hermetic://review/version/<version-id>`. Opening that URL in a system with the bundled app installed brings Hermetic forward, selects the version's project, session, and runbook, and shows **Source** for review. The shorter `hermetic:/review/version/<version-id>` form is also accepted. Links only navigate: the operator still must mark the immutable version reviewed, prepare a run, and approve its steps. An unavailable or malformed version shows an error in the app. On macOS, install `Hermetic.app` in `/Applications` to register the scheme; an unpackaged development executable does not register it. The bundled macOS cold and running-app paths are covered by [review-link validation](../../docs/validation/tauri-review-links.md). Linux package registration and URL delivery remain to be validated on Linux.

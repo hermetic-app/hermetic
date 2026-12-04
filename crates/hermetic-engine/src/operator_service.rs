@@ -681,10 +681,13 @@ impl Bridge {
                 Ok(json!(data))
             }
             Command::EnvironmentChoices { project_id } => {
-                value(self.environments()?.list(&project_id))
+                let mut service = self.environments()?;
+                service.ensure_default(&project_id).map_err(display)?;
+                value(service.list(&project_id))
             }
             Command::EnvironmentDescriptors { project_id } => {
-                let service = self.environments()?;
+                let mut service = self.environments()?;
+                service.ensure_default(&project_id).map_err(display)?;
                 let environments = service.list(&project_id).map_err(display)?;
                 let data = environments
                     .into_iter()

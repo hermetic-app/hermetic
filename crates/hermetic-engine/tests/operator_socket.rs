@@ -275,6 +275,70 @@ fn exercise_socket_service(fake: bool) {
     let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
+    let empty_project = call(
+        &socket,
+        &credential,
+        json!({"type": "create_project", "name": "empty environment fixture"}),
+    );
+    assert_eq!(empty_project["ok"], true, "{empty_project}");
+    let empty_project_id = &empty_project["data"]["id"];
+    let first_choices = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_choices", "project_id": empty_project_id}),
+    );
+    assert_eq!(first_choices["ok"], true, "{first_choices}");
+    assert_eq!(first_choices["data"].as_array().unwrap().len(), 1);
+    assert_eq!(first_choices["data"][0]["name"], "default");
+    let default_revision_id = first_choices["data"][0]["current_revision_id"]
+        .as_str()
+        .unwrap()
+        .to_owned();
+    let descriptors = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_descriptors", "project_id": empty_project_id}),
+    );
+    assert_eq!(descriptors["ok"], true, "{descriptors}");
+    assert_eq!(descriptors["data"][0]["variables"], json!([]));
+    assert_eq!(
+        descriptors["data"][0]["environment"]["current_revision_id"],
+        default_revision_id
+    );
+    let repeated_choices = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_choices", "project_id": empty_project_id}),
+    );
+    assert_eq!(repeated_choices["data"], first_choices["data"]);
+    let descriptor_project = call(
+        &socket,
+        &credential,
+        json!({"type": "create_project", "name": "descriptor-first fixture"}),
+    );
+    assert_eq!(descriptor_project["ok"], true, "{descriptor_project}");
+    let descriptor_project_id = &descriptor_project["data"]["id"];
+    let first_descriptors = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_descriptors", "project_id": descriptor_project_id}),
+    );
+    assert_eq!(first_descriptors["ok"], true, "{first_descriptors}");
+    assert_eq!(first_descriptors["data"].as_array().unwrap().len(), 1);
+    assert_eq!(
+        first_descriptors["data"][0]["environment"]["name"],
+        "default"
+    );
+    assert_eq!(first_descriptors["data"][0]["variables"], json!([]));
+    let descriptor_choices = call(
+        &socket,
+        &credential,
+        json!({"type": "environment_choices", "project_id": descriptor_project_id}),
+    );
+    assert_eq!(
+        descriptor_choices["data"][0]["current_revision_id"],
+        first_descriptors["data"][0]["environment"]["current_revision_id"]
+    );
     let paired = call(
         &socket,
         &credential,
@@ -324,6 +388,7 @@ fn exercise_socket_service(fake: bool) {
         json!({"type": "environment_choices", "project_id": ids["project_id"]}),
     );
     assert_eq!(choices["ok"], true, "{choices}");
+    assert_eq!(choices["data"].as_array().unwrap().len(), 1);
     assert_eq!(
         choices["data"][0]["current_revision_id"],
         ids["environment_revision_id"]

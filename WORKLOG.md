@@ -142,8 +142,23 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-84 | Remove routine manual-input toggle notifications from Active controls. | Complete in local bundle and disposable UI | TAURI-084 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-manual-input-toggles--4-december-2026). |
 | TAURI-85 | Remove routine Continue and Finish notices from Active controls. | Complete in local bundle and disposable UI | TAURI-085 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-continue-and-finish--4-december-2026). |
 | TAURI-86 | Refresh service-backed navigation before selecting a review link. | Complete in local bundle and disposable UI | TAURI-086 and [review-link validation](docs/validation/tauri-review-links.md#fresh-submission-in-an-already-open-app--4-december-2026). |
+| SERVICE-04 | Restore an empty default environment for new projects in Tauri operator reads. | Complete in shared service and local Tauri bundle | SERVICE-004 and [environment validation](docs/validation/tauri-environment-editing.md#empty-default-environment-in-tauri--4-december-2026). |
 
 ## Change entries
+
+### SERVICE-004 — 2026-12-04T11:47:52Z — Default environment for Tauri
+
+Objective: make a new project usable for scripts that need no custom variables by returning a revisioned empty `default` environment in the Tauri Steps and Environments views.
+
+Status: complete on local arm64 macOS, 2026-12-04T11:50:49Z.
+
+Planned scope: reuse the shared Rust `ensure_default` path for the two Tauri environment-list commands, keep existing populated projects untouched, add a service-socket regression check, and verify a disposable Tauri preparation view. This is a cross-platform service follow-up to the historical Stage 04 environment workflow; no new stage is starting.
+
+Decision and changes: `crates/hermetic-engine/src/operator_service.rs` now calls the existing `EnvironmentService::ensure_default` before serving `environment_choices` or `environment_descriptors`. That service creates an empty revisioned `default` only when the project has no environments; existing populated projects are unchanged. `crates/hermetic-engine/tests/operator_socket.rs` covers both request orders, repeated reads, zero variables, and the existing custom Demo environment. `apps/tauri/README.md` documents the user-visible behavior, and [environment validation](docs/validation/tauri-environment-editing.md#empty-default-environment-in-tauri--4-december-2026) records the checks. No frontend, schema, secure-store, or run-authority behavior changed.
+
+Verification: `cargo test --locked -p hermetic-engine --test operator_socket authenticated_service_survives_frontend_disconnect_and_polls_run`, `cargo test --locked -p hermetic-engine --test secure_capture default_environment_is_empty_revisioned_and_idempotent`, `cargo fmt --all --check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. In a packaged disposable result fixture, a newly created project showed `default` with zero variables and a current revision in Project settings → Environments. The fixture was stopped with exit 130 and removed its temporary runtime. The Steps request was verified by the service-socket test, not by opening a new runbook in that project.
+
+Limits and next action: this pass used fake secrets and one macOS host. The same shared Rust handler is used on Linux, but an installed Linux UI check was not run. Continue normal beta workflow validation; a fresh project with no custom environment now has a selectable default revision.
 
 ### TAURI-086 — 2026-12-04T11:34:05Z — Fresh review-link navigation
 
