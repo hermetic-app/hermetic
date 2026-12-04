@@ -84,6 +84,23 @@ fn setup(repository: &Repository) -> (String, String) {
 }
 
 #[test]
+fn navigation_revision_tracks_committed_submissions_once() {
+    let repository = Repository::open_in_memory().expect("repository");
+    assert_eq!(repository.navigation_revision().unwrap(), 0);
+    let (project_id, session_id) = setup(&repository);
+    assert_eq!(repository.navigation_revision().unwrap(), 2);
+
+    let request = new_request(&project_id, &session_id, "navigation-1", VALID_COMPLEX);
+    repository.submit_version(&request).expect("submit");
+    let submitted = repository.navigation_revision().unwrap();
+    assert!(submitted > 2);
+
+    // A replay returns its receipt without announcing another navigation change.
+    repository.submit_version(&request).expect("replay");
+    assert_eq!(repository.navigation_revision().unwrap(), submitted);
+}
+
+#[test]
 fn commonmark_stream_drives_nodes_and_exact_step_extraction() {
     let document = parse_runbook(VALID_COMPLEX, ParseLimits::default()).expect("valid fixture");
     assert!(document.is_valid());

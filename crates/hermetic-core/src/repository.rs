@@ -28,7 +28,8 @@ const MIGRATION_9: &str = include_str!("../migrations/0009_operator_effect_recei
 const MIGRATION_10: &str = include_str!("../migrations/0010_project_shell_settings.sql");
 const MIGRATION_11: &str = include_str!("../migrations/0011_project_result_settings.sql");
 const MIGRATION_12: &str = include_str!("../migrations/0012_global_disclosure_limit.sql");
-const SCHEMA_VERSION: i64 = 12;
+const MIGRATION_13: &str = include_str!("../migrations/0013_navigation_revision.sql");
+const SCHEMA_VERSION: i64 = 13;
 
 #[derive(Debug)]
 pub enum RepositoryError {
@@ -148,6 +149,16 @@ impl Repository {
         Self::from_connection(Connection::open_in_memory()?)
     }
 
+    /// Return the committed revision of project and runbook navigation metadata.
+    pub fn navigation_revision(&self) -> Result<u64, RepositoryError> {
+        let connection = self.lock()?;
+        Ok(connection.query_row(
+            "SELECT revision FROM navigation_revision WHERE id = 1",
+            [],
+            |row| row.get(0),
+        )?)
+    }
+
     fn from_connection(mut connection: Connection) -> Result<Self, RepositoryError> {
         connection.pragma_update(None, "foreign_keys", "ON")?;
         connection.busy_timeout(Duration::from_secs(5))?;
@@ -196,6 +207,9 @@ impl Repository {
             }
             if version < 12 {
                 transaction.execute_batch(MIGRATION_12)?;
+            }
+            if version < 13 {
+                transaction.execute_batch(MIGRATION_13)?;
             }
             transaction.pragma_update(None, "user_version", SCHEMA_VERSION)?;
             transaction.commit()?;

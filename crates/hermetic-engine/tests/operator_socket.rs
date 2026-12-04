@@ -272,7 +272,24 @@ fn exercise_socket_service(fake: bool) {
     assert_eq!(service_info["ok"], true);
     assert_eq!(service_info["data"]["protocol_version"], 2);
     assert_eq!(service_info["data"]["upgrade_contract_version"], 1);
-    let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
+    let revision = call(&socket, &credential, json!({"type": "navigation_revision"}));
+    assert_eq!(revision["ok"], true, "{revision}");
+    let before = revision["data"]["revision"].as_u64().unwrap();
+    let created = thread::scope(|scope| {
+        let waiting = scope.spawn(|| {
+            call(
+                &socket,
+                &credential,
+                json!({"type": "watch_navigation", "after_revision": before}),
+            )
+        });
+        let created = call(&socket, &credential, json!({"type": "bootstrap_demo"}));
+        let changed = waiting.join().unwrap();
+        assert_eq!(changed["ok"], true, "{changed}");
+        assert_eq!(changed["data"]["changed"], true);
+        assert!(changed["data"]["revision"].as_u64().unwrap() > before);
+        created
+    });
     assert_eq!(created["ok"], true, "{created}");
     let ids = &created["data"];
     let empty_project = call(

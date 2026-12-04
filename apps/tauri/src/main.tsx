@@ -82,6 +82,8 @@ type RunEvent = { sequence: number; kind: string; observed_at: string };
 type EventsPage = { run: Run; events: RunEvent[]; next_sequence: number; has_more: boolean };
 type ReadRequest =
   | { type: "projects" }
+  | { type: "navigation_revision" }
+  | { type: "watch_navigation"; after_revision: number }
   | { type: "sessions"; project_id: string }
   | { type: "runbooks"; session_id: string }
   | { type: "versions"; runbook_id: string }
@@ -461,6 +463,62 @@ function App() {
     | "clients"
     | "retention"
   >("source");
+
+  useEffect(() => {
+    let active = true;
+    let revision: number | null = null;
+
+    async function checkOnFocus() {
+      try {
+        const current = await read<{ revision: number }>({ type: "navigation_revision" });
+        if (!active) return;
+        if (revision === null) return;
+        if (revision !== current.revision) {
+          revision = current.revision;
+          setRefresh((value) => value + 1);
+        }
+      } catch {
+        // The watch loop handles service reconnection.
+      }
+    }
+
+    window.addEventListener("focus", checkOnFocus);
+
+    async function watch() {
+      while (active) {
+        try {
+          if (revision === null) {
+            const current = await read<{ revision: number }>({ type: "navigation_revision" });
+            if (!active) return;
+            revision = current.revision;
+            // Close the startup race between the first list reads and watch setup.
+            setRefresh((value) => value + 1);
+          }
+          const update = await read<{ revision: number; changed: boolean }>({
+            type: "watch_navigation",
+            after_revision: revision,
+          });
+          if (!active) return;
+          if (update.changed && revision !== update.revision) {
+            revision = update.revision;
+            setRefresh((value) => value + 1);
+          }
+        } catch {
+          // A helper replacement can close the socket. Reconnect and reload
+          // navigation, since revisions from separate databases are incomparable.
+          if (!active) return;
+          revision = null;
+          await new Promise<void>((resolve) => window.setTimeout(resolve, 3000));
+        }
+      }
+    }
+
+    void watch();
+    return () => {
+      active = false;
+      window.removeEventListener("focus", checkOnFocus);
+    };
+  }, []);
 
   useEffect(() => {
     let active = true;

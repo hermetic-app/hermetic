@@ -61,6 +61,10 @@ struct OperatorRequest {
 enum Command {
     BootstrapDemo,
     ServiceInfo,
+    NavigationRevision,
+    WatchNavigation {
+        after_revision: u64,
+    },
     Projects,
     ProjectShellSettings {
         project_id: String,
@@ -354,6 +358,7 @@ impl ReadBridge {
         matches!(
             command,
             Command::ServiceInfo
+                | Command::NavigationRevision
                 | Command::Projects
                 | Command::Sessions { .. }
                 | Command::Runbooks { .. }
@@ -379,6 +384,9 @@ impl ReadBridge {
                 "protocol_version": OPERATOR_PROTOCOL_VERSION,
                 "upgrade_contract_version": 1,
                 "helper_version": env!("CARGO_PKG_VERSION"),
+            })),
+            Command::NavigationRevision => Ok(json!({
+                "revision": self.versions.navigation_revision().map_err(display)?
             })),
             Command::Projects => value(self.versions.list_projects()),
             Command::Sessions { project_id } => value(self.versions.list_sessions(&project_id)),
@@ -571,6 +579,13 @@ impl Bridge {
                 "upgrade_contract_version": 1,
                 "helper_version": env!("CARGO_PKG_VERSION"),
             })),
+            Command::NavigationRevision => Ok(json!({
+                "revision": Repository::open_read_only(&self.database)
+                    .map_err(display)?
+                    .navigation_revision()
+                    .map_err(display)?
+            })),
+            Command::WatchNavigation { .. } => Err("watch requires a socket worker".into()),
             Command::Projects => value(self.engine.list_projects()),
             Command::ProjectShellSettings { project_id } => {
                 value(load_project_shell_settings(&self.database, &project_id))
@@ -2085,6 +2100,11 @@ fn handle_socket_worker(
     } else {
         match std::str::from_utf8(&bytes) {
             Ok(line) => match parse_socket_request(line, credential) {
+                Ok(OperatorRequest {
+                    request_id,
+                    command: Command::WatchNavigation { after_revision },
+                    ..
+                }) => socket_response(&request_id, watch_navigation(database, after_revision)),
                 Ok(request) if ReadBridge::supports(&request.command) => {
                     let result = ReadBridge::open(database)
                         .and_then(|mut reader| reader.handle(request.command));
@@ -2133,9 +2153,40 @@ fn handle_socket_worker(
     write_socket_response(&mut stream, &response)
 }
 
+fn watch_navigation(database: &Path, after_revision: u64) -> Result<Value, String> {
+    // This read-only worker never occupies the metadata owner thread. A single
+    // indexed row read each second notices MCP writes from its separate thread.
+    let repository = Repository::open_read_only(database).map_err(display)?;
+    for _ in 0..20 {
+        let revision = repository.navigation_revision().map_err(display)?;
+        if revision != after_revision {
+            return Ok(json!({ "revision": revision, "changed": true }));
+        }
+        std::thread::sleep(Duration::from_secs(1));
+    }
+    Ok(json!({ "revision": after_revision, "changed": false }))
+}
+
 #[cfg(test)]
 mod project_shell_settings_tests {
     use super::*;
+
+    #[test]
+    fn navigation_watch_observes_committed_change_from_another_connection() {
+        let directory = tempfile::tempdir().unwrap();
+        let database = directory.path().join("hermetic.sqlite3");
+        let repository = Repository::open(&database).unwrap();
+        let initial = repository.navigation_revision().unwrap();
+        std::thread::scope(|scope| {
+            scope.spawn(|| {
+                std::thread::sleep(Duration::from_millis(100));
+                repository.create_project("new project").unwrap();
+            });
+            let result = watch_navigation(&database, initial).unwrap();
+            assert_eq!(result["changed"], true);
+            assert!(result["revision"].as_u64().unwrap() > initial);
+        });
+    }
 
     #[test]
     fn settings_are_project_scoped_persistent_and_revision_checked() {

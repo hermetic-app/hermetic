@@ -35,6 +35,8 @@ fn private_parent(path: &Path) -> Result<(), String> {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ReadRequest {
     Projects,
+    NavigationRevision,
+    WatchNavigation { after_revision: u64 },
     ProjectShellSettings {
         project_id: String,
     },
@@ -368,8 +370,13 @@ fn call_service(
         service_lifecycle::forget_attachment(paths);
         "operator service is unavailable"
     })?;
+    let read_timeout = if message["type"] == "watch_navigation" {
+        Duration::from_secs(25)
+    } else {
+        Duration::from_secs(5)
+    };
     stream
-        .set_read_timeout(Some(Duration::from_secs(5)))
+        .set_read_timeout(Some(read_timeout))
         .map_err(|_| "operator socket could not set read timeout")?;
     stream
         .set_write_timeout(Some(Duration::from_secs(5)))

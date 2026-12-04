@@ -5659,3 +5659,22 @@ Status: complete.
 The Source review action opens Steps only after a successful service response. It checks that the Source action is still mounted and selected before navigating, so a late reply cannot pull the operator away after changing context. Updated the Tauri app guide.
 
 Verification: frontend formatting and build passed. In the native Ubuntu arm64 fixture under Xvfb, clicking Mark reviewed in Source displayed the Reviewed badge and automatically opened Steps with Prepare Run visible. Rebuilt and verified the same-version Debian candidate and checksum. `git diff --check` passed.
+
+### NAV-REFRESH-001 — 2026-12-04T12:00:32Z — automatic navigation refresh
+
+Objective: show new MCP submissions and other navigation changes in the Tauri app without repeatedly fetching the full project, session, runbook, and version lists.
+
+Status: complete for implementation; macOS checks passed and Linux runtime validation remains open.
+
+Scope: a committed database navigation revision, a bounded read-only service watch, and a Tauri refresh when the revision changes. Keep the selected immutable version stable while lists update.
+
+Changes and decisions:
+
+- `crates/hermetic-core/migrations/0013_navigation_revision.sql` and `repository.rs`: schema version 13 adds a single revision row and transactional triggers for project, session, runbook, version, and review changes. Replayed submissions do not advance it. All shared Rust schema guards and the managed-upgrade fixture expect version 13.
+- `crates/hermetic-engine/src/operator_service.rs`: authenticated `navigation_revision` and bounded `watch_navigation` reads use a read-only connection worker. The watch reads one row each second for up to 20 seconds and never occupies the metadata owner thread.
+- `apps/tauri/src-tauri/src/main.rs` and `apps/tauri/src/main.tsx`: the typed read API permits the watch with a 25-second socket timeout. The app reloads navigation lists on revision changes, checks on focus, and reconnects after helper replacement without repeatedly loading full lists during an outage. The existing selected version remains selected if still present.
+- Updated the Tauri and operator-service guides for the new refresh behavior.
+
+Verification on macOS: `cargo test -p hermetic-core`, `cargo test -p hermetic-engine navigation_watch_observes_committed_change_from_another_connection`, `cargo test -p hermetic-engine --test operator_socket`, `cargo check -p hermetic-engine`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml`, `cargo fmt --all -- --check`, `npm run format:check`, and `npm run build` passed. The new tests exercise committed submissions, receipt replay, an authenticated socket watch, and observing a separate connection's write. A native Tauri window with a real MCP submission and a managed helper upgrade was not exercised in this task.
+
+Limitations and next action: one waiting app consumes one of the eight socket worker slots and makes one cheap SQLite row read per second. Verify automatic arrival of a new MCP runbook in the native macOS app and refresh across a real managed helper upgrade before treating the UI path as release validated.

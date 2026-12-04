@@ -134,7 +134,7 @@ if "$bad_app/Hermetic.app/Contents/MacOS/hermetic-desktop" --ensure-service-mana
 fi
 grep -q 'old helper restored' "$root/failed.out"
 test -f "$root/hermetic.sqlite3.bad-helper-ran"
-test "$(sqlite3 "$root/hermetic.sqlite3" 'PRAGMA user_version;')" = 12
+test "$(sqlite3 "$root/hermetic.sqlite3" 'PRAGMA user_version;')" = 13
 test "$(sqlite3 "$root/hermetic.sqlite3" "SELECT count(*) FROM sqlite_master WHERE name = 'upgrade_probe';")" = 0
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$new_helper"
 "$new_executable" --ensure-service-managed >/dev/null
