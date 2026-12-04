@@ -1,4 +1,4 @@
-import { useState } from "react";
+import { useEffect, useRef, useState } from "react";
 import { invoke } from "@tauri-apps/api/core";
 import {
   pendingStoragePrefix,
@@ -36,6 +36,14 @@ export function ReviewStateAction({
   const [completed, setCompleted] = useState(false);
   const [status, setStatus] = useState("");
   const isReviewed = reviewed || completed;
+  const stillSelected = useRef(selected);
+
+  useEffect(() => {
+    stillSelected.current = selected;
+    return () => {
+      stillSelected.current = false;
+    };
+  }, [selected]);
 
   async function markReviewed() {
     if (!selected || isReviewed || busy) return;
@@ -79,6 +87,7 @@ export function ReviewStateAction({
       window.localStorage.removeItem(pendingStoragePrefix + effect.key);
       setCompleted(true);
       onRefresh();
+      if (placement === "source" && stillSelected.current) onOpenSteps();
     } catch (reason) {
       setStatus(
         `Review response unavailable: ${errorText(reason)}. Retry the same request in Steps.`,

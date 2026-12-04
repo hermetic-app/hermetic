@@ -5540,3 +5540,13 @@ Changes: the Tauri desktop attaches through the Linux managed supervisor. The su
 Verification: `make check` passed 78 tests. Supervisor and engine Clippy passed. `./scripts/test-linux-secret-service.sh --supervised` passed active-run deferral, automatic idle replacement, retained output after replacement, and rollback after a deliberately broken helper changed the disposable SQLite schema version. The rebuilt native desktop initiated an idle switch on Xvfb without a manual stop, and the temporary unit was cleaned up. Frontend format and build checks, Debian build and checksum verification, and `git diff --check` passed.
 
 The candidate remains version 0.1.0. A real package-manager upgrade on a separate machine and macOS runtime regression checks were not run.
+
+### SOURCE-REVIEW-NAV — 2026-12-04T04:17:18Z — open Steps after review
+
+Objective: navigate from Source to Steps after the service confirms review of the selected version.
+
+Status: complete.
+
+The Source review action opens Steps only after a successful service response. It checks that the Source action is still mounted and selected before navigating, so a late reply cannot pull the operator away after changing context. Updated the Tauri app guide.
+
+Verification: frontend formatting and build passed. In the native Ubuntu arm64 fixture under Xvfb, clicking Mark reviewed in Source displayed the Reviewed badge and automatically opened Steps with Prepare Run visible. Rebuilt and verified the same-version Debian candidate and checksum. `git diff --check` passed.
