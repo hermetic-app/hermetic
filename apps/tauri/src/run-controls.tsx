@@ -27,6 +27,9 @@ type Confirmation = {
 };
 
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
+const quietIntent = (request: OperatorEffect) =>
+  request.type === "intent" &&
+  ["manual_on", "manual_off", "resume", "finish"].includes(request.action);
 
 export function RunControls({
   run,
@@ -53,7 +56,7 @@ export function RunControls({
   }, []);
 
   useEffect(() => {
-    if (run.lifecycle === "finished") setStatus("Run finished.");
+    if (run.lifecycle === "finished") setStatus("");
     if (run.lifecycle === "interrupted")
       setStatus("Run interrupted; inspect its attempts and retained output.");
   }, [run.lifecycle]);
@@ -89,10 +92,12 @@ export function RunControls({
       run.controller_readiness === "ready" &&
       !run.manual_enabled);
   const runPending = pending && "run_id" in pending.request && pending.request.run_id === run.id;
+  const pendingQuietIntent = pending && quietIntent(pending.request);
 
   async function send(effect: PendingOperatorEffect) {
+    const quiet = quietIntent(effect.request);
     setBusy(true);
-    setStatus(`${effect.label}…`);
+    setStatus(quiet ? "" : `${effect.label}…`);
     try {
       const response = await invoke<EffectEnvelope>("operator_effect", {
         request: effect.request,
@@ -106,7 +111,7 @@ export function RunControls({
       }
       window.localStorage.removeItem(pendingStoragePrefix + effect.key);
       setPending(savedPending());
-      setStatus(`${effect.label} accepted. Waiting for the next run snapshot…`);
+      setStatus(quiet ? "" : `${effect.label} accepted. Waiting for the next run snapshot…`);
     } catch (reason) {
       setStatus(
         `${effect.label} response unavailable: ${errorText(reason)}. Retry the same request or inspect durable state.`,
@@ -189,7 +194,7 @@ export function RunControls({
 
   return (
     <div className="run-controls" role="group" aria-label="Live terminal controls">
-      {pending && (
+      {pending && !(busy && pendingQuietIntent) && (
         <div className="observation-alert">
           <strong>{pending.label} has an unresolved request.</strong>{" "}
           {runPending

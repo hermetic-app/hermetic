@@ -1,5 +1,17 @@
 # Tauri read-only run observations validation
 
+## Quiet Continue and Finish — 4 December 2026
+
+Target: rebuilt unsigned arm64 macOS `Hermetic.app` with a disposable synthetic result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+In Active, manual input was enabled and disabled to pause the run. Continue automated run then advanced the durable event timeline from #12 to #14 and removed its own button without a progress or accepted notice. Finish run moved the same run to Run History as `finished` with event timeline through #17, without a progress, accepted, or Run finished notice. The fixture was stopped with exit 130 and removed its temporary runtime. Rejected and uncertain-response paths were unchanged and were not injected in this pass.
+
+## Quiet manual-input toggles — 4 December 2026
+
+Target: rebuilt unsigned arm64 macOS `Hermetic.app` with a disposable synthetic result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
+
+In Active, enabling off-script keyboard and paste input changed the service-confirmed checkbox to checked and the terminal label to “Manual input enabled” without a progress or accepted notification. Disabling it changed the checkbox to unchecked and the terminal label to “Manual input off” without either notification. The paused run then offered Continue automated run. The fixture was stopped with exit 130 and removed its temporary runtime. This UI check did not inject an uncertain reply; the error and pending-request paths remain unchanged.
+
 ## Active terminal controls placement — 3 December 2026
 
 Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.

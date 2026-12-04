@@ -139,8 +139,38 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | MACOS-VERIFY-01 | Recheck the Tauri macOS build and service paths after the Linux port. | Complete on local arm64 macOS | MACOS-VERIFY-001 and [regression validation](docs/validation/tauri-macos-post-linux-regression.md). |
 | TAURI-82 | Disable duplicate preparation while Steps has a selected prepared run. | Complete in local bundle and disposable UI | TAURI-082 and [Steps validation](docs/validation/tauri-steps-workflow.md#prepare-button-after-run-again--4-december-2026). |
 | TAURI-83 | Open submitted immutable versions from Hermetic review links in the Tauri app. | Complete for bundled macOS; Linux delivery unverified | TAURI-083 and [review-link validation](docs/validation/tauri-review-links.md). |
+| TAURI-84 | Remove routine manual-input toggle notifications from Active controls. | Complete in local bundle and disposable UI | TAURI-084 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-manual-input-toggles--4-december-2026). |
+| TAURI-85 | Remove routine Continue and Finish notices from Active controls. | Complete in local bundle and disposable UI | TAURI-085 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-continue-and-finish--4-december-2026). |
 
 ## Change entries
+
+### TAURI-085 — 2026-12-04T11:22:01Z — Continue and Finish notices
+
+Objective: remove the routine accepted/waiting notices for Continue automated run and Finish run, plus the redundant Run finished notice, while retaining errors and uncertain-response guidance.
+
+Status: complete in local arm64 macOS bundle, 2026-12-04T11:23:36Z.
+
+Planned scope: extend the Tauri run-control quiet-action handling, format and build the app, and check the Continue/Finish UI path with a disposable run. No Rust lifecycle or operator effect changes are planned.
+
+Actual change: `apps/tauri/src/run-controls.tsx` treats resume and finish as quiet successful intents alongside manual-on/off, hides their transient in-flight banner, and clears the redundant Run finished status when a terminal snapshot arrives. Rejected and uncertain replies still show error and retry guidance. Rust engine, effect protocol, and historical run views are unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS; `git diff --check` passed. In a packaged disposable result fixture, Continue advanced the event timeline and removed its button without a notice. Finish moved the same run to Run History as finished without a notice. The fixture was stopped with exit 130 and removed its temporary runtime. See [run-view validation](docs/validation/tauri-run-observations.md#quiet-continue-and-finish--4-december-2026).
+
+Limits and next action: no rejected or uncertain response was injected in this UI pass; existing error and retry handling remains. Continue normal beta validation with the rebuilt app.
+
+### TAURI-084 — 2026-12-04T11:17:27Z — Manual-input toggle notices
+
+Objective: stop showing the routine Enable/Disable manual input progress and accepted messages in Active, while retaining the actual gate state and failure or uncertain-response guidance.
+
+Status: complete in local arm64 macOS bundle, 2026-12-04T11:19:05Z.
+
+Planned scope: change the Tauri run-control status handling for manual-on and manual-off only, then format, build, and verify the affected UI behavior. This is a Tauri follow-up to the historical Stage 05 manual-input workflow; no new stage is starting.
+
+Actual change: `apps/tauri/src/run-controls.tsx` no longer shows the progress or accepted status for manual-on and manual-off intents, and hides their transient pending banner while a request is in flight. Rejected and uncertain responses still show status and durable retry guidance. Other operator actions retain their existing messages. No Rust controller or gate behavior changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS; `git diff --check` passed. In the packaged disposable result fixture, enabling manual input checked the service-confirmed box and enabled terminal input without a notification. Disabling it unchecked the box and blocked terminal input without a notification; Continue automated run remained available. The fixture was stopped with exit 130 and removed its temporary runtime. See [run-view validation](docs/validation/tauri-run-observations.md#quiet-manual-input-toggles--4-december-2026).
+
+Limits and next action: the uncertain-reply path was not exercised in this UI pass; its existing error and retry handling remains. Continue normal beta validation with the rebuilt app.
 
 ### TAURI-083 — 2026-12-04T11:00:34Z — Review-link app navigation
 
