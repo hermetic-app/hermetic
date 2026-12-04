@@ -23,6 +23,10 @@ sudo apt install ./.build/tauri-release/Hermetic_0.1.0_arm64.deb
 
 Open **Hermetic** from the desktop menu. A fresh profile starts with an empty project list and starts the packaged user service on its first operator read. To use the installed app with a seeded runbook and a disposable keyring, run `./scripts/run-tauri-linux-fixture.sh /usr/bin/hermetic-desktop` from this repository.
 
+## Updating the local candidate
+
+For a replacement build with the same Debian version, reinstall it with `sudo apt install --reinstall ./Hermetic_0.1.0_arm64.deb` from the directory containing the file. Reopen Hermetic afterward. The desktop manages the idle helper switch. See the [systemd supervision and upgrade checks](linux-systemd-supervision.md).
+
 ## Validation on the build host
 
 | Procedure | Result |

@@ -449,7 +449,7 @@ function App() {
   }, [refresh]);
 
   useEffect(() => {
-    if (!updateNotice) return;
+    if (!updateNotice.startsWith("service update waiting:")) return;
     const timer = window.setInterval(() => {
       invoke<string | null>("operator_service_update_status")
         .then((pending) => setUpdateNotice(pending ?? ""))
@@ -833,12 +833,21 @@ function App() {
         )}
         {!error && updateNotice && (
           <div className="error-banner" role="status">
-            <strong>Service update pending.</strong>
-            <span>
-              {updateNotice} The old service is available. Finish the idle runs in Active, then
-              retry the update. Remaining steps will stay unattempted.
-            </span>
-            <button onClick={() => setRefresh((value) => value + 1)}>Retry update</button>
+            {updateNotice.startsWith("service update waiting:") ? (
+              <>
+                <strong>Service update pending.</strong>
+                <span>
+                  {updateNotice} The current service remains available. Hermetic will check again
+                  automatically.
+                </span>
+                <button onClick={() => setRefresh((value) => value + 1)}>Check now</button>
+              </>
+            ) : (
+              <>
+                <strong>Service update failed.</strong>
+                <span>{updateNotice}</span>
+              </>
+            )}
           </div>
         )}
         <div className="workspace">

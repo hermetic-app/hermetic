@@ -57,42 +57,59 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
     let cursor = 0;
     let resyncToTail = false;
     let partialView = false;
-    let inputChain = Promise.resolve();
+    const encoder = new TextEncoder();
+    const inputQueue: { bytes: Uint8Array; generation: number }[] = [];
+    let sendingInput = false;
     let queuedBytes = 0;
 
     function humanInput(text: string) {
       if (!active || !inputEnabledRef.current || inputFaultRef.current || !text) return;
-      const bytes = new TextEncoder().encode(text);
+      const bytes = encoder.encode(text);
       if (bytes.length > 4096 || queuedBytes + bytes.length > 8192) {
         setInputStatus("Input queue limit reached. Wait for delivery, then type or paste again.");
         return;
       }
       queuedBytes += bytes.length;
-      const generation = inputGenerationRef.current;
-      inputChain = inputChain.then(async () => {
-        queuedBytes -= bytes.length;
-        if (
-          !active ||
-          !inputEnabledRef.current ||
-          inputFaultRef.current ||
-          generation !== inputGenerationRef.current
-        )
-          return;
-        try {
-          const encoded = btoa(String.fromCharCode(...bytes));
-          const reply = await invoke<{ ok: boolean; error?: string }>("operator_effect", {
-            request: { type: "human_input", run_id: runId, bytes_base64: encoded },
-            idempotencyKey: crypto.randomUUID(),
-          });
-          if (!reply.ok) throw new Error(reply.error ?? "service rejected human input");
-        } catch (reason) {
-          inputFaultRef.current = true;
-          terminal.options.disableStdin = true;
-          setInputStatus(
-            `Input delivery is uncertain: ${reason instanceof Error ? reason.message : String(reason)}. Inspect the terminal, then turn manual input off and on before typing again.`,
-          );
+      inputQueue.push({ bytes, generation: inputGenerationRef.current });
+      if (!sendingInput) void sendInput();
+    }
+
+    async function sendInput() {
+      sendingInput = true;
+      try {
+        while (active && inputQueue.length) {
+          const generation = inputGenerationRef.current;
+          const batch = new Uint8Array(Math.min(4096, queuedBytes));
+          let length = 0;
+          while (inputQueue.length) {
+            const next = inputQueue[0];
+            if (next.generation === generation && length + next.bytes.length > batch.length) break;
+            inputQueue.shift();
+            queuedBytes -= next.bytes.length;
+            if (next.generation !== generation) continue;
+            batch.set(next.bytes, length);
+            length += next.bytes.length;
+          }
+          if (!length || !inputEnabledRef.current || inputFaultRef.current) continue;
+          try {
+            const encoded = btoa(String.fromCharCode(...batch.subarray(0, length)));
+            const reply = await invoke<{ ok: boolean; error?: string }>("operator_effect", {
+              request: { type: "human_input", run_id: runId, bytes_base64: encoded },
+              idempotencyKey: crypto.randomUUID(),
+            });
+            if (!reply.ok) throw new Error(reply.error ?? "service rejected human input");
+          } catch (reason) {
+            if (!active || generation !== inputGenerationRef.current) continue;
+            inputFaultRef.current = true;
+            terminal.options.disableStdin = true;
+            setInputStatus(
+              `Input delivery is uncertain: ${reason instanceof Error ? reason.message : String(reason)}. Inspect the terminal, then turn manual input off and on before typing again.`,
+            );
+          }
         }
-      });
+      } finally {
+        sendingInput = false;
+      }
     }
 
     const keySubscription = terminal.onKey(({ key }) => humanInput(key));
@@ -146,6 +163,7 @@ export function TerminalView({ runId, inputEnabled }: { runId: string; inputEnab
             cursor = plan.cursor.sequence;
             setStatus(partialView ? "Partial live view" : "Live output");
             if (cursor < page.latest_sequence) delay = 0;
+            else if (inputEnabledRef.current) delay = 40;
           }
         }
       } catch (reason) {

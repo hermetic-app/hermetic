@@ -23,9 +23,11 @@ mod health;
 mod linux;
 #[cfg(target_os = "macos")]
 mod upgrade;
+#[cfg(any(target_os = "linux", target_os = "macos"))]
+mod upgrade_state;
 
 #[cfg(target_os = "linux")]
-pub use linux::{ensure_service, service_unit_name};
+pub use linux::{ensure_service, ensure_service_managed_for_operator, service_unit_name};
 #[cfg(target_os = "macos")]
 pub use upgrade::{ensure_service_managed, ensure_service_managed_for_operator};
 

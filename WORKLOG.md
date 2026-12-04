@@ -5506,3 +5506,37 @@ Artifact: `.build/tauri-release/Hermetic_0.1.0_arm64.deb`, SHA-256 `022abfc4b652
 Limitations: the isolated package root used the development host's system libraries and user manager. The candidate is unsigned. A separate clean-system APT install, other architectures, Wayland, and managed package upgrades were not exercised.
 
 Next action: validate installation and the operator acceptance workflow on a separate Ubuntu 24.04 arm64 system.
+
+### LINUX-SECRET-SMOKE — 2026-12-04T03:03:34Z — distinguish Bash values from masked output
+
+Objective: investigate the smoke-test report that a secret-backed variable appeared as `***` and verify the saved value in Bash with the Linux Secret Service fixture.
+
+Status: complete for local reproduction and regression coverage.
+
+The Bash environment receives resolved secure-store bytes. Terminal masking is applied to output separately. Extended the existing socket fixture to approve a run using the edited environment revision, compare the synthetic secret inside Bash, and assert that retained output displays `***` without exposing the value.
+
+Verification on Ubuntu arm64: the focused `authenticated_service_survives_frontend_disconnect_and_polls_run` socket test and `./scripts/test-linux-secret-service.sh` both passed. The latter used isolated GNOME Keyring. `git diff --check` passed. No runtime code changes were needed. The smoke-test machine and its specific command were not reproduced.
+
+### TERMINAL-LATENCY — 2026-12-04T03:23:24Z — responsive manual terminal
+
+Objective: reduce interactive typing and echo latency while preserving manual input gating, ordered delivery, and secret masking.
+
+Status: implemented and smoke-tested on Ubuntu arm64.
+
+Changes: terminal polls for output every 40 ms while manual input is enabled. Pending keyboard bytes are batched into ordered writes, still using the existing manual gate, request receipts, and delivery-failure handling. The streaming masker releases bytes as soon as they cannot match a secret and holds only a possible secret prefix.
+
+Verification: masking unit tests, focused operator-socket regression, engine Clippy, isolated GNOME Keyring fixture, terminal recovery tests, frontend format and build, Debian package build and verification all passed. In the native Xvfb fixture, an injected typing burst appeared in xterm in order before Enter. The first screenshot taken about 250 ms after injection showed only the first character, so the smoke test establishes pre-Enter echo and ordered delivery but is not a latency benchmark.
+
+Rebuilt `.build/tauri-release/Hermetic_0.1.0_arm64.deb` and checksum at the same version. Latency on the smoke-test machine remains unmeasured.
+
+### LINUX-MANAGED-UPGRADE — 2026-12-04T03:47:00Z — automatically switch Linux helpers
+
+Objective: upgrade the existing systemd helper on app launch when idle, defer while safely attached to an active helper, and restore it if the replacement fails.
+
+Status: implemented and validated on Ubuntu 24.04 arm64.
+
+Changes: the Tauri desktop attaches through the Linux managed supervisor. The supervisor checks the transient unit configuration, private executable, live command line, peer PID and UID, and authenticated service response. It holds a SQLite write reservation from the idle check through service stop. Active runs, incomplete effects, and unfinished cleanup defer the switch. The desktop keeps the old connection and rechecks pending updates automatically. Idle replacement follows a private backup. A failed startup restores the database and previous helper.
+
+Verification: `make check` passed 78 tests. Supervisor and engine Clippy passed. `./scripts/test-linux-secret-service.sh --supervised` passed active-run deferral, automatic idle replacement, retained output after replacement, and rollback after a deliberately broken helper changed the disposable SQLite schema version. The rebuilt native desktop initiated an idle switch on Xvfb without a manual stop, and the temporary unit was cleaned up. Frontend format and build checks, Debian build and checksum verification, and `git diff --check` passed.
+
+The candidate remains version 0.1.0. A real package-manager upgrade on a separate machine and macOS runtime regression checks were not run.

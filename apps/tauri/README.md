@@ -32,9 +32,13 @@ The sidebar keeps Projects, Sessions, Runbooks, and a Project settings section w
 
 The macOS bundle uses the same icon as the AppKit app, generated from `apps/macos/Assets/HermeticIcon-paper-master.png`. After changing that master, run `./scripts/sync-tauri-icon.sh` from the repository root to regenerate the Tauri `.icns` and RGBA PNG. This regeneration command requires macOS `sips` and ImageMagick; normal builds use the checked-in assets.
 
+Secret-backed variables are resolved into Bash when a run starts. Live and retained terminal views replace recognized secret values in output with `***`. To diagnose a variable, check the result of a shell comparison without printing the value.
+
 ## Linux Debian package
 
 The Ubuntu 24.04 arm64 unsigned candidate includes the desktop entry and both Rust sidecars. See the [Debian package build and installation checks](../../docs/validation/linux-tauri-deb.md).
+
+After installing a replacement package, reopen Hermetic. If the existing Linux helper is idle, the app switches to the bundled helper automatically. Active runs can finish through the old service while Hermetic checks for a safe switch. If the replacement fails its startup checks, Hermetic restores the previous helper and reports the failure in the app.
 
 ## Linux development fixture
 

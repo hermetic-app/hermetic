@@ -13,4 +13,11 @@ Run `./scripts/test-linux-secret-service.sh --supervised` from a Linux user sess
 | Execute an approved Bash step, disconnect the client, and retrieve the retained page. | Passed. The bridge outlived the launcher and client connections. |
 | Kill the unit's main process with SIGKILL, wait for a replacement PID, then reconnect. | Passed. Systemd restarted the bridge without another ensure call. Durable events survived and the retained page matched the pre-crash page. |
 
-The fixture used the real systemd user manager on one development host. The keyring daemon remained alive throughout the bridge restart. Login and logout behavior, managed upgrades, other Linux targets, and Tauri integration remain unverified.
+The fixture used the real systemd user manager on one development host. The keyring daemon remained alive throughout the bridge restart. Login and logout behavior and other Linux targets remain unverified.
+
+
+## Managed helper upgrades
+
+On launch, the desktop checks whether the current transient unit matches the bundled helper. To switch a verified older helper, the supervisor checks its executable, argument list, and authenticated socket identity. A SQLite write reservation protects the idle check through service stop. Active runs and unfinished receipts or cleanup jobs defer the switch. The app keeps talking to the old helper and rechecks periodically.
+
+Before starting the replacement, Hermetic saves a private database and data backup under the runtime root. If the replacement fails startup, Hermetic restores the database and relaunches the previous helper. The isolated `./scripts/test-linux-secret-service.sh --supervised` fixture covers deferral, the switch, and rollback on Ubuntu arm64. A complete APT upgrade on a separate machine remains unverified.

@@ -1,14 +1,20 @@
 use std::ffi::{OsStr, OsString};
+use std::fs;
 use std::os::fd::AsRawFd;
 use std::os::unix::ffi::OsStrExt;
 use std::os::unix::net::{SocketAddr, UnixStream};
-use std::path::Path;
+use std::path::{Path, PathBuf};
 use std::process::{Command, Output};
 use std::thread;
 use std::time::{Duration, Instant};
 
+use rusqlite::{Connection, TransactionBehavior};
 use sha2::{Digest, Sha256};
 
+use super::upgrade_state::{
+    DEFERRED, UpgradeLock, backup_database, check_quiescent, copy_private_file, copy_private_tree,
+    owned_file, restore_database,
+};
 use super::{ServicePaths, health, hex_prefix, installed_helper, private_directory};
 
 /// Name of the transient unit for a canonical runtime root.
@@ -100,19 +106,40 @@ fn launch_unit(
     command
         .arg("--")
         .arg(helper)
-        .arg(root.join("hermetic.sqlite3"))
-        .arg(root.join("captures"))
-        .arg("--operator-socket")
-        .arg(&paths.socket)
-        .arg("--operator-credential-file")
-        .arg(&paths.credential)
-        .arg("--mcp-socket")
-        .arg(root.join("agent-service.sock"))
-        .arg("--credential-root")
-        .arg(root.join("mcp-clients"))
-        .args(fake.then_some("--fake-secrets"))
+        .args(bridge_arguments(root, paths, fake))
         .output()
         .map_err(|_| "systemd-run is unavailable".into())
+}
+
+fn bridge_arguments(root: &Path, paths: &ServicePaths, fake: bool) -> Vec<OsString> {
+    let mut arguments = vec![
+        root.join("hermetic.sqlite3").into_os_string(),
+        root.join("captures").into_os_string(),
+        "--operator-socket".into(),
+        paths.socket.clone().into_os_string(),
+        "--operator-credential-file".into(),
+        paths.credential.clone().into_os_string(),
+        "--mcp-socket".into(),
+        root.join("agent-service.sock").into_os_string(),
+        "--credential-root".into(),
+        root.join("mcp-clients").into_os_string(),
+    ];
+    if fake {
+        arguments.push("--fake-secrets".into());
+    }
+    arguments
+}
+
+fn matches_command_line(pid: libc::pid_t, helper: &Path, arguments: &[OsString]) -> bool {
+    fs::read(format!("/proc/{pid}/cmdline")).is_ok_and(|actual| {
+        actual
+            .strip_suffix(&[0])
+            .unwrap_or(&actual)
+            .split(|byte| *byte == 0)
+            .eq(std::iter::once(helper.as_os_str())
+                .chain(arguments.iter().map(OsString::as_os_str))
+                .map(OsStrExt::as_bytes))
+    })
 }
 
 fn matching_peer(stream: &UnixStream, pid: libc::pid_t) -> bool {
@@ -168,16 +195,7 @@ pub fn ensure_service(
     let unit = service_unit_name(&root);
     let helper = installed_helper(&root, bundled_helper)?;
     let keyring_bus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
-    let mut fingerprint = Sha256::new();
-    fingerprint.update(helper.as_os_str().as_bytes());
-    fingerprint.update([0, u8::from(fake)]);
-    if let Some(address) = &keyring_bus {
-        fingerprint.update(address.as_bytes());
-    }
-    let description = format!(
-        "Hermetic operator v1 {}",
-        hex_prefix(&fingerprint.finalize()[..16])
-    );
+    let description = unit_description(&helper, fake, keyring_bus.as_deref());
     if inspect_unit(&unit)?.is_none() {
         let launched = launch_unit(
             &unit,
@@ -223,4 +241,181 @@ pub fn ensure_service(
     Err(format!(
         "operator service did not become ready; inspect the user journal for {unit}"
     ))
+}
+
+fn unit_description(helper: &Path, fake: bool, keyring_bus: Option<&OsStr>) -> String {
+    let mut fingerprint = Sha256::new();
+    fingerprint.update(helper.as_os_str().as_bytes());
+    fingerprint.update([0, u8::from(fake)]);
+    if let Some(address) = keyring_bus {
+        fingerprint.update(address.as_bytes());
+    }
+    format!(
+        "Hermetic operator v1 {}",
+        hex_prefix(&fingerprint.finalize()[..16])
+    )
+}
+
+fn stop_unit(unit: &str, description: &str) -> Result<(), String> {
+    let Some(current) = inspect_unit(unit)? else {
+        return Ok(());
+    };
+    if !current.transient || current.description != description {
+        return Err("systemd unit changed during the upgrade".into());
+    }
+    let status = manager_command("/usr/bin/systemctl")
+        .args(["stop", "--", unit])
+        .output()
+        .map_err(|_| "systemctl is unavailable")?;
+    if !status.status.success() {
+        return Err("operator service could not be stopped for update".into());
+    }
+    let deadline = Instant::now() + Duration::from_secs(3);
+    while Instant::now() < deadline {
+        if inspect_unit(unit)?.is_none() {
+            return Ok(());
+        }
+        thread::sleep(Duration::from_millis(50));
+    }
+    Err("stopped systemd unit was not released".into())
+}
+
+/// Attach to the current helper, or automatically replace an idle verified helper.
+///
+/// # Errors
+///
+/// Returns an error when the unit cannot be verified, started, or safely restored.
+pub fn ensure_service_managed_for_operator(
+    root: &Path,
+    fake: bool,
+    bundled_helper: &Path,
+) -> Result<(ServicePaths, Option<String>), String> {
+    if !root.is_absolute() {
+        return Err("operator runtime root must be absolute".into());
+    }
+    private_directory(root)?;
+    let root = root
+        .canonicalize()
+        .map_err(|_| "operator runtime root is unavailable")?;
+    let _lock = UpgradeLock::acquire(&root)?;
+    let unit = service_unit_name(&root);
+    let Some(current) = inspect_unit(&unit)? else {
+        return ensure_service(&root, fake, bundled_helper).map(|paths| (paths, None));
+    };
+    let bus = std::env::var_os("DBUS_SESSION_BUS_ADDRESS");
+    let helper = installed_helper(&root, bundled_helper)?;
+    let desired = unit_description(&helper, fake, bus.as_deref());
+    if current.description == desired {
+        return ensure_service(&root, fake, bundled_helper).map(|paths| (paths, None));
+    }
+
+    let paths = ServicePaths {
+        socket: root.join("ipc/operator.sock"),
+        credential: root.join("ipc/operator.credential"),
+    };
+    let old = verified_running_helper(&current, &root, &paths, fake, bus.as_deref())?;
+
+    let database = root.join("hermetic.sqlite3");
+    owned_file(&database)?;
+    let mut connection =
+        Connection::open(&database).map_err(|_| "service update could not inspect the database")?;
+    connection
+        .busy_timeout(Duration::from_secs(2))
+        .map_err(|_| "service update could not set database timeout")?;
+    // Approval persists before dispatch. Hold the database write reservation from
+    // the idle check through service stop so a concurrent approval cannot start a run.
+    let transaction = match connection.transaction_with_behavior(TransactionBehavior::Immediate) {
+        Ok(transaction) => transaction,
+        Err(rusqlite::Error::SqliteFailure(error, _))
+            if matches!(
+                error.code,
+                rusqlite::ErrorCode::DatabaseBusy | rusqlite::ErrorCode::DatabaseLocked
+            ) =>
+        {
+            return Ok((
+                paths,
+                Some(format!(
+                    "{DEFERRED}: the service is writing to its database."
+                )),
+            ));
+        }
+        Err(_) => return Err("service update could not reserve the database".into()),
+    };
+    if let Err(reason) = check_quiescent(&transaction) {
+        return if reason.starts_with(DEFERRED) {
+            Ok((paths, Some(reason)))
+        } else {
+            Err(reason)
+        };
+    }
+    stop_unit(&unit, &current.description)?;
+    drop(transaction);
+    drop(connection);
+
+    let mut backup_for_rollback = None;
+    let result = (|| {
+        backup_for_rollback = Some(backup_state(&root, &database, &paths)?);
+        ensure_service(&root, fake, bundled_helper)
+    })();
+    match result {
+        Ok(paths) => Ok((paths, None)),
+        Err(error) => {
+            stop_unit(&unit, &desired).map_err(|reason| format!("Service update failed: {error}. Rollback could not stop the replacement: {reason}"))?;
+            if let Some(backup) = backup_for_rollback {
+                restore_database(&database, &backup).map_err(|reason| {
+                    format!("Service update failed: {error}. Database rollback failed: {reason}")
+                })?;
+            }
+            let restored = ensure_service(&root, fake, &old)
+                .map_err(|reason| format!("Service update failed: {error}. Previous helper could not be restarted: {reason}"))?;
+            Ok((
+                restored,
+                Some(format!(
+                    "Service update failed. The previous service was restored. {error}"
+                )),
+            ))
+        }
+    }
+}
+
+fn verified_running_helper(
+    current: &Unit,
+    root: &Path,
+    paths: &ServicePaths,
+    fake: bool,
+    bus: Option<&OsStr>,
+) -> Result<PathBuf, String> {
+    let old = fs::read_link(format!("/proc/{}/exe", current.main_pid))
+        .map_err(|_| "running operator helper could not be identified")?;
+    if !current.transient
+        || old.parent() != Some(root.join("helpers").as_path())
+        || installed_helper(root, &old)? != old
+        || current.description != unit_description(&old, fake, bus)
+    {
+        return Err("operator service differs from Hermetic's expected configuration".into());
+    }
+    if !matches_command_line(current.main_pid, &old, &bridge_arguments(root, paths, fake)) {
+        return Err("running operator helper arguments do not match this runtime root".into());
+    }
+    let stream = UnixStream::connect(&paths.socket)
+        .map_err(|_| "existing operator service could not be reached")?;
+    if !matching_peer(&stream, current.main_pid) {
+        return Err("operator socket does not belong to the loaded systemd unit".into());
+    }
+    health::probe(paths, stream)?;
+    Ok(old)
+}
+
+fn backup_state(root: &Path, database: &Path, paths: &ServicePaths) -> Result<PathBuf, String> {
+    let backups = root.join("service-backups");
+    private_directory(&backups)?;
+    let backup = backups.join(format!("upgrade-{}", uuid::Uuid::new_v4()));
+    private_directory(&backup)?;
+    backup_database(database, &backup.join("hermetic.sqlite3"))?;
+    copy_private_file(&paths.credential, &backup.join("operator.credential"))?;
+    copy_private_tree(&root.join("captures"), &backup.join("captures"))?;
+    if root.join("mcp-clients").exists() {
+        copy_private_tree(&root.join("mcp-clients"), &backup.join("mcp-clients"))?;
+    }
+    Ok(backup)
 }

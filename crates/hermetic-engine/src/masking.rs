@@ -4,7 +4,6 @@
 pub struct StreamingMasker {
     secrets: Vec<Vec<u8>>,
     pending: Vec<u8>,
-    maximum: usize,
 }
 
 impl StreamingMasker {
@@ -13,43 +12,41 @@ impl StreamingMasker {
         secrets.retain(|secret| !secret.is_empty());
         secrets.sort_by_key(|secret| std::cmp::Reverse(secret.len()));
         secrets.dedup();
-        let maximum = secrets.iter().map(Vec::len).max().unwrap_or(1);
         Self {
             secrets,
             pending: Vec::new(),
-            maximum,
         }
     }
 
     #[must_use]
     pub fn push(&mut self, bytes: &[u8]) -> Vec<u8> {
         self.pending.extend_from_slice(bytes);
-        let safe_start_limit = self
-            .pending
-            .len()
-            .saturating_sub(self.maximum.saturating_sub(1));
-        self.take_masked(safe_start_limit)
+        self.take_masked(false)
     }
 
     #[must_use]
     pub fn finish(&mut self) -> Vec<u8> {
-        let length = self.pending.len();
-        self.take_masked(length)
+        self.take_masked(true)
     }
 
-    fn take_masked(&mut self, start_limit: usize) -> Vec<u8> {
+    fn take_masked(&mut self, finished: bool) -> Vec<u8> {
         let mut output = Vec::new();
         let mut consumed = 0;
-        while consumed < start_limit {
-            if let Some(secret) = self
-                .secrets
-                .iter()
-                .find(|secret| self.pending[consumed..].starts_with(secret))
-            {
+        while consumed < self.pending.len() {
+            let remaining = &self.pending[consumed..];
+            // Hold only an ambiguous suffix. Check longer secrets first so a
+            // short match cannot expose the rest of a longer one across frames.
+            let candidate = self.secrets.iter().find(|secret| {
+                remaining.starts_with(secret) || (!finished && secret.starts_with(remaining))
+            });
+            if let Some(secret) = candidate {
+                if secret.len() > remaining.len() {
+                    break;
+                }
                 output.extend_from_slice(b"***");
                 consumed += secret.len();
             } else {
-                output.push(self.pending[consumed]);
+                output.push(remaining[0]);
                 consumed += 1;
             }
         }
@@ -120,6 +117,18 @@ mod tests {
         output.extend(masker.push(b"et\x1b[0m\xFF"));
         output.extend(masker.finish());
         assert_eq!(output, b"\x1b[31m***\x1b[0m\xFF");
+    }
+
+    #[test]
+    fn streams_unrelated_echo_and_holds_only_possible_secret_prefixes() {
+        let mut masker = StreamingMasker::new(vec![b"secret".to_vec(), b"sec".to_vec()]);
+        assert_eq!(masker.push(b"h"), b"h");
+        assert_eq!(masker.push(b"i sec"), b"i ");
+        assert_eq!(masker.push(b"ret!"), b"***!");
+        assert_eq!(masker.push(b"s"), b"");
+        assert_eq!(masker.push(b"t"), b"st");
+        assert_eq!(masker.push(b"sec"), b"");
+        assert_eq!(masker.finish(), b"***");
     }
 
     #[test]

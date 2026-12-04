@@ -124,6 +124,18 @@ impl UserUnit {
         unit
     }
 
+    fn replacement(root: &Path) -> std::path::PathBuf {
+        let replacement = root.join("replacement-operator-bridge");
+        std::fs::copy(root.join("fixture-operator-bridge"), &replacement).unwrap();
+        std::fs::OpenOptions::new()
+            .append(true)
+            .open(&replacement)
+            .unwrap()
+            .write_all(b"fixture upgrade marker")
+            .unwrap();
+        replacement
+    }
+
     fn systemctl(&self, arguments: &[&str]) -> std::process::Output {
         Command::new("/usr/bin/systemctl")
             .arg("--user")
@@ -406,7 +418,7 @@ fn exercise_socket_service(fake: bool) {
         .unwrap();
     assert_eq!(digest.len(), 64);
     assert!(!digest.contains(synthetic_secret));
-    let markdown = "# Service lifetime\n\n```bash hermetic:step id=wait\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n";
+    let markdown = "# Service lifetime\n\n```bash hermetic:step id=wait\n[[ \"$API_TEST\" == 'SYNTHETIC_'\"ENVIRONMENT_VALUE_27\" ]] || return 41\nprintf 'secret display: %s\\n' \"$API_TEST\"\nprintf 'started\\n'\nsleep 1\nprintf 'finished\\n'\n```\n";
     let version = call(
         &socket,
         &credential,
@@ -479,7 +491,7 @@ fn exercise_socket_service(fake: bool) {
         json!({
             "type": "prepare_run", "version_id": version_id,
             "expected_version": binding,
-            "environment_revision_id": ids["environment_revision_id"],
+            "environment_revision_id": second_revision,
             "initial_cwd": temporary.path().to_str().unwrap()
         }),
     );
@@ -687,6 +699,14 @@ fn exercise_socket_service(fake: bool) {
         transcript_page["data"]["next_byte"],
         transcript_page["data"]["total_bytes"]
     );
+    let transcript = base64::Engine::decode(
+        &base64::engine::general_purpose::STANDARD,
+        transcript_page["data"]["bytes_base64"].as_str().unwrap(),
+    )
+    .unwrap();
+    let transcript = String::from_utf8(transcript).unwrap();
+    assert!(transcript.contains("secret display: ***"));
+    assert!(!transcript.contains(synthetic_secret));
     let past_end = call(
         &socket,
         &credential,
@@ -739,6 +759,20 @@ fn exercise_socket_service(fake: bool) {
     assert_eq!(large_read["ok"], true);
     assert!(serde_json::to_vec(&large_read).unwrap().len() > 8192);
 
+    #[cfg(target_os = "linux")]
+    if let FixtureService::Supervised(unit) = &service {
+        let old_pid = unit.pid();
+        let replacement = UserUnit::replacement(&root);
+        let (_, pending) = hermetic_service_supervision::ensure_service_managed_for_operator(
+            &root,
+            false,
+            &replacement,
+        )
+        .unwrap();
+        assert!(pending.unwrap().contains("nonterminal run"));
+        assert_eq!(unit.pid(), old_pid, "update interrupted an active run");
+    }
+
     service.crash_and_restart(&root, fake);
     let deadline = Instant::now() + Duration::from_secs(10);
     let restarted = loop {
@@ -768,6 +802,47 @@ fn exercise_socket_service(fake: bool) {
             json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 0}),
         );
         assert_eq!(retained["ok"], true, "{retained}");
+        assert_eq!(retained["data"], transcript_page["data"]);
+    }
+
+    #[cfg(target_os = "linux")]
+    if let FixtureService::Supervised(unit) = &service {
+        let old_pid = unit.pid();
+        let replacement = root.join("replacement-operator-bridge");
+        let (_, pending) = hermetic_service_supervision::ensure_service_managed_for_operator(
+            &root,
+            false,
+            &replacement,
+        )
+        .unwrap();
+        assert_eq!(pending, None);
+        assert_ne!(unit.pid(), old_pid);
+
+        let retained = call(
+            &socket,
+            &credential,
+            json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 0}),
+        );
+        assert_eq!(retained["data"], transcript_page["data"]);
+
+        let broken = root.join("broken-operator-bridge");
+        std::fs::write(
+            &broken,
+            b"#!/bin/sh\n/usr/bin/python3 -c 'import sqlite3, sys; c = sqlite3.connect(sys.argv[1]); c.execute(\"PRAGMA user_version = 999\"); c.close()' \"$1\"\n",
+        )
+        .unwrap();
+        std::fs::set_permissions(&broken, std::fs::Permissions::from_mode(0o700)).unwrap();
+        let (_, notice) = hermetic_service_supervision::ensure_service_managed_for_operator(
+            &root, false, &broken,
+        )
+        .unwrap();
+        assert!(notice.unwrap().contains("previous service was restored"));
+        assert!(unit.pid() > 0);
+        let retained = call(
+            &socket,
+            &credential,
+            json!({"type": "masked_transcript_page", "run_id": run_id, "after_byte": 0}),
+        );
         assert_eq!(retained["data"], transcript_page["data"]);
     }
 

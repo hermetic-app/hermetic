@@ -38,7 +38,41 @@ fn bundled_helper() -> Result<PathBuf, String> {
 }
 
 #[cfg(target_os = "linux")]
-static ATTACHED_SERVICE: Mutex<Option<ServicePaths>> = Mutex::new(None);
+type Attachment = (ServicePaths, Option<String>);
+
+#[cfg(target_os = "linux")]
+static ATTACHED_SERVICE: Mutex<Option<Attachment>> = Mutex::new(None);
+
+#[cfg(target_os = "linux")]
+fn attach(recheck_pending: bool) -> Result<Attachment, String> {
+    let mut attached = ATTACHED_SERVICE
+        .lock()
+        .map_err(|_| "operator attachment lock failed")?;
+    if attached.is_none()
+        || (recheck_pending
+            && attached.as_ref().is_some_and(|(_, notice)| {
+                notice
+                    .as_deref()
+                    .is_some_and(|notice| notice.starts_with("service update waiting:"))
+            }))
+    {
+        *attached = Some(
+            hermetic_service_supervision::ensure_service_managed_for_operator(
+                &runtime_root()?,
+                fake_secrets_requested(),
+                &bundled_helper()?,
+            )?,
+        );
+    }
+    let (paths, notice) = attached.as_ref().expect("operator service was attached");
+    Ok((
+        ServicePaths {
+            socket: paths.socket.clone(),
+            credential: paths.credential.clone(),
+        },
+        notice.clone(),
+    ))
+}
 
 pub fn operator_paths() -> Result<ServicePaths, String> {
     if let Some(paths) = override_paths()? {
@@ -51,19 +85,7 @@ pub fn operator_paths() -> Result<ServicePaths, String> {
     }
     #[cfg(target_os = "linux")]
     {
-        // Linux has no managed service swap. Authenticate the initial attachment
-        // once, then use the same socket across normal requests and restarts.
-        let mut attached = ATTACHED_SERVICE
-            .lock()
-            .map_err(|_| "operator attachment lock failed")?;
-        if attached.is_none() {
-            *attached = Some(ensure_service(&runtime_root()?, fake_secrets_requested())?);
-        }
-        let paths = attached.as_ref().expect("operator service was attached");
-        Ok(ServicePaths {
-            socket: paths.socket.clone(),
-            credential: paths.credential.clone(),
-        })
+        attach(false).map(|(paths, _)| paths)
     }
 }
 
@@ -72,7 +94,7 @@ pub fn forget_attachment(paths: &ServicePaths) {
     if let Ok(mut attached) = ATTACHED_SERVICE.lock()
         && attached
             .as_ref()
-            .is_some_and(|cached| cached.socket == paths.socket)
+            .is_some_and(|(cached, _)| cached.socket == paths.socket)
     {
         *attached = None;
     }
@@ -88,7 +110,12 @@ pub fn update_status() -> Result<Option<String>, String> {
             .map(|(_, pending)| pending)
     }
     #[cfg(target_os = "linux")]
-    Ok(None)
+    {
+        if override_paths()?.is_some() {
+            return Ok(None);
+        }
+        attach(true).map(|(_, notice)| notice)
+    }
 }
 
 pub fn override_paths() -> Result<Option<ServicePaths>, String> {
