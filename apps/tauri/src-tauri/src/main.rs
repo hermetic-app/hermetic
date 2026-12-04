@@ -559,5 +559,5 @@ fn main() {
             operator_service_update_status
         ])
         .run(tauri::generate_context!())
-        .expect("Tauri operator prototype failed");
+        .expect("Hermetic desktop app failed");
 }

@@ -136,8 +136,38 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-79 | Put the manual-input gate and run actions directly below the Active terminal. | Complete in local bundle and disposable UI | TAURI-079 and [run view validation](docs/validation/tauri-run-observations.md#active-terminal-controls-placement--3-december-2026). |
 | TAURI-80 | Name the Tauri macOS product and bundle Hermetic without prototype branding. | Complete in local bundle and unsigned ZIP | TAURI-080 and [ZIP validation](docs/validation/tauri-unsigned-zip.md#hermetic-bundle-identity--3-december-2026). |
 | TAURI-81 | Package the Tauri macOS app in a CI-buildable DMG with a branded drag-to-Applications layout. | Complete for unsigned local arm64 DMG | TAURI-081 and [DMG validation](docs/validation/tauri-dmg-packaging.md). |
+| MACOS-VERIFY-01 | Recheck the Tauri macOS build and service paths after the Linux port. | Complete on local arm64 macOS | MACOS-VERIFY-001 and [regression validation](docs/validation/tauri-macos-post-linux-regression.md). |
+| TAURI-82 | Disable duplicate preparation while Steps has a selected prepared run. | Complete in local bundle and disposable UI | TAURI-082 and [Steps validation](docs/validation/tauri-steps-workflow.md#prepare-button-after-run-again--4-december-2026). |
 
 ## Change entries
+
+### TAURI-082 — 2026-12-04T10:40:52Z — Prepare button after run preparation
+
+Objective: keep Prepare run disabled after a successful preparation while the selected run awaits approval, including the Run again as new run flow.
+
+Status: complete in local arm64 macOS bundle, 2026-12-04T10:43:07Z.
+
+Planned scope: use the selected run state to gate preparation, retain explicit Run again as the path to another run, then format, build, and verify the Steps flow. This is a Tauri UI follow-up to the historical Stage 05 operator workflow; no Rust state transition is planned.
+
+Actual change: `apps/tauri/src/approval-controls.tsx` disables Prepare Run whenever Steps has a selected run, including while its snapshot is loading, and guards the action handler against dispatching a duplicate preparation. The disabled reason directs a finished run to Run again and a prepared run to approval. Run again clears the selection and enables preparation. No Rust service or state-machine behavior changed. This change was made alongside existing uncommitted macOS regression work; those files were left intact.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS; `git diff --check` passed. In the disposable packaged result fixture, finishing a synthetic run exposed Run again. Clicking it enabled Prepare Run; preparing the copied settings disabled Prepare Run and enabled Approve selected steps and run. The fixture was stopped with exit 130 and removed its temporary runtime. No second run was approved or executed. Details: [Steps validation](docs/validation/tauri-steps-workflow.md#prepare-button-after-run-again--4-december-2026).
+
+Limits and next action: this UI pass did not approve the newly prepared run. The service retains its own approval and idempotency checks; a broader execution regression was unnecessary for this UI-only gate. Continue normal beta workflow validation with the rebuilt app.
+
+### MACOS-VERIFY-001 — 2026-12-04T10:19:06Z — macOS regression check after Linux port
+
+Objective: inspect the Linux-port changes for macOS regressions and verify that the Tauri macOS app still builds and operates with its bundled service.
+
+Status: complete on local arm64 macOS, 2026-12-04T10:29:43Z.
+
+Planned scope: review platform-sensitive changes since the Linux branch point, run targeted macOS Rust/frontend checks, build and verify the macOS package, and exercise a disposable service fixture. Record exact outcomes and fix any confirmed regression. No implementation changes planned unless a regression is found.
+
+Findings and changes: the Linux port kept the macOS Keychain, LaunchAgent, helper name, and runtime-root paths under platform gates. The shared Unix PTY and service-upgrade refactors passed macOS tests. `crates/hermetic-service-supervision/src/upgrade.rs` had an unused macOS import, which was removed. `apps/tauri/index.html`, `apps/tauri/src-tauri/capabilities/default.json`, and `apps/tauri/src-tauri/src/main.rs` had leftover prototype labels; these now name Hermetic. No execution, authorization, persistence, or protocol behavior changed. Full check details are in [regression validation](docs/validation/tauri-macos-post-linux-regression.md).
+
+Verification: `cargo test --locked --package hermetic-shell --package hermetic-engine --package hermetic-service-supervision`, `cargo clippy --locked --package hermetic-shell --package hermetic-engine --package hermetic-service-supervision --all-targets -- -D warnings`, `cargo fmt --all --check`, `npm run format:check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed on arm64 macOS. The disposable `./scripts/test-tauri-supervision.sh` and `sh ./scripts/test-tauri-managed-upgrade.sh` passed, the latter outside the sandbox for LaunchAgent access. The packaged `HERMETIC_TAURI_SKIP_BUILD=1 ./scripts/run-tauri-result-fixture.sh` opened a connected Source and Active view with terminal, completed attempt, and paired client, then exited cleanly. `./scripts/package-tauri-macos-dmg.sh --app apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app` passed after the final rebuild; artifact SHA-256 `e206f52594e8e46350135be60f93d3ada4c899b5a05fe46145d1c83cfaf01e7d`.
+
+Limits and next action: the app and DMG are unsigned for distribution and unnotarized. This pass did not exercise a normal-account launch, real Keychain, clean target, or other macOS architecture/OS versions. Continue signed helper identity and clean-target release checks before public release. No additional macOS regression was found in the tested paths.
 
 ### TAURI-081 — 2026-12-03T05:58:30Z — CI macOS DMG packaging
 

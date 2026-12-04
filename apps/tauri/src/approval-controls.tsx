@@ -211,17 +211,21 @@ export function ApprovalControls({
     ? "An action is in progress."
     : pending
       ? "Resolve the pending request above first."
-      : !reviewed
-        ? "Mark the inspected version reviewed."
-        : !environment
-          ? "Choose an environment."
-          : !cwd.trim()
-            ? "Enter an initial working directory."
-            : invalidTimeout
-              ? "Enter a positive timeout in milliseconds, or leave it blank."
-              : !shellSettings
-                ? "Wait for project Shell settings to load."
-                : null;
+      : runId || targetRun
+        ? targetRun && ["finished", "interrupted"].includes(targetRun.lifecycle)
+          ? "Use Run again as new run to prepare another."
+          : "This run is already prepared. Continue to approval below."
+        : !reviewed
+          ? "Mark the inspected version reviewed."
+          : !environment
+            ? "Choose an environment."
+            : !cwd.trim()
+              ? "Enter an initial working directory."
+              : invalidTimeout
+                ? "Enter a positive timeout in milliseconds, or leave it blank."
+                : !shellSettings
+                  ? "Wait for project Shell settings to load."
+                  : null;
   const approveRequirement = busy
     ? "An action is in progress."
     : pending
@@ -305,7 +309,7 @@ export function ApprovalControls({
   }
 
   function prepare() {
-    if (!environment || !cwd.trim() || !shellSettings) return;
+    if (runId || targetRun || !environment || !cwd.trim() || !shellSettings) return;
     const parsedTimeout = timeout.trim() ? Number(timeout) : null;
     if (parsedTimeout !== null && (!Number.isSafeInteger(parsedTimeout) || parsedTimeout <= 0)) {
       setStatus("Timeout must be a positive number of milliseconds.");

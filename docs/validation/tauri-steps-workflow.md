@@ -1,5 +1,11 @@
 # Tauri Steps workflow validation
 
+## Prepare button after Run again — 4 December 2026
+
+Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. The Steps form now disables Prepare Run whenever it has a selected run, including while the run snapshot loads, and the action handler also refuses a second preparation. After a finished run, Run again as new run clears that selection and enables preparation.
+
+`npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. In `HERMETIC_TAURI_SKIP_BUILD=1 ./scripts/run-tauri-result-fixture.sh`, the synthetic active run was finished, then Run again as new run was clicked. Prepare Run became enabled with the copied settings. After preparing, Prepare Run became disabled with the reason “This run is already prepared. Continue to approval below,” while Approve selected steps and run became enabled. The fixture was stopped with exit 130 and removed its temporary runtime. The second run was not approved or executed; the Rust service was unchanged.
+
 ## Active run banner removal — 2 December 2026
 
 Target: unsigned packaged arm64 macOS app with a disposable result fixture and fake secrets. `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed.
