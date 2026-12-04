@@ -141,8 +141,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-83 | Open submitted immutable versions from Hermetic review links in the Tauri app. | Complete for bundled macOS; Linux delivery unverified | TAURI-083 and [review-link validation](docs/validation/tauri-review-links.md). |
 | TAURI-84 | Remove routine manual-input toggle notifications from Active controls. | Complete in local bundle and disposable UI | TAURI-084 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-manual-input-toggles--4-december-2026). |
 | TAURI-85 | Remove routine Continue and Finish notices from Active controls. | Complete in local bundle and disposable UI | TAURI-085 and [run-view validation](docs/validation/tauri-run-observations.md#quiet-continue-and-finish--4-december-2026). |
+| TAURI-86 | Refresh service-backed navigation before selecting a review link. | Complete in local bundle and disposable UI | TAURI-086 and [review-link validation](docs/validation/tauri-review-links.md#fresh-submission-in-an-already-open-app--4-december-2026). |
 
 ## Change entries
+
+### TAURI-086 — 2026-12-04T11:34:05Z — Fresh review-link navigation
+
+Objective: make a review link for a newly submitted runbook or version open without first pressing the app's Refresh button.
+
+Status: complete in local arm64 macOS bundle, 2026-12-04T11:36:33Z.
+
+Planned scope: refresh the relevant project/session/runbook/version lists from the service before committing the link selection, preserve the linked version through normal view refresh, then build and verify with a synthetic submission while the app is open. This is a Tauri follow-up to the historical Stage 05 review workflow; no new stage is starting.
+
+Finding and decision: the link resolver already queried the service, but it committed the selected IDs while the sidebar's cached project, session, runbook, and version lists could still be stale. The normal list effects could then replace or fail to display the linked selection. Seed those lists from the same fresh service reads used to locate the version, then trigger the regular refresh for the rest of the view. Keep the link read-only and leave review/approval authority unchanged.
+
+Actual change: `apps/tauri/src/main.tsx` reads the target runbook's current version list in addition to its project, session, and runbook lists, verifies that the linked version appears there, updates all four navigation lists before setting IDs, clears stale detail state, and starts the regular service refresh. No Rust engine, service, or link format changed.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed from `apps/tauri` on arm64 macOS; `git diff --check` passed. In a packaged disposable result fixture, a synthetic version was submitted while the open app still showed three versions. Opening its URL selected new v4, showed four version buttons and v4 Source with Mark inspected version reviewed, without a not-found message or manual Refresh. The fixture was stopped with exit 130 and removed its temporary runtime. See [review-link validation](docs/validation/tauri-review-links.md#fresh-submission-in-an-already-open-app--4-december-2026).
+
+Limits and next action: this pass used a new version in the existing fixture runbook; a new runbook under another project was not exercised. The same fresh-list path resolves its project/session/runbook IDs. Continue normal beta link validation on installed macOS and Linux packages.
 
 ### TAURI-085 — 2026-12-04T11:22:01Z — Continue and Finish notices
 

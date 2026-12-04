@@ -107,7 +107,22 @@ async function reviewLocation(versionId: string) {
     for (const session of sessions) {
       const runbooks = await read<Runbook[]>({ type: "runbooks", session_id: session.id });
       if (runbooks.some((runbook) => runbook.id === version.runbook_id)) {
-        return { projectId: project.id, sessionId: session.id, runbookId: version.runbook_id };
+        const versions = await read<VersionSummary[]>({
+          type: "versions",
+          runbook_id: version.runbook_id,
+        });
+        if (!versions.some((item) => item.id === versionId)) {
+          throw new Error("The linked version is no longer available in this runbook.");
+        }
+        return {
+          projectId: project.id,
+          sessionId: session.id,
+          runbookId: version.runbook_id,
+          projects,
+          sessions,
+          runbooks,
+          versions,
+        };
       }
     }
   }
@@ -466,14 +481,22 @@ function App() {
       try {
         const location = await reviewLocation(versionId);
         if (!active || request !== requestNumber) return;
+        setProjects(location.projects);
+        setSessions(location.sessions);
+        setRunbooks(location.runbooks);
+        setVersions(location.versions);
         setProjectId(location.projectId);
         setSessionId(location.sessionId);
         setRunbookId(location.runbookId);
         setVersionId(versionId);
+        setVersion(null);
+        setComparison(null);
         setRunId("");
         setActiveRunId("");
         setNewRunVersionId("");
         setTab("source");
+        setError("");
+        setRefresh((value) => value + 1);
       } catch (reason) {
         if (active && request === requestNumber) {
           setReviewLinkMessage(`Could not open the review link: ${errorText(reason)}`);
