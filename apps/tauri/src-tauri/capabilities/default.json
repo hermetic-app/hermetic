@@ -2,5 +2,5 @@
   "identifier": "main-window",
   "description": "Hermetic operator window",
   "windows": ["main"],
-  "permissions": ["core:default"]
+  "permissions": ["core:default", "deep-link:default"]
 }

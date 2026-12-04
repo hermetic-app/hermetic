@@ -11,6 +11,8 @@ use std::time::Duration;
 
 use serde::Serialize;
 use serde_json::{Value, json};
+use tauri::Manager;
+use tauri_plugin_deep_link::DeepLinkExt;
 
 use service_lifecycle::ServicePaths;
 
@@ -546,6 +548,14 @@ fn main() {
         return;
     }
     let builder = tauri::Builder::default();
+    #[cfg(target_os = "linux")]
+    let builder = builder.plugin(tauri_plugin_single_instance::init(|app, _, _| {
+        if let Some(window) = app.get_webview_window("main") {
+            let _ = window.show();
+            let _ = window.set_focus();
+        }
+    }));
+    let builder = builder.plugin(tauri_plugin_deep_link::init());
     #[cfg(any(target_os = "macos", target_os = "windows", target_os = "linux"))]
     let builder = builder.plugin(
         tauri_plugin_window_state::Builder::default()
@@ -553,6 +563,16 @@ fn main() {
             .build(),
     );
     builder
+        .setup(|app| {
+            let handle = app.handle().clone();
+            app.deep_link().on_open_url(move |_| {
+                if let Some(window) = handle.get_webview_window("main") {
+                    let _ = window.show();
+                    let _ = window.set_focus();
+                }
+            });
+            Ok(())
+        })
         .invoke_handler(tauri::generate_handler![
             operator_read,
             operator_effect,

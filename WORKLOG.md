@@ -138,8 +138,25 @@ This is the durable implementation record. Keep objectives and plans separate fr
 | TAURI-81 | Package the Tauri macOS app in a CI-buildable DMG with a branded drag-to-Applications layout. | Complete for unsigned local arm64 DMG | TAURI-081 and [DMG validation](docs/validation/tauri-dmg-packaging.md). |
 | MACOS-VERIFY-01 | Recheck the Tauri macOS build and service paths after the Linux port. | Complete on local arm64 macOS | MACOS-VERIFY-001 and [regression validation](docs/validation/tauri-macos-post-linux-regression.md). |
 | TAURI-82 | Disable duplicate preparation while Steps has a selected prepared run. | Complete in local bundle and disposable UI | TAURI-082 and [Steps validation](docs/validation/tauri-steps-workflow.md#prepare-button-after-run-again--4-december-2026). |
+| TAURI-83 | Open submitted immutable versions from Hermetic review links in the Tauri app. | Complete for bundled macOS; Linux delivery unverified | TAURI-083 and [review-link validation](docs/validation/tauri-review-links.md). |
 
 ## Change entries
+
+### TAURI-083 — 2026-12-04T11:00:34Z — Review-link app navigation
+
+Objective: register the existing `hermetic://review/version/<version-id>` URI scheme and open the appropriate runbook version in the Tauri app on cold launch or while already running.
+
+Status: complete for the bundled macOS path, 2026-12-04T11:08:27Z. Linux installed-package delivery remains unverified.
+
+Planned scope: configure the Tauri desktop deep-link handler, strictly parse review links, resolve the version through existing operator reads, select its project/session/runbook and Source view, and validate a bundled macOS open-link path. Preserve review and execution as separate operator actions. This is a Tauri follow-up to the historical Stage 05 workflow; no new stage is starting.
+
+Decision: use the pinned Tauri deep-link plugin with a bundled `hermetic` scheme and a Linux single-instance handler. Keep routing in the frontend over existing read-only service requests; a link has no operator effect authority. Accept the canonical double-slash URI already emitted by `hermetic-agent` and the single-slash form in the operator example. The [official Tauri deep-link guidance](https://v2.tauri.app/plugin/deep-linking/) documents static desktop schemes, macOS bundled-app testing, and single-instance delivery on Linux.
+
+Actual changes: `apps/tauri/src-tauri/tauri.conf.json` registers the scheme; `Cargo.toml`, `Cargo.lock`, `package.json`, and `package-lock.json` pin the plugins. `apps/tauri/src-tauri/src/main.rs` initializes deep-link handling, focuses the existing window, and forwards Linux second-instance links. `apps/tauri/src/review-links.ts` validates the version URL. `apps/tauri/src/main.tsx` subscribes to running-app links, reads cold-start links, resolves the immutable version through existing project/session/runbook reads, selects Source, and shows an error for invalid or unavailable links. `apps/tauri/README.md` documents use and install behavior; [review-link validation](docs/validation/tauri-review-links.md) records evidence. Shared Rust engine and service contracts were unchanged.
+
+Verification: `npm run format`, `npm run format:check`, `npm run build`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml`, the same check with `--locked`, `cargo fmt --all --check`, `npm run tauri build -- --bundles app`, and `git diff --check` passed on arm64 macOS. The rebuilt app's `Info.plist` contains `CFBundleURLSchemes = [hermetic]`. Node assertions covered accepted and rejected URL shapes. `open -a` with a synthetic prior-version URL selected that version in a running disposable app and on a separate cold disposable app identity; the Source review action remained available. A malformed URL produced an error without navigation. Both fixture apps were closed and their temporary runtime removed. See [validation](docs/validation/tauri-review-links.md).
+
+Limits and next action: the macOS test explicitly selected the app with `open -a`; default-handler selection after installing one signed app in `/Applications` remains a clean-account check. Linux single-instance and Debian MIME association were not exercised on Linux, nor was Windows. Validate installed Linux URL delivery on its target before claiming cross-platform link support. Custom URIs are navigation hints, not authenticated approvals.
 
 ### TAURI-082 — 2026-12-04T10:40:52Z — Prepare button after run preparation
 

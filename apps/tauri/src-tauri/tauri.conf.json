@@ -22,5 +22,10 @@
     "icon": ["icons/icon.png", "icons/HermeticOperator.icns"],
     "externalBin": ["binaries/operator-bridge", "binaries/hermetic-mcp"],
     "macOS": { "minimumSystemVersion": "13.0" }
+  },
+  "plugins": {
+    "deep-link": {
+      "desktop": { "schemes": ["hermetic"] }
+    }
   }
 }

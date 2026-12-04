@@ -1,6 +1,7 @@
 import React, { useEffect, useRef, useState } from "react";
 import { createRoot } from "react-dom/client";
 import { invoke } from "@tauri-apps/api/core";
+import { getCurrent, onOpenUrl } from "@tauri-apps/plugin-deep-link";
 import "./style.css";
 import "./management-layout.css";
 import "./selects.css";
@@ -21,6 +22,7 @@ import { ClientControls } from "./client-controls";
 import { RetentionControls } from "./retention-controls";
 import { SourceHighlight } from "./source-highlight";
 import { ReviewStateAction } from "./review-state-action";
+import { reviewVersionId } from "./review-links";
 import appIcon from "../src-tauri/icons/icon.png";
 
 type Project = { id: string; name: string };
@@ -37,6 +39,7 @@ type Step = { step_id: string; ordinal: number; execution_text: string; executio
 type Finding = { severity: string; message: string };
 type Version = {
   id: string;
+  runbook_id: string;
   source: string;
   source_sha256: string;
   parser_version: string;
@@ -94,6 +97,23 @@ const short = (id: string) => id.slice(0, 8).toUpperCase();
 const date = (value: string | null) => (value ? new Date(value).toLocaleString() : "—");
 const errorText = (error: unknown) => (error instanceof Error ? error.message : String(error));
 const inFlight = (run: Run) => ["active", "finishing"].includes(run.lifecycle);
+
+async function reviewLocation(versionId: string) {
+  const version = await read<Version>({ type: "version", version_id: versionId });
+  if (version.id !== versionId) throw new Error("The version response did not match the link.");
+  const projects = await read<Project[]>({ type: "projects" });
+  for (const project of projects) {
+    const sessions = await read<Session[]>({ type: "sessions", project_id: project.id });
+    for (const session of sessions) {
+      const runbooks = await read<Runbook[]>({ type: "runbooks", session_id: session.id });
+      if (runbooks.some((runbook) => runbook.id === version.runbook_id)) {
+        return { projectId: project.id, sessionId: session.id, runbookId: version.runbook_id };
+      }
+    }
+  }
+  throw new Error("The linked runbook is no longer available in this installation.");
+}
+
 const TerminalView = React.lazy(() =>
   import("./terminal-view").then((module) => ({ default: module.TerminalView })),
 );
@@ -395,6 +415,7 @@ function App() {
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
   const [updateNotice, setUpdateNotice] = useState("");
+  const [reviewLinkMessage, setReviewLinkMessage] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [projectId, setProjectId] = useState("");
@@ -425,6 +446,64 @@ function App() {
     | "clients"
     | "retention"
   >("source");
+
+  useEffect(() => {
+    let active = true;
+    let openedDuringStartup = false;
+    let requestNumber = 0;
+    let unlisten: (() => void) | undefined;
+
+    async function openReviewLink(urls: string[]) {
+      const versionId = urls.map(reviewVersionId).find((id) => id !== null);
+      if (!versionId) {
+        setReviewLinkMessage(
+          "The review link is invalid. Expected hermetic://review/version/<version-id>.",
+        );
+        return;
+      }
+      const request = ++requestNumber;
+      setReviewLinkMessage("");
+      try {
+        const location = await reviewLocation(versionId);
+        if (!active || request !== requestNumber) return;
+        setProjectId(location.projectId);
+        setSessionId(location.sessionId);
+        setRunbookId(location.runbookId);
+        setVersionId(versionId);
+        setRunId("");
+        setActiveRunId("");
+        setNewRunVersionId("");
+        setTab("source");
+      } catch (reason) {
+        if (active && request === requestNumber) {
+          setReviewLinkMessage(`Could not open the review link: ${errorText(reason)}`);
+        }
+      }
+    }
+
+    void onOpenUrl((urls) => {
+      openedDuringStartup = true;
+      void openReviewLink(urls);
+    })
+      .then((stop) => {
+        if (!active) {
+          stop();
+          return;
+        }
+        unlisten = stop;
+        return getCurrent();
+      })
+      .then((urls) => {
+        if (active && !openedDuringStartup && urls?.length) void openReviewLink(urls);
+      })
+      .catch((reason) => {
+        if (active) setReviewLinkMessage(`Review links are unavailable: ${errorText(reason)}`);
+      });
+    return () => {
+      active = false;
+      unlisten?.();
+    };
+  }, []);
 
   useEffect(() => {
     setSourceView("current");
@@ -829,6 +908,13 @@ function App() {
             </strong>
             <span>{error}</span>
             <button onClick={() => setRefresh((value) => value + 1)}>Retry</button>
+          </div>
+        )}
+        {reviewLinkMessage && (
+          <div className="error-banner" role="alert">
+            <strong>Review link unavailable.</strong>
+            <span>{reviewLinkMessage}</span>
+            <button onClick={() => setReviewLinkMessage("")}>Dismiss</button>
           </div>
         )}
         {!error && updateNotice && (
