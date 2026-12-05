@@ -1,0 +1,166 @@
+name: Release candidates
+
+on:
+  push:
+    tags:
+      - "v*.*.*"
+
+permissions:
+  contents: read
+
+jobs:
+  prepare:
+    name: Validate release tag
+    runs-on: ubuntu-24.04
+    outputs:
+      version: ${{ steps.version.outputs.version }}
+    steps:
+      - uses: actions/checkout@v6
+      - name: Match tag to build manifests
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          python3 scripts/check-release-version.py "$GITHUB_REF_NAME"
+          echo "version=${GITHUB_REF_NAME#v}" >> "$GITHUB_OUTPUT"
+
+  macos:
+    name: macOS ${{ matrix.arch }} DMG
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: macos-15
+            arch: arm64
+          - runner: macos-15-intel
+            arch: x86_64
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/tauri/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Build and verify DMG
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(uname -m)" = "${{ matrix.arch }}"
+          sh scripts/package-tauri-macos-dmg.sh
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hermetic-macos-${{ matrix.arch }}
+          path: |
+            .build/tauri-release/*.dmg
+            .build/tauri-release/*.dmg.sha256
+            .build/tauri-release/*.dmg.manifest.txt
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+  linux:
+    name: Linux ${{ matrix.arch }} DEB
+    needs: prepare
+    runs-on: ${{ matrix.runner }}
+    strategy:
+      fail-fast: false
+      matrix:
+        include:
+          - runner: ubuntu-24.04
+            arch: amd64
+          - runner: ubuntu-24.04-arm
+            arch: arm64
+    steps:
+      - uses: actions/checkout@v6
+      - uses: actions/setup-node@v4
+        with:
+          node-version: "22"
+          cache: npm
+          cache-dependency-path: apps/tauri/package-lock.json
+      - uses: dtolnay/rust-toolchain@stable
+      - name: Install Tauri build dependencies
+        shell: bash
+        run: |
+          set -euo pipefail
+          sudo apt-get update
+          sudo apt-get install -y --no-install-recommends \
+            build-essential pkg-config libwebkit2gtk-4.1-dev \
+            libayatana-appindicator3-dev librsvg2-dev libssl-dev \
+            libxdo-dev desktop-file-utils
+      - name: Build and verify DEB
+        shell: bash
+        run: |
+          set -euo pipefail
+          test "$(dpkg --print-architecture)" = "${{ matrix.arch }}"
+          sh scripts/package-tauri-linux-deb.sh
+          sh scripts/verify-tauri-linux-deb.sh ".build/tauri-release/Hermetic_${{ needs.prepare.outputs.version }}_${{ matrix.arch }}.deb"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hermetic-linux-${{ matrix.arch }}
+          path: |
+            .build/tauri-release/*.deb
+            .build/tauri-release/*.deb.sha256
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+  source:
+    name: Build source archive
+    needs: prepare
+    runs-on: ubuntu-24.04
+    steps:
+      - uses: actions/checkout@v6
+      - name: Archive build inputs
+        shell: bash
+        run: sh scripts/package-tauri-source.sh "$GITHUB_REF_NAME"
+      - uses: actions/upload-artifact@v6
+        with:
+          name: hermetic-source
+          path: |
+            .build/tauri-release/*-source.tar.gz
+            .build/tauri-release/*-source.tar.gz.sha256
+          if-no-files-found: error
+          include-hidden-files: true
+          retention-days: 7
+
+  release:
+    name: Create draft release
+    needs: [prepare, macos, linux, source]
+    runs-on: ubuntu-24.04
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v7
+        with:
+          path: dist
+          merge-multiple: true
+      - name: Verify collected artifacts
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd dist
+          test "$(find . -maxdepth 1 -name '*.dmg' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -name '*.deb' | wc -l)" -eq 2
+          test "$(find . -maxdepth 1 -name '*-source.tar.gz' | wc -l)" -eq 1
+          sha256sum -c -- *.sha256
+          sha256sum -- *.dmg *.deb *.tar.gz > SHA256SUMS
+      - name: Attach unsigned candidates to draft
+        uses: softprops/action-gh-release@v3
+        with:
+          draft: true
+          prerelease: true
+          make_latest: false
+          generate_release_notes: true
+          fail_on_unmatched_files: true
+          body: |
+            Unsigned build candidates. macOS DMGs are not signed or notarized.
+            Validate installation and platform behavior before publishing this draft.
+          files: |
+            dist/*.dmg
+            dist/*.dmg.manifest.txt
+            dist/*.deb
+            dist/*-source.tar.gz
+            dist/SHA256SUMS

@@ -1198,8 +1198,8 @@ function App() {
                   </li>
                 </ul>
                 <p>
-                  Existing service upgrade backups, external platform secured items, and deletion audit
-                  receipts are retained.
+                  Existing service upgrade backups, external platform secured items, and deletion
+                  audit receipts are retained.
                 </p>
                 {deletePlan.active_runs > 0 || deletePlan.unfinished_cleanup_jobs > 0 ? (
                   <p className="project-delete-blocked">

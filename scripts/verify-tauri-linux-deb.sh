@@ -30,6 +30,7 @@ done
 temporary=$(mktemp -d /tmp/hermetic-deb-verify.XXXXXXXX)
 trap 'rm -rf -- "$temporary"' EXIT
 dpkg-deb -x "$package" "$temporary"
+cmp "$temporary/usr/share/doc/hermetic/copyright" "$(dirname "$0")/../LICENSE"
 for name in hermetic-desktop hermetic-operator-bridge hermetic-mcp; do
   binary="$temporary/usr/bin/$name"
   test -x "$binary"

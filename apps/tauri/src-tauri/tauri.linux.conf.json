@@ -9,6 +9,7 @@
         "depends": ["bash", "dbus-user-session", "libc6 (>= 2.39)", "systemd (>= 254)"],
         "recommends": ["gnome-keyring"],
         "desktopTemplate": "linux/hermetic.desktop.hbs",
+        "files": { "/usr/share/doc/hermetic/copyright": "../../../LICENSE" },
         "section": "utils"
       }
     }

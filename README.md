@@ -46,6 +46,8 @@ cd ../..
 
 For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. For a CI-buildable drag-to-Applications DMG, use `./scripts/package-tauri-macos-dmg.sh` on a macOS runner. See the [Tauri app guide](apps/tauri/README.md) for the exact fixture, packaging, and verification workflow. These local artifacts are not signed public releases.
 
+Pushing a `vX.Y.Z` tag matching the Rust workspace, Tauri, and npm versions runs the [release candidate workflow](.github/workflows/release.yml). It builds separate unsigned macOS arm64 and x86_64 DMGs, Ubuntu 24.04 arm64 and amd64 DEBs, and a source archive containing the tracked build inputs. Checksums and the packages are attached to a **draft** GitHub release for review; the workflow does not sign, notarize, or publish it. The source archive includes the pinned Rust toolchain, Cargo manifests and lockfile, Tauri source and npm lockfile, assets, and packaging scripts. Extract it and run `npm ci` then `npm run tauri build -- --bundles app` from `apps/tauri` on macOS, or use `sh scripts/package-tauri-linux-deb.sh` from the archive root on Ubuntu 24.04. The code is licensed under [MIT](LICENSE); third-party dependencies retain their own licenses.
+
 ## Build and run on Linux
 
 For the Ubuntu 24.04 arm64 local Debian candidate, use the [package build, verification, and install instructions](docs/validation/linux-tauri-deb.md).
