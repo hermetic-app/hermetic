@@ -105,7 +105,10 @@ Mutation tools use caller-supplied idempotency keys. A client should reuse the s
 `submit_runbook` may include `suggested_initial_cwd`. Hermetic stores that suggestion with the
 immutable version and prefills **Initial cwd** when the operator selects it. This is a convenience,
 not execution authority: the operator can replace it, and only the visible value at approval time is
-bound to and used by the run.
+bound to and used by the run. When the user has not named an execution directory, the agent should
+suggest its current workspace only if it has verified that the absolute path is appropriate for the
+runbook and available on the operator's filesystem. Otherwise it should omit the suggestion; a
+remote or container cwd may not exist on the operator's host.
 
 MCP cannot approve or execute commands, send terminal input, create or edit environments, retrieve environment values or secure-store identifiers, add operator notes, grant disclosures, export files, delete evidence, or access raw/live terminal output. Public run status also omits cwd, host, shell settings, exit status, notes, and transcript bytes.
 

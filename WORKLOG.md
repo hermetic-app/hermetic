@@ -5806,3 +5806,17 @@ Decision: use an operator-only project-row context menu with Reload and Delete p
 Changes: `crates/hermetic-engine/src/project_deletion.rs` implements planning, current-plan validation, batch run cleanup, ordered metadata deletion, and synthetic tests. `operator_service.rs` and the Tauri Rust boundary add owner-only plan and confirm commands. `apps/tauri/src/main.tsx` and `sidebar.css` add the row context menu and confirmation dialog. `apps/tauri/README.md` documents behavior and residual data. `crates/hermetic-engine/tests/execution_engine.rs` corrects a pre-existing stale schema assertion from 12 to the current 13.
 
 Verification on macOS: `cargo test -p hermetic-engine` passed after correcting the stale schema assertion; new tests cover stale plans, active-run blocking, capture-file removal, foreign keys, navigation revision, and preservation of another project. `cargo clippy -p hermetic-engine -- -D warnings`, `npm run format`, `npm run format:check`, `npm run build`, `npm run tauri build -- --bundles app`, and `git diff --check` passed. The unsigned app bundle is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. No personal project or capture was deleted. Manual right-click interaction was not performed; the new action is covered by the successful Tauri build and backend synthetic tests.
+
+### MCP-CWD-010 — 2026-12-05T03:32:15Z — grounded cwd suggestion guidance
+
+Objective: guide MCP agents to supply `suggested_initial_cwd` when the user did not name a directory and the agent can verify that its current workspace is the intended execution directory on the operator's filesystem.
+
+Status: complete (2026-12-05T03:33:02Z).
+
+Plan: update the server-provided agent instructions and operator guide, keep the field optional and operator-controlled, and verify the instruction payload through the MCP round-trip test. No execution default or approval behavior changes.
+
+Decision: include the workspace path only if it is absolute, verified as relevant to the runbook, and available on the operator's filesystem. Otherwise omit the optional field. This avoids using an incidental agent cwd or a remote/container path as a misleading default; the operator still chooses the approved cwd.
+
+Changes: `crates/hermetic-mcp/src/main.rs` updates the server-provided agent workflow and field description; `docs/operator-guide-macos.md` explains the rule; `crates/hermetic-mcp/tests/round_trip.rs` asserts the instructions sent to an MCP client contain the condition and omission rule.
+
+Verification on macOS: `cargo fmt --all -- --check`, `cargo test -p hermetic-mcp --test round_trip` (2 passed), `cargo clippy -p hermetic-mcp -- -D warnings`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The unsigned bundle at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app` contains the rebuilt MCP binary. No Tauri frontend or backend execution behavior changed. The next check for a live agent is to submit a runbook from a local shared workspace and inspect the operator's prefilled cwd, then repeat from a remote/container workspace and confirm no suggestion is supplied.
