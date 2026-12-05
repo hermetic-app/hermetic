@@ -4,7 +4,7 @@
 
 Build the application described by docs/hermetic-specification.md and docs/hermetic-technical-specification.md. The ordered prompts in docs/stages/ document the completed original implementation; their Swift/AppKit direction is historical.
 
-The desktop product direction is [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md): develop and release only the Tauri operator app on supported platforms. The original Swift/AppKit app is deprecated and frozen. Do not plan new Swift/AppKit features, fixes, compatibility work, or validation gates. Keep product authority and platform-independent logic in the shared Rust backend. Linux and Windows remain future ports until their adapters and target validation are complete.
+The desktop product direction is [ADR 0034](docs/decisions/0034-tauri-only-operator-app.md): develop and release only the Tauri operator app on supported platforms. The original Swift/AppKit source has been removed from this checkout; its history and validation reports remain. Do not plan new Swift/AppKit features, fixes, compatibility work, or validation gates. Keep product authority and platform-independent logic in the shared Rust backend. Linux and Windows remain future ports until their adapters and target validation are complete.
 
 At the start of every task:
 
@@ -43,7 +43,7 @@ Use minimal vertical slices and real working paths. Prototype terminal/shell beh
 
 Do not introduce a large plugin system, remote execution, cross-runbook shell reuse, multiple shell dialects, automatic risk scoring, cloud sync, or unrelated features into the first release. Avoid empty frameworks justified only by future ports. Narrow platform interfaces are sufficient.
 
-Keep source Markdown, execution text, schema/parser versions, and content hashes distinct. Use transactional version-head updates and idempotency receipts. Use a single application metadata writer and serialized per-run controller commands. Design FFI ownership/error handling explicitly; contain panics/exceptions at boundaries.
+Keep source Markdown, execution text, schema/parser versions, and content hashes distinct. Use transactional version-head updates and idempotency receipts. Use a single application metadata writer and serialized per-run controller commands. Contain panics and exceptions at process and IPC boundaries.
 
 Use synthetic credentials and harmless temporary fixtures. Tests must not modify personal files, contact production systems, submit real external actions, or run unknown command content. Never print local environment dumps, Keychain contents, tokens, or raw password input into logs/worklogs.
 

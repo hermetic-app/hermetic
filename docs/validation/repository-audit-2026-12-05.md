@@ -27,3 +27,5 @@ No runtime code, Swift source, or public documentation was changed by this audit
 ## Follow-up — 2026-12-05
 
 Finding 1 was addressed in `DEVELOPMENT-GATE-014` in `WORKLOG.md`: the ordinary Makefile gate now checks the current Rust and Tauri stack, Swift/FFI checks and AppKit targets have `archive-*` names, and the default toolchain check no longer requires Swift/Xcode. The AppKit signing and packaging scripts in finding 2 remain separate cleanup work.
+
+`SWIFT-REMOVAL-015` subsequently completed the source-removal part of suggested step 2. The icon master moved to `apps/tauri/assets`; the historical AppKit, terminal prototype, FFI crate, Stage 00 probe API/fixtures, and their scripts and Makefile targets were removed. The old AppKit signing and packaging scripts from finding 2 were removed in the same pass. Existing ADRs and validation reports remain historical records. The current macOS Tauri DMG build and verification passed; Linux package verification remains to be rerun on Ubuntu after this change.

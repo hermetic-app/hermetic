@@ -789,13 +789,6 @@ dependencies = [
 ]
 
 [[package]]
-name = "hermetic-ffi"
-version = "0.1.0"
-dependencies = [
- "hermetic-core",
-]
-
-[[package]]
 name = "hermetic-mcp"
 version = "0.1.0"
 dependencies = [

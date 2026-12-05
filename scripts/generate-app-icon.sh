@@ -2,8 +2,8 @@
 set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
-source_png="$repository_root/apps/macos/Assets/HermeticIcon-paper-master.png"
-output=${1:-"$repository_root/.build/HermeticOperator.icns"}
+source_png="$repository_root/apps/tauri/assets/HermeticIcon-paper-master.png"
+output=${1:-"$repository_root/apps/tauri/src-tauri/icons/HermeticOperator.icns"}
 
 test -f "$source_png"
 test "$(sips -g pixelWidth "$source_png" | awk '/pixelWidth/ { print $2 }')" -ge 1024

@@ -1,5 +1,0 @@
-module CHermetic [system] {
-  header "include/hermetic.h"
-  export *
-}
-

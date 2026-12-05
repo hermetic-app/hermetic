@@ -3,7 +3,6 @@ members = [
     "crates/hermetic-agent",
     "crates/hermetic-core",
     "crates/hermetic-engine",
-    "crates/hermetic-ffi",
     "crates/hermetic-mcp",
     "crates/hermetic-shell",
     "crates/hermetic-service-supervision",

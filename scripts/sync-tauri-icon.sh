@@ -3,7 +3,7 @@ set -eu
 
 repository_root=$(CDPATH= cd -- "$(dirname -- "$0")/.." && pwd)
 icon_dir="$repository_root/apps/tauri/src-tauri/icons"
-source_png="$repository_root/apps/macos/Assets/HermeticIcon-paper-master.png"
+source_png="$repository_root/apps/tauri/assets/HermeticIcon-paper-master.png"
 command -v magick >/dev/null || {
   echo 'ImageMagick is required to regenerate the Tauri RGBA PNG icon' >&2
   exit 1

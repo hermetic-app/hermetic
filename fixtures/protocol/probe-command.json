@@ -1,9 +1,0 @@
-{
-  "protocol_version": 1,
-  "request_id": "foundation-smoke-001",
-  "command": {
-    "type": "probe",
-    "nonce": "stage-00"
-  }
-}
-

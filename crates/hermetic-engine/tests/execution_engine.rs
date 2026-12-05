@@ -297,7 +297,7 @@ fn dispatch_requires_current_approval_and_selection_is_document_ordered() {
 }
 
 #[test]
-fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge() {
+fn schema_one_upgrades_transactionally() {
     let temporary = tempfile::tempdir().unwrap();
     let path = temporary.path().join("upgrade.sqlite3");
     let connection = Connection::open(&path).unwrap();
@@ -329,9 +329,6 @@ fn schema_one_upgrades_transactionally_and_operator_api_is_not_in_agent_bridge()
         })
         .unwrap();
     assert_eq!(foreign_key_errors, 0);
-
-    assert!(!include_str!("../../hermetic-ffi/Cargo.toml").contains("hermetic-engine"));
-    assert!(!include_str!("../../hermetic-ffi/src/lib.rs").contains("OperatorIntent"));
 }
 
 #[test]
