@@ -536,10 +536,15 @@ function App() {
     const escape = (event: KeyboardEvent) => {
       if (event.key === "Escape") close();
     };
-    window.addEventListener("click", close);
+    const dismissOutside = (event: PointerEvent) => {
+      if (!(event.target instanceof Element && event.target.closest(".project-context-menu"))) {
+        close();
+      }
+    };
+    window.addEventListener("pointerdown", dismissOutside);
     window.addEventListener("keydown", escape);
     return () => {
-      window.removeEventListener("click", close);
+      window.removeEventListener("pointerdown", dismissOutside);
       window.removeEventListener("keydown", escape);
     };
   }, [projectMenu]);
@@ -1193,7 +1198,7 @@ function App() {
                   </li>
                 </ul>
                 <p>
-                  Existing service upgrade backups, external Keychain items, and deletion audit
+                  Existing service upgrade backups, external platform secured items, and deletion audit
                   receipts are retained.
                 </p>
                 {deletePlan.active_runs > 0 || deletePlan.unfinished_cleanup_jobs > 0 ? (

@@ -7,10 +7,12 @@ thread_local! {
     static PHASES: RefCell<Option<Vec<String>>> = const { RefCell::new(None) };
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn begin() {
     PHASES.with(|phases| *phases.borrow_mut() = Some(Vec::new()));
 }
 
+#[cfg(target_os = "macos")]
 pub(crate) fn take() -> Vec<String> {
     PHASES.with(|phases| phases.borrow_mut().take().unwrap_or_default())
 }

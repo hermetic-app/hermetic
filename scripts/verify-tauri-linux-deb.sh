@@ -47,7 +47,8 @@ done
 set -- "$temporary/usr/share/applications/"*.desktop
 test "$#" -eq 1
 desktop-file-validate "$1"
-grep -Eq '^Exec=(/usr/bin/)?hermetic-desktop$' "$1"
+grep -Eq '^Exec=(/usr/bin/)?hermetic-desktop %[uU]$' "$1"
+grep -Eq '^MimeType=([^;]+;)*x-scheme-handler/hermetic(;|$)' "$1"
 icon=$(sed -n 's/^Icon=//p' "$1")
 test -n "$icon"
 find "$temporary/usr/share/icons/hicolor" -type f -name "$icon.png" -print -quit | grep -q .

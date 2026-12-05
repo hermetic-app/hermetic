@@ -5834,3 +5834,17 @@ Decision: the agent should prefer a documented option that leaves a URL or instr
 Changes: `crates/hermetic-mcp/src/main.rs` adds the general authoring instruction; `crates/hermetic-mcp/tests/round_trip.rs` checks that the connected client receives it; `docs/operator-guide-macos.md` explains the operator boundary and external effects.
 
 Verification on macOS: `cargo test -p hermetic-mcp --test round_trip` passed (2 tests), `cargo clippy -p hermetic-mcp -- -D warnings`, `cargo fmt --all -- --check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The unsigned bundle at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app` includes the rebuilt MCP binary. No live authentication command or personal project was run. A live agent authoring check remains optional; this change supplies guidance rather than runtime enforcement.
+
+### LINUX-CANDIDATE — 2026-12-05T03:51:32Z — validate latest desktop changes and rebuild
+
+Objective: regress the current desktop and backend on Ubuntu arm64 and produce a verified Debian candidate for the testing host.
+
+Status: complete for local Linux validation and package delivery.
+
+Changes: scoped startup timing entry points to macOS to clear Linux's dead-code errors. The stock Debian desktop entry advertised the review scheme but omitted the URL argument. Added a Linux template and verifier checks for URL forwarding and scheme registration. Changed project-menu dismissal to an outside pointer press and used platform-neutral secure-store wording in the deletion preview. [Tauri desktop template configuration](https://v2.tauri.app/reference/config/#desktoptemplate)
+
+Verification on Ubuntu 24.04 arm64: `make check` passed all 82 regular Rust tests. `./scripts/test-linux-secret-service.sh --supervised` passed with real GNOME Keyring, supervisor restart, and upgrade rollback. TypeScript formatting and production build, Debian payload and checksum verification, APT install simulation, and `git diff --check` passed.
+
+Native smoke: extracted the final Debian package to a private fixture, launched its desktop entry in Xvfb, and opened a review URL for the older runbook version in the existing window. Opened the synthetic project deletion preview from the project row and canceled. Marked the current version reviewed, prepared its run, and approved all three Bash steps through Tauri. All three exited 0 and their output appeared in xterm. The fixture unit was removed on exit.
+
+The unsigned candidate is `.build/tauri-release/Hermetic_0.1.0_arm64.deb` with an adjacent SHA-256 file. It remains version 0.1.0. Installation and acceptance on the separate testing host remain open.
