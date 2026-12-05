@@ -23,3 +23,7 @@ Scope: repository instructions, public entry-point documentation, original Swift
 3. Extract UI and service modules in small changes. Preserve exact request keys and uncertain-reply handling; run relevant frontend/build, engine/socket, multiwindow/fault, and packaging checks for each affected boundary. Keep signing and clean-target checks as open release gates until actually exercised.
 
 No runtime code, Swift source, or public documentation was changed by this audit. No build, UI, or release test was run for this report.
+
+## Follow-up — 2026-12-05
+
+Finding 1 was addressed in `DEVELOPMENT-GATE-014` in `WORKLOG.md`: the ordinary Makefile gate now checks the current Rust and Tauri stack, Swift/FFI checks and AppKit targets have `archive-*` names, and the default toolchain check no longer requires Swift/Xcode. The AppKit signing and packaging scripts in finding 2 remain separate cleanup work.

@@ -5880,3 +5880,21 @@ Changes: added `docs/validation/repository-audit-2026-12-05.md` and this worklog
 Verification: static repository inspection of manifests, scripts, source, instructions, recent worklog entries, and validation reports; a local-path check found all 78 Markdown links in `README.md`, `apps/tauri/README.md`, and `CODEX.md` resolve. No build, runtime, UI, packaging, signing, or clean-target test was run for this audit.
 
 Risks and next action: the removal boundary is based on tracked call sites and manifests, so a platform build must confirm it after deletion. Start with current documentation corrections, then migrate the icon master and FFI test and remove the retired Swift paths in one reviewable change. Refactor the identified UI/service seams separately with boundary-specific regression checks. Existing release gates remain open.
+
+### DEVELOPMENT-GATE-014 — 2026-12-05T05:20:15Z — current product checks
+
+Objective: implement finding 1 of the repository audit by making ordinary Makefile and toolchain checks cover the Tauri/Rust product without requiring the deprecated Swift app.
+
+Status: in progress.
+
+Plan: move Swift/FFI checks and AppKit build targets under explicit archival names, keep their historical behavior available, add current frontend and Tauri shell checks to the general gate, update the current README command descriptions, and run the affected checks.
+
+Status: complete (2026-12-05T05:53:02Z).
+
+Decision: keep the historical Swift/FFI check and AppKit build paths available under `archive-*` targets until the separate prototype-removal task. The ordinary gate checks the current Rust core, shell, engine, agent/MCP, frontend formatting/build, and Tauri Rust shell. The default toolchain check verifies pinned Rust and available Node/npm; `--appkit` retains the historical Swift/Xcode exact-version checks.
+
+Changes: `Makefile` removes Swift/FFI from ordinary targets, adds `check-desktop`, and renames historical targets. `scripts/check-toolchain.sh` separates current and archival requirements. `README.md` describes the new gate. `docs/validation/repository-audit-2026-12-05.md` records this follow-up. No Swift or runtime product code changed.
+
+Verification on macOS: `make doctor`, `make -n check`, `make -n archive-build-macos archive-check-format archive-check-ffi`, `sh -n scripts/check-toolchain.sh`, `make check-desktop`, `git diff --check`, and full `make check` passed. The first sandboxed `make check` stopped at two operator socket subprocess tests because the bridge could not create its socket; the focused `cargo test -p hermetic-engine --test operator_socket --locked -- --test-threads=1` and the full `make check` both passed with approved unrestricted execution. Ignored Keychain and measured performance tests were not run.
+
+Risk and next action: default `make check` now needs installed frontend dependencies (`npm ci` in `apps/tauri`) and Tauri native build prerequisites. The old AppKit signing/package scripts still have generic names and are covered by finding 2 of the audit; retire or archive them in that task. The broader Swift source removal remains finding 5.

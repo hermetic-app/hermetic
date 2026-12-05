@@ -106,7 +106,7 @@ The [macOS Tauri prototype](apps/tauri/README.md) provides React navigation, imm
 
 The earlier [terminal-only TUI direction](docs/future/hermetic-tui.md) remains exploratory. It is outside the current Tauri release plan.
 
-## Rust checks
+## Development checks
 
 Run the portable and real-PTY checks on macOS or Ubuntu 24.04 arm64. These targets use the pinned Rust toolchain, a native C toolchain for bundled SQLite, and `/bin/bash`.
 
@@ -114,7 +114,7 @@ Run the portable and real-PTY checks on macOS or Ubuntu 24.04 arm64. These targe
 make check-portable check-shell
 ```
 
-On macOS or Ubuntu 24.04 arm64, run `make check` for the combined Rust checks, including the operator engine, encrypted capture with synthetic secrets, the agent API, and the MCP bridge. To run those suites separately, use `make check-engine check-agent`. See the [Tauri app guide](apps/tauri/README.md) for desktop validation and the [portability notes](docs/portability.md#linux) for the Linux backend status. Run `./scripts/test-linux-secret-service.sh` separately to exercise retained capture against an isolated GNOME Keyring on Linux. Add `--supervised` to verify automatic restart with the running systemd user manager.
+After `npm ci` in `apps/tauri`, run `make check` on macOS or Ubuntu 24.04 arm64 for the combined Rust tests and Clippy checks, Tauri frontend formatting and build, and the Tauri Rust shell check. Run `make doctor` to check the pinned Rust toolchain and the presence of Node.js/npm. For focused checks, use `make check-engine check-agent` or `make check-desktop`. The retired Swift/AppKit targets are named `archive-*` and are outside the current product gate. See the [Tauri app guide](apps/tauri/README.md) for desktop validation and the [portability notes](docs/portability.md#linux) for the Linux backend status. Run `./scripts/test-linux-secret-service.sh` separately to exercise retained capture against an isolated GNOME Keyring on Linux. Add `--supervised` to verify automatic restart with the running systemd user manager.
 
 ## Execution and data boundaries
 
