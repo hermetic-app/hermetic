@@ -5976,3 +5976,21 @@ Objective: record the distinction between a compromised frontend dependency and 
 Status: complete. A static pass found runbook source rendered as React text, terminal bytes sent to xterm with link activation disabled, review links reduced to a version UUID, and result previews shown as text. No current content-to-script path was identified. The Tauri guide now states that conclusion alongside the remaining risk from compromised bundled code or a future rendering flaw. No runtime code changed.
 
 Verification: reviewed `source-highlight.tsx`, `terminal-view.tsx`, `review-links.ts`, `result-controls.tsx`, Tauri command registration, and the app CSP. This is source inspection, not a penetration test.
+
+### README-HUMAN-021 — 2026-12-05 — concise public entry point
+
+Objective: make the root README a short human-facing introduction with installation, core functionality, and caveats; preserve detailed material in another document.
+
+Status: in progress.
+
+Plan: move the existing detailed README to `docs/project-details.md` with corrected relative links, replace the root README with a short release-status and installation guide, then verify links and diff. This is documentation-only work.
+
+Status: complete (2026-12-05).
+
+Decision: keep the root entry point focused on a human reader: what Hermetic is, where the current unsigned test builds can be tried, what the operator can do, and the limits that affect safe use. Preserve technical history, build commands, architecture, troubleshooting, and development checks in a linked project-details document rather than dropping that material.
+
+Changes: `README.md` is now a 238-word introduction with installation, functionality, and caveats. `docs/project-details.md` preserves the former detailed README and adjusts its relative links for the new location. No runtime code changed.
+
+Verification: a local link check resolved all 48 local Markdown links in the two files; `git diff --check` passed. No build or runtime test was run for this documentation-only edit.
+
+Risk and next action: the detailed project document retains historical and development information and should stay aligned with release status as packaging advances. A signed public installer and clean-machine validation remain open release work.
