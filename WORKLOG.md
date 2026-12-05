@@ -5862,3 +5862,21 @@ Decision: use the linked just_write workflow's validate/build/release structure,
 Changes: `.github/workflows/release.yml` builds, verifies, collects, checksums, and attaches the five artifacts; its narrow upload patterns explicitly include the hidden `.build` path because the upload action excludes hidden paths by default. `scripts/check-release-version.py` validates tag versions. `scripts/package-tauri-source.sh` creates the minimal source tarball. `LICENSE` supplies the MIT text. `scripts/package-tauri-macos-dmg.sh`, `scripts/verify-tauri-macos-dmg.sh`, `apps/tauri/src-tauri/tauri.linux.conf.json`, and `scripts/verify-tauri-linux-deb.sh` carry and verify the license in binary packages. `README.md` explains the workflow and source build procedure. An unrelated concurrent edit to `apps/tauri/src/main.tsx` was not changed by this task.
 
 Verification on macOS: `python3 scripts/check-release-version.py v0.1.0` passed and `v0.1.1` correctly failed; `sh -n` passed for changed shell scripts; Prettier parsed and accepted the workflow YAML and Tauri Linux config; `git diff --check` passed. The sandboxed `hdiutil` attempt failed with `Device not configured`; rerunning `sh scripts/package-tauri-macos-dmg.sh --app apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app --output-dir /private/tmp/hermetic-release-ci-check` with approved unrestricted execution passed its DMG checksum, `hdiutil verify`, mount, payload, background, and license checks. For the source archive, a disposable Git snapshot of the current build inputs was committed under `/private/tmp/hermetic-source-check.aYwyQZ` solely for testing; `env PYTHON=python3.12 sh scripts/package-tauri-source.sh v0.1.0` passed, its checksum verified, and its 146 entries contained no test/example or generated build paths. An extracted copy passed `cargo check -p hermetic-engine -p hermetic-mcp --locked --offline`, `npm ci --offline`, and `npm run build`. No tag was pushed, GitHub release created, Linux package built, or Intel macOS job run here. The first tagged CI run must confirm hosted runner availability, Linux package license placement, and both untested architectures.
+
+### REPOSITORY-AUDIT-013 — 2026-12-05T04:57:38Z — release preparation audit
+
+Objective: audit agent instructions, public documentation, original Swift prototype removal, and consolidation opportunities in the current Tauri/Rust codebase.
+
+Status: in progress. This is a cross-cutting review, not a new implementation stage.
+
+Plan: compare current instructions and README claims with code and recent validation; trace Swift/AppKit dependencies from build, packaging, and tests; identify focused refactors and their verification boundaries. Record findings in a separate audit report. No implementation changes are planned during the review.
+
+Status: complete (2026-12-05T04:58:29Z).
+
+Decision and evidence: [repository audit](docs/validation/repository-audit-2026-12-05.md) ranks the active Swift-dependent default checks and old AppKit release scripts as the highest cleanup priorities. Current Tauri packaging does not depend on the Swift source/FFI crate; the Tauri icon source and one FFI boundary assertion need migration before removal. The report also identifies stale Linux status wording and targeted UI/service module seams. Historical ADRs and validation reports should remain available as evidence.
+
+Changes: added `docs/validation/repository-audit-2026-12-05.md` and this worklog entry. No implementation changes or public-doc edits were made.
+
+Verification: static repository inspection of manifests, scripts, source, instructions, recent worklog entries, and validation reports; a local-path check found all 78 Markdown links in `README.md`, `apps/tauri/README.md`, and `CODEX.md` resolve. No build, runtime, UI, packaging, signing, or clean-target test was run for this audit.
+
+Risks and next action: the removal boundary is based on tracked call sites and manifests, so a platform build must confirm it after deletion. Start with current documentation corrections, then migrate the icon master and FFI test and remove the retired Swift paths in one reviewable change. Refactor the identified UI/service seams separately with boundary-specific regression checks. Existing release gates remain open.
