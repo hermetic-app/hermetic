@@ -14,6 +14,7 @@ mod observation;
 mod operator_receipts;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod operator_service;
+mod project_deletion;
 mod secure_store;
 mod startup_timing;
 mod store;

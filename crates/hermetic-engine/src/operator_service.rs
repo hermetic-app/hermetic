@@ -78,6 +78,13 @@ enum Command {
     CreateProject {
         name: String,
     },
+    PlanDeleteProject {
+        project_id: String,
+    },
+    ConfirmDeleteProject {
+        project_id: String,
+        plan_digest: String,
+    },
     Sessions {
         project_id: String,
     },
@@ -477,6 +484,7 @@ fn owner_read(command: &Command) -> bool {
             | Command::EnvironmentChoices { .. }
             | Command::EnvironmentDescriptors { .. }
             | Command::ProjectShellSettings { .. }
+            | Command::PlanDeleteProject { .. }
     )
 }
 
@@ -610,6 +618,21 @@ impl Bridge {
                 Repository::open(&self.database)
                     .and_then(|repository| repository.create_project(&name)),
             ),
+            Command::PlanDeleteProject { project_id } => {
+                value(crate::project_deletion::plan(&self.database, &project_id))
+            }
+            Command::ConfirmDeleteProject {
+                project_id,
+                plan_digest,
+            } => {
+                crate::project_deletion::confirm(
+                    &self.database,
+                    &project_id,
+                    &plan_digest,
+                    &self.results()?,
+                )?;
+                Ok(json!({"deleted": true}))
+            }
             Command::Sessions { project_id } => value(self.engine.list_sessions(&project_id)),
             Command::Runbooks { session_id } => value(self.engine.list_runbooks(&session_id)),
             Command::Versions { runbook_id } => value(self.engine.list_versions(&runbook_id)),

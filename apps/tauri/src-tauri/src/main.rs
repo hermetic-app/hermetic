@@ -35,6 +35,9 @@ fn private_parent(path: &Path) -> Result<(), String> {
 #[serde(tag = "type", rename_all = "snake_case")]
 enum ReadRequest {
     Projects,
+    PlanDeleteProject {
+        project_id: String,
+    },
     NavigationRevision,
     WatchNavigation { after_revision: u64 },
     ProjectShellSettings {
@@ -184,6 +187,10 @@ enum ApprovalScope {
 #[derive(serde::Deserialize, Serialize)]
 #[serde(tag = "type", rename_all = "snake_case")]
 enum EffectRequest {
+    ConfirmDeleteProject {
+        project_id: String,
+        plan_digest: String,
+    },
     UpdateProjectShellSettings {
         project_id: String,
         expected_revision: u64,
@@ -372,6 +379,8 @@ fn call_service(
     })?;
     let read_timeout = if message["type"] == "watch_navigation" {
         Duration::from_secs(25)
+    } else if message["type"] == "confirm_delete_project" {
+        Duration::from_secs(120)
     } else {
         Duration::from_secs(5)
     };

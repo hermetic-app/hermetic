@@ -26,6 +26,22 @@ import { reviewVersionId } from "./review-links";
 import appIcon from "../src-tauri/icons/icon.png";
 
 type Project = { id: string; name: string };
+type ProjectDeletionPlan = {
+  project_id: string;
+  project_name: string;
+  sessions: number;
+  runbooks: number;
+  versions: number;
+  environments: number;
+  runs: number;
+  capture_chunks: number;
+  transcript_bytes: number;
+  disclosures: number;
+  client_grants: number;
+  active_runs: number;
+  unfinished_cleanup_jobs: number;
+  plan_digest: string;
+};
 type Session = { id: string; title: string };
 type Runbook = { id: string; title: string; head_version_id: string };
 type VersionSummary = {
@@ -82,6 +98,7 @@ type RunEvent = { sequence: number; kind: string; observed_at: string };
 type EventsPage = { run: Run; events: RunEvent[]; next_sequence: number; has_more: boolean };
 type ReadRequest =
   | { type: "projects" }
+  | { type: "plan_delete_project"; project_id: string }
   | { type: "navigation_revision" }
   | { type: "watch_navigation"; after_revision: number }
   | { type: "sessions"; project_id: string }
@@ -472,6 +489,14 @@ function App() {
   const [updateNotice, setUpdateNotice] = useState("");
   const [reviewLinkMessage, setReviewLinkMessage] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
+  const [projectMenu, setProjectMenu] = useState<{ project: Project; x: number; y: number } | null>(
+    null,
+  );
+  const [deleteTarget, setDeleteTarget] = useState<Project | null>(null);
+  const [deletePlan, setDeletePlan] = useState<ProjectDeletionPlan | null>(null);
+  const [deleteName, setDeleteName] = useState("");
+  const [deleteError, setDeleteError] = useState("");
+  const [deleteBusy, setDeleteBusy] = useState(false);
   const [loadingProjects, setLoadingProjects] = useState(true);
   const [slowServiceStart, setSlowServiceStart] = useState(false);
   const [serviceStage, setServiceStage] = useState("");
@@ -504,6 +529,74 @@ function App() {
     | "clients"
     | "retention"
   >("source");
+
+  useEffect(() => {
+    if (!projectMenu) return;
+    const close = () => setProjectMenu(null);
+    const escape = (event: KeyboardEvent) => {
+      if (event.key === "Escape") close();
+    };
+    window.addEventListener("click", close);
+    window.addEventListener("keydown", escape);
+    return () => {
+      window.removeEventListener("click", close);
+      window.removeEventListener("keydown", escape);
+    };
+  }, [projectMenu]);
+
+  async function planProjectDeletion(project: Project) {
+    setProjectMenu(null);
+    setDeleteTarget(project);
+    setDeletePlan(null);
+    setDeleteName("");
+    setDeleteError("");
+    setDeleteBusy(true);
+    try {
+      const plan = await read<ProjectDeletionPlan>({
+        type: "plan_delete_project",
+        project_id: project.id,
+      });
+      setDeletePlan(plan);
+    } catch (reason) {
+      setDeleteError(errorText(reason));
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
+
+  async function confirmProjectDeletion() {
+    if (!deleteTarget || !deletePlan || deleteName !== deletePlan.project_name) return;
+    setDeleteBusy(true);
+    setDeleteError("");
+    try {
+      const reply = await invoke<{ ok: boolean; error?: string }>("operator_effect", {
+        request: {
+          type: "confirm_delete_project",
+          project_id: deleteTarget.id,
+          plan_digest: deletePlan.plan_digest,
+        },
+        idempotencyKey: crypto.randomUUID(),
+      });
+      if (!reply.ok) throw new Error(reply.error ?? "Project deletion failed.");
+      if (projectId === deleteTarget.id) {
+        setProjectId("");
+        setSessionId("");
+        setRunbookId("");
+        setVersionId("");
+        setVersion(null);
+        setComparison(null);
+        setRunId("");
+        setActiveRunId("");
+      }
+      setDeleteTarget(null);
+      setDeletePlan(null);
+      setRefresh((value) => value + 1);
+    } catch (reason) {
+      setDeleteError(`${errorText(reason)} Refresh the project list before trying again.`);
+    } finally {
+      setDeleteBusy(false);
+    }
+  }
 
   useEffect(() => {
     if (!loadingProjects) {
@@ -903,6 +996,21 @@ function App() {
                 aria-current={
                   item.id === projectId && currentSidebarItem === "project" ? "page" : undefined
                 }
+                onContextMenu={(event) => {
+                  event.preventDefault();
+                  setProjectMenu({
+                    project: item,
+                    x: Math.min(event.clientX, window.innerWidth - 205),
+                    y: Math.min(event.clientY, window.innerHeight - 95),
+                  });
+                }}
+                onKeyDown={(event) => {
+                  if (event.key === "F10" && event.shiftKey) {
+                    event.preventDefault();
+                    const bounds = event.currentTarget.getBoundingClientRect();
+                    setProjectMenu({ project: item, x: bounds.left + 20, y: bounds.bottom });
+                  }
+                }}
                 onClick={() => {
                   if (item.id !== projectId) {
                     setProjectId(item.id);
@@ -1034,6 +1142,99 @@ function App() {
               : "Local service connected"}
         </div>
       </aside>
+
+      {projectMenu && (
+        <div
+          className="project-context-menu"
+          role="menu"
+          aria-label={`Actions for ${projectMenu.project.name}`}
+          style={{ left: projectMenu.x, top: projectMenu.y }}
+          onClick={(event) => event.stopPropagation()}
+        >
+          <button
+            role="menuitem"
+            onClick={() => {
+              setProjectMenu(null);
+              window.location.reload();
+            }}
+          >
+            Reload
+          </button>
+          <button role="menuitem" onClick={() => void planProjectDeletion(projectMenu.project)}>
+            Delete project…
+          </button>
+        </div>
+      )}
+
+      {deleteTarget && (
+        <div className="project-delete-overlay">
+          <section
+            className="project-delete-dialog"
+            role="dialog"
+            aria-modal="true"
+            aria-labelledby="project-delete-title"
+          >
+            <h2 id="project-delete-title">Delete {deleteTarget.name}?</h2>
+            {deleteBusy && !deletePlan ? <p>Checking project dependencies…</p> : null}
+            {deletePlan && (
+              <>
+                <p>This permanently removes the project and its local data:</p>
+                <ul>
+                  <li>
+                    {deletePlan.sessions} sessions, {deletePlan.runbooks} runbooks, and{" "}
+                    {deletePlan.versions} immutable versions
+                  </li>
+                  <li>
+                    {deletePlan.runs} runs and {deletePlan.capture_chunks} encrypted capture files
+                  </li>
+                  <li>
+                    {deletePlan.environments} environments, {deletePlan.disclosures} released
+                    snapshots, and {deletePlan.client_grants} client grants
+                  </li>
+                </ul>
+                <p>
+                  Existing service upgrade backups, external Keychain items, and deletion audit
+                  receipts are retained.
+                </p>
+                {deletePlan.active_runs > 0 || deletePlan.unfinished_cleanup_jobs > 0 ? (
+                  <p className="project-delete-blocked">
+                    Finish {deletePlan.active_runs} active or prepared runs and{" "}
+                    {deletePlan.unfinished_cleanup_jobs} cleanup jobs before deleting this project.
+                  </p>
+                ) : (
+                  <label>
+                    Type <strong>{deletePlan.project_name}</strong> to confirm
+                    <input
+                      value={deleteName}
+                      onChange={(event) => setDeleteName(event.target.value)}
+                      autoComplete="off"
+                    />
+                  </label>
+                )}
+              </>
+            )}
+            {deleteError && <p className="project-delete-blocked">{deleteError}</p>}
+            <div className="project-delete-actions">
+              <button disabled={deleteBusy} onClick={() => setDeleteTarget(null)}>
+                Cancel
+              </button>
+              <button
+                className="destructive"
+                disabled={
+                  deleteBusy ||
+                  !deletePlan ||
+                  deletePlan.active_runs > 0 ||
+                  deletePlan.unfinished_cleanup_jobs > 0 ||
+                  deleteName !== deletePlan.project_name
+                }
+                onClick={() => void confirmProjectDeletion()}
+              >
+                {deleteBusy ? "Deleting…" : "Delete project"}
+              </button>
+            </div>
+          </section>
+        </div>
+      )}
 
       <main className="main">
         <header className="topbar">
