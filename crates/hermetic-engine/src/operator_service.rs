@@ -541,11 +541,13 @@ impl Bridge {
         let open_existing = !fake && has_encrypted_records(&database)?;
         #[cfg(target_os = "macos")]
         let open_existing = false;
-        let mut engine = if open_existing {
-            ExecutionEngine::open_secure(&database, &capture_root, Arc::clone(&secrets))
-        } else {
-            ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
-        }
+        let mut engine = crate::startup_timing::measure("engine_initialize_total", || {
+            if open_existing {
+                ExecutionEngine::open_secure(&database, &capture_root, Arc::clone(&secrets))
+            } else {
+                ExecutionEngine::initialize_secure(&database, &capture_root, Arc::clone(&secrets))
+            }
+        })
         .map_err(|error| error.to_string())?;
         if fake && let Ok(value) = std::env::var("HERMETIC_FIXTURE_LIVE_RING_BYTES") {
             let bytes = value
@@ -556,9 +558,11 @@ impl Bridge {
             }
             engine.set_fixture_live_output_capacity(bytes);
         }
-        ResultService::open(&database, &capture_root, Arc::clone(&secrets))
-            .and_then(|service| service.resume_confirmed_jobs().map(|_| ()))
-            .map_err(display)?;
+        crate::startup_timing::measure("result_recovery", || {
+            ResultService::open(&database, &capture_root, Arc::clone(&secrets))
+                .and_then(|service| service.resume_confirmed_jobs().map(|_| ()))
+        })
+        .map_err(display)?;
         Ok(Self {
             database,
             capture_root,
@@ -1504,6 +1508,43 @@ fn decode(encoded: &str) -> Result<Vec<u8>, String> {
         .map_err(|_| "invalid base64 input".into())
 }
 
+#[cfg(target_os = "macos")]
+fn helper_timing_request(database: &Path) -> Option<(PathBuf, String)> {
+    let ipc = database.parent()?.join("ipc");
+    let request = ipc.join("helper-timing-request");
+    let metadata = fs::symlink_metadata(&request).ok()?;
+    if !metadata.is_file()
+        || metadata.uid() != unsafe { libc::geteuid() }
+        || metadata.permissions().mode() & 0o077 != 0
+        || metadata.len() > 64
+    {
+        return None;
+    }
+    let token = fs::read_to_string(&request).ok()?;
+    Uuid::parse_str(&token).ok()?;
+    Some((ipc.join("helper-startup-timings"), token))
+}
+
+#[cfg(target_os = "macos")]
+fn write_helper_timing_report(report: &Path, token: &str, phases: &[String]) {
+    let temporary = report.with_extension(format!("{}.tmp", Uuid::new_v4()));
+    let result = (|| {
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&temporary)?;
+        writeln!(file, "{token}")?;
+        for phase in phases {
+            writeln!(file, "{phase}")?;
+        }
+        fs::rename(&temporary, report)
+    })();
+    if result.is_err() {
+        let _ = fs::remove_file(temporary);
+    }
+}
+
 /// Runs the established stdio bridge or the separately started operator socket.
 ///
 /// # Errors
@@ -1600,15 +1641,28 @@ pub fn run() -> Result<(), String> {
         }
         lock_operator_database(&database)?
     };
-    let mut bridge = Bridge::open(
-        database.clone(),
-        capture_root,
-        credential_root,
-        mcp_socket.clone(),
-        fake,
-        #[cfg(target_os = "macos")]
-        keychain_service,
-    )?;
+    #[cfg(target_os = "macos")]
+    let helper_timing = helper_timing_request(&database);
+    #[cfg(target_os = "macos")]
+    if helper_timing.is_some() {
+        crate::startup_timing::begin();
+    }
+    let bridge = crate::startup_timing::measure("bridge_open_total", || {
+        Bridge::open(
+            database.clone(),
+            capture_root,
+            credential_root,
+            mcp_socket.clone(),
+            fake,
+            #[cfg(target_os = "macos")]
+            keychain_service,
+        )
+    });
+    #[cfg(target_os = "macos")]
+    if let Some((report, token)) = helper_timing {
+        write_helper_timing_report(&report, &token, &crate::startup_timing::take());
+    }
+    let mut bridge = bridge?;
     if let Some(socket) = mcp_socket {
         std::thread::Builder::new()
             .name("hermetic-agent-ipc".into())

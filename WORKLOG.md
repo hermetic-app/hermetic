@@ -5678,3 +5678,105 @@ Changes and decisions:
 Verification on macOS: `cargo test -p hermetic-core`, `cargo test -p hermetic-engine navigation_watch_observes_committed_change_from_another_connection`, `cargo test -p hermetic-engine --test operator_socket`, `cargo check -p hermetic-engine`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml`, `cargo fmt --all -- --check`, `npm run format:check`, and `npm run build` passed. The new tests exercise committed submissions, receipt replay, an authenticated socket watch, and observing a separate connection's write. A native Tauri window with a real MCP submission and a managed helper upgrade was not exercised in this task.
 
 Limitations and next action: one waiting app consumes one of the eight socket worker slots and makes one cheap SQLite row read per second. Verify automatic arrival of a new MCP runbook in the native macOS app and refresh across a real managed helper upgrade before treating the UI path as release validated.
+
+### SERVICE-TIMING-001 — 2026-12-05T02:00:35Z — service install and upgrade timing
+
+Objective: measure macOS service attachment, installation, and upgrade phases without logging credentials or run content, then use a disposable fixture to identify the first focused performance change.
+
+Status: complete. The user supplied normal-account timings; the capture backup optimization is tracked in SERVICE-BACKUP-002 below.
+
+Scope and decisions: `HERMETIC_SERVICE_TIMINGS=1` emits only phase names, durations in milliseconds, and outcome to stderr. It measures managed attach, helper verification, plist and launchctl work, readiness wait, quiescence, database/capture backup, and the authenticated probe. The launchd helper does not inherit this diagnostic flag, so `socket_ready_wait` aggregates its migration, secure-store, and startup work. A delayed neutral UI note keeps the startup state visible and suggests checking for a macOS Keychain prompt.
+
+Changes: `crates/hermetic-service-supervision/src/lib.rs` and `upgrade.rs` add opt-in timing spans. `apps/tauri/src/main.tsx` and `sidebar.css` show the slow-start note after three seconds while the first project read is pending. `apps/tauri/README.md` documents collecting a private normal-account trace and filtering its timing lines.
+
+Disposable macOS fixture evidence: the rebuilt `.app` and `HERMETIC_SERVICE_TIMINGS=1 sh scripts/test-tauri-managed-upgrade.sh` passed. A fresh fake-secret install took 604 ms, including 533 ms waiting for socket readiness. A healthy fake-secret upgrade took 688 ms, including 16 ms for backup, 317 ms for readiness, and 182 ms for the new service probe. A repeat attach took about 46–52 ms, of which helper verification took about 35–42 ms. A deliberately bad helper exercised the configured 30-second readiness timeout and rollback. These fixture timings do not measure the normal login Keychain path or a populated capture backup.
+
+Verification: `cargo check -p hermetic-service-supervision`, `cargo test -p hermetic-service-supervision`, `cargo fmt --all -- --check`, `npm run format`, `npm run format:check`, `npm run build`, and `npm run tauri build -- --bundles app` passed on macOS. The first sandboxed launchd fixture attempt failed at bootstrap; the same disposable fixture passed outside the sandbox. Native visual inspection of the delayed note was not run.
+
+Follow-up: the user supplied normal-account timings. Capture backup dominated the delay and led to SERVICE-BACKUP-002. Helper readiness still took 5,573 ms and remains a separate measurement and UX topic.
+
+### SERVICE-BACKUP-002 — 2026-12-05T02:14:28Z — capture backup speed
+
+Objective: reduce the capture backup cost measured during a normal-account macOS upgrade while preserving a private, independent rollback copy and a safe fallback on volumes without cloning.
+
+Status: complete for implementation and same-count disposable validation; a normal-account repeat timing remains open.
+
+Evidence: the user-provided trace showed `backup_captures` at 34,113 ms within `managed_total` of 40,042 ms. `socket_ready_wait` was 5,573 ms, while the database backup and helper verification were small. Subsequent 40-second `upgrade_lock_wait` values were concurrent startup requests waiting behind the one upgrade. A read-only count found 5,884 capture files in 98 directories; per-file copying and syncing therefore appears to dominate. No capture contents were read.
+
+Changes and decision: `crates/hermetic-service-supervision/src/upgrade_state.rs` uses macOS `clonefile` for private backup files on supporting volumes, with byte-copy fallback for `ENOTSUP` and `EXDEV`. Capture chunks already sync their bytes and containing directory when first written. The capture backup syncs each cloned directory and the backup root after cloning rather than syncing every cloned chunk. A clone with a nonprivate mode is corrected and individually synced. Other private backup files retain per-file syncing; fallback copies always sync their bytes. `upgrade.rs` selects this capture-specific path and syncs the backup root and parent. [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md) records the durability rationale. `scripts/test-tauri-managed-upgrade.sh` can seed 5,884 synthetic captures and verifies every backed-up file and its private mode.
+
+Verification on macOS: `cargo test -p hermetic-service-supervision` passed the independent clone/fallback, mode, and symlink test. `cargo clippy -p hermetic-service-supervision -- -D warnings`, `cargo fmt --all -- --check`, `sh -n scripts/test-tauri-managed-upgrade.sh`, and `npm run tauri build -- --bundles app` passed. The final `HERMETIC_SERVICE_TIMINGS=1 HERMETIC_FIXTURE_CAPTURE_FILES=5884 sh scripts/test-tauri-managed-upgrade.sh` passed in a disposable launchd root, including the synthetic capture-byte and mode checks, active/pending deferral, successful upgrade, failed-helper database rollback, tamper refusal, and repeat attach. One earlier fixture run was invalidated by editing the running shell script; it was rerun to completion after the script was stable.
+
+Measured fixture result: before batching clone sync, the same-count synthetic backup took 33,001 ms. After the change it took 1,235 ms, and the healthy managed upgrade took 1,845 ms. The user's prior normal-account backup took 34,113 ms and full upgrade took 40,042 ms. The fixture data is small and uses fake secrets; the next normal-account upgrade should be timed before claiming the same production speedup. On a volume without cloning, the conservative byte-copy path remains slower.
+
+Normal-account follow-up: the user measured `backup_captures` at 1,565 ms and `managed_total` at 9,236 ms after rebuilding, versus 34,113 ms and 40,042 ms before. `socket_ready_wait` was 7,247 ms, and two other startup requests waited 9,236 and 9,294 ms for the upgrade lock. This validates the capture improvement on that account and identifies helper startup as the next phase to inspect.
+
+### SERVICE-STARTUP-003 — 2026-12-05T02:29:42Z — helper startup timing
+
+Objective: separate the remaining macOS helper readiness wait into storage migration, secure-store access, recovery, and socket startup phases without logging secrets or changing the LaunchAgent configuration.
+
+Status: complete for instrumentation and disposable validation; normal-account phase attribution is pending the next measured upgrade.
+
+Decision: the app places a one-launch diagnostic request in its private `ipc` directory when `HERMETIC_SERVICE_TIMINGS=1` and a new helper is bootstrapped. The helper returns only phase names, elapsed milliseconds, and outcome through a private, token-matched report. The supervisor emits those lines beside its existing timings and removes the request and report. This avoids changing the LaunchAgent environment or exposing secret values. An expected missing synthetic master key appears as `master_key_lookup outcome=error` followed by successful key creation.
+
+Changes: `crates/hermetic-engine/src/startup_timing.rs`, `lib.rs`, `environment.rs`, and `operator_service.rs` measure repository migration/open, master-key lookup/creation, environment startup, run-store open/recovery, capture open/reconciliation, result recovery, and total bridge initialization. `crates/hermetic-service-supervision/src/lib.rs` creates and validates the private request/report around a new helper bootstrap. `apps/tauri/README.md` documents the combined service/helper timing filter and the limits of the disposable fixture. `crates/hermetic-core/src/repository.rs` adds a missing error-doc section required by the targeted Clippy check.
+
+Verification on macOS: `HERMETIC_SERVICE_TIMINGS=1 sh scripts/test-tauri-managed-upgrade.sh` passed in a disposable launchd root, including fresh install, healthy upgrade, active-run deferral, bad-helper rollback, tamper refusal, and repeat attach. It emitted token-matched helper phases on new starts and no helper phases on a simple existing-service attach. One healthy fixture upgrade had `socket_ready_wait` of 265 ms and `bridge_open_total` of 11 ms; the fresh fixture used 263 ms and 21 ms respectively. The fixture uses fake secrets and cannot attribute the user's 7,247 ms normal-account wait. `cargo test -p hermetic-engine --test operator_socket` passed (2 tests), `cargo clippy -p hermetic-engine -p hermetic-service-supervision -- -D warnings`, `cargo fmt --all -- --check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The final Clippy run followed a documentation-attribute placement fix.
+
+Next action: start the rebuilt `Hermetic.app` with `HERMETIC_SERVICE_TIMINGS=1` and collect filtered `hermetic-(service|helper)-timing` lines for one real-account managed upgrade. Compare `bridge_open_total` and its child phases against `socket_ready_wait`. If the gap is outside bridge initialization, instrument launchd/process startup and socket setup next; if master-key lookup or capture reconciliation dominates, optimize that phase directly.
+
+### SERVICE-STARTUP-004 — 2026-12-05T02:39:01Z — diagnose missing helper timing report
+
+Objective: explain why the normal-account upgrade emitted service timings but no helper phase lines, while preserving the working service startup path.
+
+Status: complete for diagnostic handoff; normal-account attribution awaits a measured upgrade with the rebuilt bundle.
+
+Evidence: the user measured a 6,802 ms managed upgrade, including 1,645 ms capture backup and 4,725 ms socket readiness. No `hermetic-helper-timing` line appeared. The local bundled helper and the installed account helper both contain the request-handling code; the normal runtime root and `ipc` directory are owner-only. A disposable fake-secret upgrade still emits helper phases, so the 4,725 ms wait cannot yet be attributed to a helper phase.
+
+Changes: `crates/hermetic-service-supervision/src/lib.rs` emits `helper_timing_request` and `helper_timing_report` status lines. A failed report read adds only a fixed reason code (`missing`, `invalid_metadata`, `unreadable`, or `token_mismatch`). Diagnostic failures remain nonfatal to service startup. `apps/tauri/README.md` explains these lines.
+
+Verification on macOS: `npm run tauri build -- --bundles app` rebuilt the helper and `Hermetic.app`. `HERMETIC_SERVICE_TIMINGS=1 sh scripts/test-tauri-managed-upgrade.sh` then passed against that bundle in a disposable launchd root; both fresh install and healthy upgrade emitted `helper_timing_request outcome=ok`, helper phases, and `helper_timing_report outcome=ok`. The fixture also passed its deferral, rollback, tamper-refusal, and repeat-attach checks. `cargo clippy -p hermetic-engine -p hermetic-service-supervision -- -D warnings` passed. The normal-account request/report outcome is not yet measured.
+
+Next action: collect one normal-account upgrade trace from the rebuilt bundle. If request or report fails, use the fixed outcome/reason to repair the handoff. If both succeed, compare helper phase timings with the readiness wait and optimize the measured phase or the unaccounted process-start/socket-setup gap.
+
+Normal-account follow-up — 2026-12-05T02:43:14Z: the user measured `managed_total` 6,582 ms, `backup_captures` 1,613 ms, and `socket_ready_wait` 4,655 ms. The request and report both returned `ok`. A read-only search of the private timing log found the helper lines omitted from the pasted service-only output: `master_key_lookup` 4,223 ms, `engine_initialize_total` and `bridge_open_total` 4,316 ms, `capture_reconciliation` 62 ms, and other phases negligible. The installed active helper digest matches the bundled helper. The Keychain lookup therefore accounts for about 91% of socket readiness and 64% of the full upgrade. The trace does not distinguish macOS authorization, Keychain unlocking, or Security.framework overhead within that one call. No implementation change was made in this follow-up. Next performance work should validate the signed helper identity and a two-build Keychain upgrade on a clean target before changing secret storage; in the meantime, keep the startup UI progress cue visible during this wait.
+
+### SERVICE-MESSAGE-005 — 2026-12-05T02:46:44Z — service startup progress in top notice
+
+Objective: show the actual macOS service install/upgrade stage in the existing top notification while the app connects, without adding another UI surface or changing the service's security behavior.
+
+Status: complete for implementation and disposable backend validation; native visual inspection remains to be done during a real update.
+
+Decision: publish coarse phase names from the existing timed supervisor operations to the Tauri process, using an in-process callback that does not require the diagnostic timing flag. One caller owns the visible progress state so concurrent startup reads cannot replace the upgrade's stage with a lock-wait stage. The top notification shows the stage while the initial project read waits. A helper readiness wait longer than 1.5 seconds adds conditional Keychain guidance; it does not assert that macOS has displayed a prompt. Linux retains its generic delayed connection note, and the existing pending/failed notices stay separate.
+
+Changes: `crates/hermetic-service-supervision/src/lib.rs` supports a scoped progress callback; `upgrade.rs` also reports install and rollback stages. `apps/tauri/src-tauri/src/service_lifecycle.rs` owns the current progress state across Tauri request threads, and `main.rs` exposes a read-only progress command. `apps/tauri/src/main.tsx` polls that command only while loading initial projects and maps phases to plain-language text in the existing top note. `apps/tauri/README.md` documents the behavior.
+
+Verification on macOS: `npm run format`, `npm run format:check`, `npm run build`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml`, `cargo clippy -p hermetic-service-supervision -- -D warnings`, `cargo test -p hermetic-service-supervision`, `cargo fmt --all -- --check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The disposable `HERMETIC_SERVICE_TIMINGS=1 sh scripts/test-tauri-managed-upgrade.sh` passed with the rebuilt bundle, including fresh install, deferred update, successful upgrade, failed-helper rollback, tamper refusal, and repeat attach. An initial sandboxed invocation without the approved fixture prefix could not register with launchd; the approved disposable invocation passed. The fixture validates service behavior but does not render the notification in a native window.
+
+Limitations and next action: some checks and verification stages last less than the 150 ms UI progress sampling interval and may pass too quickly to appear. The backup and Keychain wait measured on the normal account last long enough to display. Inspect the rebuilt `Hermetic.app` during a real account update to confirm readability and prompt visibility; no further performance optimization is planned for this slice.
+
+### SERVICE-CLEANUP-006 — 2026-12-05T02:54:52Z — service diagnostic and artifact audit
+
+Objective: identify excess logging or accumulated upgrade artifacts after the service timing and notification work.
+
+Status: complete as a read-only audit. No implementation changes.
+
+Findings: `hermetic-service-timing` and `hermetic-helper-timing` output is gated by `HERMETIC_SERVICE_TIMINGS=1`; the normal progress callback only updates in-process state and emits no log. The helper timing request/report are removed on normal completion, while a process crash can leave them until a later diagnostic launch. The private `/private/tmp/hermetic-service-timings.log` was created by the explicit measurement command, not by ordinary app startup, and measured about 12 KiB. The normal-account runtime currently has 27 content-addressed helper binaries (`du` about 170 MiB) and 27 retained upgrade backup directories (`du` about 522 MiB). The managed upgrade code does not prune either collection. [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md) explicitly retains backups for recovery; deletion needs a documented recovery/retention policy and protection of the loaded and rollback helpers.
+
+Verification: read-only `rg`, `find`, `du`, `stat`, and source/ADR inspection on macOS. No cleanup or personal-file mutation was run. Next action, if requested: design a bounded upgrade-artifact retention policy, decide which backups remain recoverable, and add a deliberate cleanup path with tests. Diagnostic timing code need not be removed for normal use.
+
+### SERVICE-HELPERS-007 — 2026-12-05T02:58:00Z — prune superseded macOS helpers
+
+Objective: keep only the configured macOS operator helper and the helper it replaced after a successful managed upgrade, and clear this account's accumulated older helper binaries. Leave recovery backups untouched.
+
+Status: complete.
+
+Decision: prune only after the new helper passes the authenticated service probe and launchctl reports that executable as loaded. Keep the configured new helper and the immediately previous helper; never prune on a deferred or failed update. Validate the private helper directory and each candidate's owner, mode, regular-file type, digest-shaped name, and actual SHA-256 prefix before removal. Skip unexpected files and make cleanup failure nonfatal to an otherwise healthy service switch. The retained recovery backups are a separate policy. [ADR 0029](docs/decisions/0029-app-managed-macos-helper-upgrade.md) records the policy and the limitation that an older backup plist can refer to a pruned helper.
+
+Changes: `crates/hermetic-service-supervision/src/upgrade.rs` prunes older helpers after a verified successful update and includes a synthetic test for retention, unrelated files, an invalid digest, and a symlink. `scripts/test-tauri-managed-upgrade.sh` seeds a stale digest-matched helper, confirms it survives deferral, and checks it is removed after success while the old and new helpers remain. `apps/tauri/src/main.tsx` names the brief cleanup phase in the top notification. `apps/tauri/README.md` documents the retention rule.
+
+Verification on macOS: `cargo test -p hermetic-service-supervision` passed (2 tests), `cargo clippy -p hermetic-service-supervision -- -D warnings`, `sh -n scripts/test-tauri-managed-upgrade.sh`, `npm run format`, `npm run format:check`, and `npm run tauri build -- --bundles app` passed. `HERMETIC_SERVICE_TIMINGS=1 sh scripts/test-tauri-managed-upgrade.sh` passed against the final rebuilt bundle, including helper retention, deferral, healthy upgrade, failed-helper rollback, tamper refusal, and repeat attach.
+
+Normal-account application — 2026-12-05T03:03:27Z: the user-authorized `env HERMETIC_OPERATOR_RUNTIME_ROOT='/Users/justin/Library/Application Support/Hermetic' apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app/Contents/MacOS/hermetic-desktop --ensure-service-managed` returned `operator service ready`. Read-only checks showed exactly two helper binaries afterward: the configured `operator-bridge-6ee4b308087c5da44a242472`, matching the rebuilt bundle digest, and the immediately previous `operator-bridge-667ec91b0a828b9f6e64688f`. The helper directory's `du` result fell from about 170 MiB for 27 binaries to about 12 MiB for 2. Recovery backups remained untouched (about 552 MiB after the new upgrade). No personal run or capture data was deleted.
+
+Limitation and next action: old backup plists may require a separately supplied compatible helper for historical restore. If backup growth becomes an issue, design its own explicit retention and recovery policy; it was not changed in this task.

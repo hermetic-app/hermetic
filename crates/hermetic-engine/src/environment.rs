@@ -161,7 +161,7 @@ impl EnvironmentService {
         path: impl AsRef<Path>,
         secrets: Arc<dyn SecretStore>,
     ) -> Result<Self, EnvironmentError> {
-        match secrets.get(MASTER_KEY_ID) {
+        match crate::startup_timing::measure("master_key_lookup", || secrets.get(MASTER_KEY_ID)) {
             Ok(key) if key.len() == KEY_BYTES => {}
             Ok(_) => {
                 return Err(EnvironmentError::Invalid(
@@ -170,7 +170,9 @@ impl EnvironmentService {
             }
             Err(SecretStoreError::Missing) => {
                 let key = Zeroizing::new(random_bytes::<KEY_BYTES>()?.to_vec());
-                secrets.put(MASTER_KEY_ID, &key)?;
+                crate::startup_timing::measure("master_key_create", || {
+                    secrets.put(MASTER_KEY_ID, &key)
+                })?;
             }
             Err(error) => return Err(error.into()),
         }
@@ -190,7 +192,8 @@ impl EnvironmentService {
                 "environment service requires schema version 13, found {version}"
             )));
         }
-        let key = secrets.get(MASTER_KEY_ID)?;
+        let key =
+            crate::startup_timing::measure("master_key_lookup", || secrets.get(MASTER_KEY_ID))?;
         if key.len() != KEY_BYTES {
             return Err(EnvironmentError::Invalid(
                 "master key has an invalid length".into(),

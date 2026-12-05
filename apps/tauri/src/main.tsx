@@ -428,6 +428,44 @@ function RunObservations({
   );
 }
 
+function serviceProgressText(phase: string, longHelperWait: boolean): string {
+  switch (phase) {
+    case "helper_install_or_verify":
+      return "Verifying the operator helper…";
+    case "old_helper_verify":
+    case "loaded_program_verify":
+    case "launch_agent_verify":
+    case "launchctl_print":
+      return "Checking the installed service…";
+    case "quiescence_check":
+    case "quiescence_recheck":
+      return "Checking for unfinished runs and jobs before updating…";
+    case "launchctl_bootout":
+      return "Stopping the previous operator service…";
+    case "state_backup":
+    case "backup_database":
+    case "backup_captures":
+    case "backup_clients":
+      return "Backing up service state for recovery…";
+    case "installing_service":
+      return "Installing the updated operator service…";
+    case "launchctl_bootstrap":
+      return "Starting the operator service…";
+    case "socket_ready_wait":
+      return longHelperWait
+        ? "Waiting for the operator service to start. If macOS requests Keychain access, please respond to its prompt."
+        : "Waiting for the operator service to start…";
+    case "new_service_probe":
+      return "Checking that the updated service is ready…";
+    case "helper_prune":
+      return "Removing older operator helpers…";
+    case "restoring_service":
+      return "The update failed. Restoring the previous service…";
+    default:
+      return "Checking the operator service…";
+  }
+}
+
 function App() {
   const [refresh, setRefresh] = useState(0);
   const [error, setError] = useState("");
@@ -435,6 +473,9 @@ function App() {
   const [reviewLinkMessage, setReviewLinkMessage] = useState("");
   const [projects, setProjects] = useState<Project[]>([]);
   const [loadingProjects, setLoadingProjects] = useState(true);
+  const [slowServiceStart, setSlowServiceStart] = useState(false);
+  const [serviceStage, setServiceStage] = useState("");
+  const [longHelperWait, setLongHelperWait] = useState(false);
   const [projectId, setProjectId] = useState("");
   const [sessions, setSessions] = useState<Session[]>([]);
   const [sessionId, setSessionId] = useState("");
@@ -463,6 +504,42 @@ function App() {
     | "clients"
     | "retention"
   >("source");
+
+  useEffect(() => {
+    if (!loadingProjects) {
+      setSlowServiceStart(false);
+      setServiceStage("");
+      return;
+    }
+    const timer = window.setTimeout(() => setSlowServiceStart(true), 3000);
+    return () => window.clearTimeout(timer);
+  }, [loadingProjects]);
+
+  useEffect(() => {
+    if (!loadingProjects) return;
+    let active = true;
+    async function refreshProgress() {
+      try {
+        const phase = await invoke<string | null>("operator_service_progress");
+        if (active) setServiceStage(phase ?? "");
+      } catch {
+        // Service errors are displayed by the normal read path.
+      }
+    }
+    void refreshProgress();
+    const timer = window.setInterval(() => void refreshProgress(), 150);
+    return () => {
+      active = false;
+      window.clearInterval(timer);
+    };
+  }, [loadingProjects]);
+
+  useEffect(() => {
+    setLongHelperWait(false);
+    if (serviceStage !== "socket_ready_wait") return;
+    const timer = window.setTimeout(() => setLongHelperWait(true), 1500);
+    return () => window.clearTimeout(timer);
+  }, [serviceStage]);
 
   useEffect(() => {
     let active = true;
@@ -989,6 +1066,11 @@ function App() {
             </strong>
             <span>{error}</span>
             <button onClick={() => setRefresh((value) => value + 1)}>Retry</button>
+          </div>
+        )}
+        {!error && loadingProjects && (serviceStage || slowServiceStart) && (
+          <div className="service-startup-note" role="status">
+            {serviceProgressText(serviceStage, longHelperWait)}
           </div>
         )}
         {reviewLinkMessage && (

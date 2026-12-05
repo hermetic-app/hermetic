@@ -34,3 +34,12 @@
 .sidebar-secondary .section-heading {
   padding-bottom: 8px;
 }
+
+.service-startup-note {
+  padding: 12px 28px;
+  background: #263a32;
+  color: #c7dac9;
+  border-bottom: 1px solid #365142;
+  font-size: 12px;
+  line-height: 1.5;
+}

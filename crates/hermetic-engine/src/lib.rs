@@ -15,6 +15,7 @@ mod operator_receipts;
 #[cfg(any(target_os = "macos", target_os = "linux"))]
 pub mod operator_service;
 mod secure_store;
+mod startup_timing;
 mod store;
 
 pub use capture::*;
@@ -295,8 +296,11 @@ mod unix {
             secrets: Arc<dyn SecretStore>,
         ) -> Result<Self, EngineError> {
             let path = path.as_ref();
-            let _ = Repository::open(path)?;
-            let _ = EnvironmentService::initialize(path, Arc::clone(&secrets))?;
+            let _ =
+                crate::startup_timing::measure("repository_migration", || Repository::open(path))?;
+            let _ = crate::startup_timing::measure("environment_initialize", || {
+                EnvironmentService::initialize(path, Arc::clone(&secrets))
+            })?;
             Self::open_secure(path, capture_root, secrets)
         }
 
@@ -312,17 +316,23 @@ mod unix {
         ) -> Result<Self, EngineError> {
             let path = path.as_ref();
             let capture_root = capture_root.as_ref();
-            let versions = Repository::open(path)?;
-            let _ = EnvironmentService::open(path, Arc::clone(&secrets))?;
-            let mut store = ExecutionStore::open(path)?;
-            store.recover_uncertain()?;
-            let mut capture = EncryptedCaptureStore::open(
-                path,
-                capture_root,
-                Arc::clone(&secrets),
-                CaptureLimits::default(),
-            )?;
-            capture.reconcile()?;
+            let versions =
+                crate::startup_timing::measure("repository_open", || Repository::open(path))?;
+            let _ = crate::startup_timing::measure("environment_open", || {
+                EnvironmentService::open(path, Arc::clone(&secrets))
+            })?;
+            let mut store =
+                crate::startup_timing::measure("run_store_open", || ExecutionStore::open(path))?;
+            crate::startup_timing::measure("run_recovery", || store.recover_uncertain())?;
+            let mut capture = crate::startup_timing::measure("capture_open", || {
+                EncryptedCaptureStore::open(
+                    path,
+                    capture_root,
+                    Arc::clone(&secrets),
+                    CaptureLimits::default(),
+                )
+            })?;
+            crate::startup_timing::measure("capture_reconciliation", || capture.reconcile())?;
             Ok(Self {
                 versions,
                 store,

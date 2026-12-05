@@ -1,8 +1,55 @@
 use std::path::{Path, PathBuf};
 #[cfg(target_os = "linux")]
 use std::sync::Mutex;
+#[cfg(target_os = "macos")]
+use std::sync::{Mutex, atomic::{AtomicBool, Ordering}};
 
 pub use hermetic_service_supervision::ServicePaths;
+
+#[cfg(target_os = "macos")]
+static PROGRESS_OWNER: AtomicBool = AtomicBool::new(false);
+#[cfg(target_os = "macos")]
+static PROGRESS_STAGE: Mutex<Option<&'static str>> = Mutex::new(None);
+
+#[cfg(target_os = "macos")]
+fn publish_progress(phase: &'static str) {
+    if let Ok(mut stage) = PROGRESS_STAGE.lock() {
+        *stage = Some(phase);
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn with_service_progress<T>(operation: impl FnOnce() -> T) -> T {
+    if PROGRESS_OWNER
+        .compare_exchange(false, true, Ordering::AcqRel, Ordering::Acquire)
+        .is_err()
+    {
+        return operation();
+    }
+    struct ClearOwner;
+    impl Drop for ClearOwner {
+        fn drop(&mut self) {
+            if let Ok(mut stage) = PROGRESS_STAGE.lock() {
+                *stage = None;
+            }
+            PROGRESS_OWNER.store(false, Ordering::Release);
+        }
+    }
+    let _owner = ClearOwner;
+    publish_progress("checking_service");
+    hermetic_service_supervision::with_progress(publish_progress, operation)
+}
+
+pub fn progress_status() -> Option<String> {
+    #[cfg(target_os = "macos")]
+    {
+        PROGRESS_STAGE.lock().ok()?.map(str::to_owned)
+    }
+    #[cfg(target_os = "linux")]
+    {
+        None
+    }
+}
 
 pub fn ensure_service(root: &Path, fake: bool) -> Result<ServicePaths, String> {
     hermetic_service_supervision::ensure_service(root, fake, &bundled_helper()?)
@@ -80,8 +127,10 @@ pub fn operator_paths() -> Result<ServicePaths, String> {
     }
     #[cfg(target_os = "macos")]
     {
-        ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
-            .map(|(paths, _)| paths)
+        with_service_progress(|| {
+            ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
+                .map(|(paths, _)| paths)
+        })
     }
     #[cfg(target_os = "linux")]
     {
@@ -106,8 +155,10 @@ pub fn update_status() -> Result<Option<String>, String> {
         if override_paths()?.is_some() {
             return Ok(None);
         }
-        ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
-            .map(|(_, pending)| pending)
+        with_service_progress(|| {
+            ensure_service_managed_for_operator(&runtime_root()?, fake_secrets_requested())
+                .map(|(_, pending)| pending)
+        })
     }
     #[cfg(target_os = "linux")]
     {

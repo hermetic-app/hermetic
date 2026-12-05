@@ -39,6 +39,30 @@ export HERMETIC_OPERATOR_FAKE_SECRETS=1
 "$old_executable" --ensure-service >/dev/null
 label=$(plutil -extract Label raw -o - "$root/launch-agent.plist")
 old_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
+stale_digest=$(printf 'stale helper fixture' | shasum -a 256 | cut -c 1-24)
+stale_helper="$root/helpers/operator-bridge-$stale_digest"
+printf 'stale helper fixture' > "$stale_helper"
+chmod 700 "$stale_helper"
+
+capture_files=${HERMETIC_FIXTURE_CAPTURE_FILES:-0}
+case "$capture_files" in
+  ''|*[!0-9]*) echo 'HERMETIC_FIXTURE_CAPTURE_FILES must be a nonnegative integer' >&2; exit 1 ;;
+esac
+if [ "$capture_files" -gt 0 ]; then
+  python3 - "$root/captures" "$capture_files" <<'PY'
+import pathlib
+import sys
+import os
+
+root = pathlib.Path(sys.argv[1])
+for index in range(int(sys.argv[2])):
+    directory = root / f"run-{index // 60:04d}"
+    directory.mkdir(mode=0o700, exist_ok=True)
+    capture = directory / f"capture-{index:06d}"
+    capture.write_bytes(b"synthetic capture fixture\n")
+    os.chmod(capture, 0o600)
+PY
+fi
 
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
@@ -61,6 +85,7 @@ grep -q 'service update waiting:' "$root/active.out"
 grep -q '1 nonterminal run(s); first run upgrade- (paused)' "$root/active.out"
 test "$("$new_executable" --ensure-service-operator)" = 'operator service available; update pending'
 test "$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")" = "$old_helper"
+test -f "$stale_helper"
 python3 - "$root/hermetic.sqlite3" <<'PY'
 import sqlite3
 import sys
@@ -113,9 +138,25 @@ PY
 test "$("$new_executable" --ensure-service-operator)" = 'operator service ready'
 new_helper=$(plutil -extract ProgramArguments.0 raw -o - "$root/launch-agent.plist")
 test "$new_helper" != "$old_helper"
+test -f "$new_helper"
+test -f "$old_helper"
+test ! -e "$stale_helper"
 test -f "$backup"/upgrade-*/hermetic.sqlite3
 test -f "$backup"/upgrade-*/launch-agent.plist
 test -f "$backup"/upgrade-*/operator.credential
+if [ "$capture_files" -gt 0 ]; then
+  python3 - "$backup"/upgrade-*/captures "$capture_files" <<'PY'
+import pathlib
+import stat
+import sys
+
+root = pathlib.Path(sys.argv[1])
+for index in range(int(sys.argv[2])):
+    capture = root / f"run-{index // 60:04d}" / f"capture-{index:06d}"
+    assert capture.read_bytes() == b"synthetic capture fixture\n"
+    assert stat.S_IMODE(capture.stat().st_mode) == 0o600
+PY
+fi
 test "$(sqlite3 -readonly "$root/hermetic.sqlite3" "SELECT lifecycle || '/' || advancement || '/' || revision FROM runs WHERE id = 'upgrade-prepared-fixture'")" = 'created/awaiting_approval/0'
 "$new_executable" --ensure-service-managed >/dev/null
 

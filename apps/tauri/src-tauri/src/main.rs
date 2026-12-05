@@ -510,6 +510,11 @@ async fn operator_service_update_status() -> Result<Option<String>, String> {
         .map_err(|_| "operator service status worker failed".to_string())?
 }
 
+#[tauri::command]
+fn operator_service_progress() -> Option<String> {
+    service_lifecycle::progress_status()
+}
+
 fn main() {
     #[cfg(target_os = "macos")]
     if std::env::args().nth(1).as_deref() == Some("--ensure-service-operator") {
@@ -583,7 +588,8 @@ fn main() {
         .invoke_handler(tauri::generate_handler![
             operator_read,
             operator_effect,
-            operator_service_update_status
+            operator_service_update_status,
+            operator_service_progress
         ])
         .run(tauri::generate_context!())
         .expect("Hermetic desktop app failed");

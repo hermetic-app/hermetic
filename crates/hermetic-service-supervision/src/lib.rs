@@ -26,6 +26,120 @@ mod upgrade;
 #[cfg(any(target_os = "linux", target_os = "macos"))]
 mod upgrade_state;
 
+#[cfg(target_os = "macos")]
+thread_local! {
+    static PROGRESS: std::cell::Cell<Option<fn(&'static str)>> = const { std::cell::Cell::new(None) };
+}
+
+/// Report coarse service phases to the caller on the current thread.
+#[cfg(target_os = "macos")]
+pub fn with_progress<T>(callback: fn(&'static str), operation: impl FnOnce() -> T) -> T {
+    struct ClearProgress;
+    impl Drop for ClearProgress {
+        fn drop(&mut self) {
+            PROGRESS.with(|progress| progress.set(None));
+        }
+    }
+    PROGRESS.with(|progress| progress.set(Some(callback)));
+    let _clear = ClearProgress;
+    operation()
+}
+
+#[cfg(target_os = "macos")]
+pub(crate) fn progress(phase: &'static str) {
+    PROGRESS.with(|progress| {
+        if let Some(callback) = progress.get() {
+            callback(phase);
+        }
+    });
+}
+
+#[cfg(target_os = "macos")]
+fn timed<T>(
+    phase: &'static str,
+    operation: impl FnOnce() -> Result<T, String>,
+) -> Result<T, String> {
+    progress(phase);
+    let started = Instant::now();
+    let result = operation();
+    if std::env::var("HERMETIC_SERVICE_TIMINGS").as_deref() == Ok("1") {
+        eprintln!(
+            "hermetic-service-timing phase={phase} duration_ms={} outcome={}",
+            started.elapsed().as_millis(),
+            if result.is_ok() { "ok" } else { "error" }
+        );
+    }
+    result
+}
+
+#[cfg(target_os = "macos")]
+struct HelperTimingRequest {
+    marker: PathBuf,
+    report: PathBuf,
+    token: String,
+}
+
+#[cfg(target_os = "macos")]
+impl HelperTimingRequest {
+    fn begin(ipc: &Path) -> Option<Self> {
+        if std::env::var("HERMETIC_SERVICE_TIMINGS").as_deref() != Ok("1") {
+            return None;
+        }
+        let marker = ipc.join("helper-timing-request");
+        let report = ipc.join("helper-startup-timings");
+        let _ = fs::remove_file(&marker);
+        let _ = fs::remove_file(&report);
+        let token = uuid::Uuid::new_v4().to_string();
+        let mut file = OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .mode(0o600)
+            .open(&marker)
+            .ok()?;
+        if file.write_all(token.as_bytes()).is_err() {
+            let _ = fs::remove_file(&marker);
+            return None;
+        }
+        Some(Self {
+            marker,
+            report,
+            token,
+        })
+    }
+
+    fn emit(&self) -> Result<(), &'static str> {
+        let Ok(metadata) = fs::symlink_metadata(&self.report) else {
+            return Err("missing");
+        };
+        if !metadata.is_file()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.permissions().mode() & 0o077 != 0
+            || metadata.len() > 4096
+        {
+            return Err("invalid_metadata");
+        }
+        let Ok(contents) = fs::read_to_string(&self.report) else {
+            return Err("unreadable");
+        };
+        let mut lines = contents.lines();
+        if lines.next() != Some(self.token.as_str()) {
+            return Err("token_mismatch");
+        }
+        for line in lines.filter(|line| line.starts_with("hermetic-helper-timing ")) {
+            eprintln!("{line}");
+        }
+        Ok(())
+    }
+}
+
+#[cfg(target_os = "macos")]
+impl Drop for HelperTimingRequest {
+    fn drop(&mut self) {
+        let _ = fs::remove_file(&self.marker);
+        let _ = fs::remove_file(&self.report);
+    }
+}
+
 #[cfg(target_os = "linux")]
 pub use linux::{ensure_service, ensure_service_managed_for_operator, service_unit_name};
 #[cfg(target_os = "macos")]
@@ -98,6 +212,15 @@ pub fn default_runtime_root() -> Result<PathBuf, String> {
 }
 
 fn installed_helper(root: &Path, bundled_path: &Path) -> Result<PathBuf, String> {
+    #[cfg(target_os = "macos")]
+    return timed("helper_install_or_verify", || {
+        installed_helper_inner(root, bundled_path)
+    });
+    #[cfg(not(target_os = "macos"))]
+    installed_helper_inner(root, bundled_path)
+}
+
+fn installed_helper_inner(root: &Path, bundled_path: &Path) -> Result<PathBuf, String> {
     let bundled = bundled_helper(bundled_path)?;
     let bytes = fs::read(&bundled).map_err(|_| "bundled operator helper could not be read")?;
     let digest = Sha256::digest(&bytes);
@@ -285,6 +408,17 @@ pub fn ensure_service(
     fake: bool,
     bundled_helper_path: &Path,
 ) -> Result<ServicePaths, String> {
+    timed("ensure_service_total", || {
+        ensure_service_inner(root, fake, bundled_helper_path)
+    })
+}
+
+#[cfg(target_os = "macos")]
+fn ensure_service_inner(
+    root: &Path,
+    fake: bool,
+    bundled_helper_path: &Path,
+) -> Result<ServicePaths, String> {
     if !root.is_absolute() {
         return Err("operator runtime root must be absolute".into());
     }
@@ -309,22 +443,51 @@ pub fn ensure_service(
         fake,
         keychain_service.as_deref(),
     )?;
-    ensure_plist(&plist_path, &configuration)?;
-    if !launchctl(&["print", &target])?
-        && !launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])?
-        && !launchctl(&["print", &target])?
-    {
-        return Err("per-user operator service could not be registered with launchd".into());
+    timed("launch_agent_verify", || {
+        ensure_plist(&plist_path, &configuration)
+    })?;
+    let mut helper_timing = None;
+    if !timed("launchctl_print", || launchctl(&["print", &target]))? {
+        helper_timing = HelperTimingRequest::begin(&ipc);
+        if std::env::var("HERMETIC_SERVICE_TIMINGS").as_deref() == Ok("1") {
+            eprintln!(
+                "hermetic-service-timing phase=helper_timing_request duration_ms=0 outcome={}",
+                if helper_timing.is_some() {
+                    "ok"
+                } else {
+                    "error"
+                }
+            );
+        }
+        if !timed("launchctl_bootstrap", || {
+            launchctl(&["bootstrap", &domain, &plist_path.to_string_lossy()])
+        })? && !timed("launchctl_recheck", || launchctl(&["print", &target]))?
+        {
+            return Err("per-user operator service could not be registered with launchd".into());
+        }
     }
     // A newly installed helper may wait for the login Keychain on its first start.
-    let deadline = Instant::now() + Duration::from_secs(30);
-    while Instant::now() < deadline {
-        if UnixStream::connect(&paths.socket).is_ok() && paths.credential.exists() {
-            return Ok(paths);
+    let ready = timed("socket_ready_wait", || {
+        let deadline = Instant::now() + Duration::from_secs(30);
+        while Instant::now() < deadline {
+            if UnixStream::connect(&paths.socket).is_ok() && paths.credential.exists() {
+                return Ok(paths);
+            }
+            thread::sleep(Duration::from_millis(50));
         }
-        thread::sleep(Duration::from_millis(50));
+        Err("per-user operator service did not become ready".into())
+    });
+    if let Some(request) = &helper_timing {
+        match request.emit() {
+            Ok(()) => eprintln!(
+                "hermetic-service-timing phase=helper_timing_report duration_ms=0 outcome=ok"
+            ),
+            Err(reason) => eprintln!(
+                "hermetic-service-timing phase=helper_timing_report duration_ms=0 outcome=error reason={reason}"
+            ),
+        }
     }
-    Err("per-user operator service did not become ready".into())
+    ready
 }
 
 /// Read a paired socket and credential override for disposable fixtures.

@@ -15,5 +15,8 @@ rusqlite = { workspace = true, features = ["backup"] }
 [target.'cfg(target_os = "macos")'.dependencies]
 plist = "=1.10.4"
 
+[dev-dependencies]
+tempfile.workspace = true
+
 [lints]
 workspace = true

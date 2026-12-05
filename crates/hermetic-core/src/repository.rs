@@ -150,6 +150,10 @@ impl Repository {
     }
 
     /// Return the committed revision of project and runbook navigation metadata.
+    ///
+    /// # Errors
+    ///
+    /// Fails if the repository connection or revision row is unavailable.
     pub fn navigation_revision(&self) -> Result<u64, RepositoryError> {
         let connection = self.lock()?;
         Ok(connection.query_row(

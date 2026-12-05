@@ -1,5 +1,11 @@
+#[cfg(target_os = "macos")]
+use std::ffi::CString;
 use std::fs::{self, File, OpenOptions};
+#[cfg(target_os = "macos")]
+use std::io;
 use std::os::fd::AsRawFd;
+#[cfg(target_os = "macos")]
+use std::os::unix::ffi::OsStrExt;
 use std::os::unix::fs::{MetadataExt, OpenOptionsExt, PermissionsExt};
 use std::path::Path;
 use std::time::Duration;
@@ -127,16 +133,112 @@ pub(super) fn check_quiescent(connection: &Connection) -> Result<(), String> {
 }
 
 pub(super) fn copy_private_file(source: &Path, destination: &Path) -> Result<(), String> {
+    copy_private_file_inner(source, destination, true, true)
+}
+
+fn copy_private_file_inner(
+    source: &Path,
+    destination: &Path,
+    prefer_clone: bool,
+    sync_clone: bool,
+) -> Result<(), String> {
     owned_file(source)?;
-    fs::copy(source, destination).map_err(|_| "service update backup copy failed")?;
-    fs::set_permissions(destination, fs::Permissions::from_mode(0o600))
-        .map_err(|_| "service update backup permissions failed")?;
-    File::open(destination)
-        .and_then(|file| file.sync_all())
-        .map_err(|_| "service update backup sync failed".to_string())
+    #[cfg(target_os = "macos")]
+    let cloned = prefer_clone && clone_private_file(source, destination)?;
+    #[cfg(not(target_os = "macos"))]
+    let cloned = {
+        let _ = prefer_clone;
+        false
+    };
+    if !cloned {
+        fs::copy(source, destination).map_err(|_| "service update backup copy failed")?;
+    }
+    let mode = fs::symlink_metadata(destination)
+        .map_err(|_| "service update backup file is unavailable")?
+        .permissions()
+        .mode()
+        & 0o777;
+    if mode != 0o600 {
+        fs::set_permissions(destination, fs::Permissions::from_mode(0o600))
+            .map_err(|_| "service update backup permissions failed")?;
+    }
+    // The source capture bytes were synced at creation. An APFS clone reuses
+    // those durable blocks and atomically creates a new inode; sync each parent
+    // directory once below to persist its names. A byte copy still needs its
+    // own data sync, as does a clone whose permissions had to change.
+    if !cloned || mode != 0o600 || sync_clone {
+        File::open(destination)
+            .and_then(|file| file.sync_all())
+            .map_err(|_| "service update backup sync failed".to_string())?;
+    }
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "macos"))]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clone_and_fallback_create_private_independent_backups() {
+        let root = tempfile::tempdir_in("/private/tmp").unwrap();
+        let source = root.path().join("source");
+        let cloned = root.path().join("cloned");
+        let copied = root.path().join("copied");
+        fs::write(&source, b"before").unwrap();
+        fs::set_permissions(&source, fs::Permissions::from_mode(0o600)).unwrap();
+
+        copy_private_file_inner(&source, &cloned, true, false).unwrap();
+        copy_private_file_inner(&source, &copied, false, true).unwrap();
+        fs::write(&source, b"after!").unwrap();
+        for backup in [&cloned, &copied] {
+            assert_eq!(fs::read(backup).unwrap(), b"before");
+            assert_eq!(fs::symlink_metadata(backup).unwrap().mode() & 0o777, 0o600);
+            assert_ne!(
+                fs::metadata(&source).unwrap().ino(),
+                fs::metadata(backup).unwrap().ino()
+            );
+        }
+
+        let link = root.path().join("source-link");
+        std::os::unix::fs::symlink(&source, &link).unwrap();
+        assert!(copy_private_file(&link, &root.path().join("refused")).is_err());
+    }
+}
+
+#[cfg(target_os = "macos")]
+fn clone_private_file(source: &Path, destination: &Path) -> Result<bool, String> {
+    let source = CString::new(source.as_os_str().as_bytes())
+        .map_err(|_| "service update backup source has an invalid path")?;
+    let destination = CString::new(destination.as_os_str().as_bytes())
+        .map_err(|_| "service update backup destination has an invalid path")?;
+    // CLONE_NOFOLLOW: the source was checked with symlink_metadata above.
+    // A clone has independent metadata and copy-on-write data blocks. Never use
+    // a hard link for rollback data: later writes to the source must stay private.
+    // SAFETY: both C strings are valid, NUL-terminated paths; clonefile creates
+    // a new destination and does not retain either pointer.
+    if unsafe { libc::clonefile(source.as_ptr(), destination.as_ptr(), 0x0001) } == 0 {
+        return Ok(true);
+    }
+    match io::Error::last_os_error().raw_os_error() {
+        Some(libc::ENOTSUP | libc::EXDEV) => Ok(false),
+        _ => Err("service update backup clone failed".into()),
+    }
 }
 
 pub(super) fn copy_private_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    copy_private_tree_inner(source, destination, false)
+}
+
+#[cfg(target_os = "macos")]
+pub(super) fn copy_private_capture_tree(source: &Path, destination: &Path) -> Result<(), String> {
+    copy_private_tree_inner(source, destination, true)
+}
+
+fn copy_private_tree_inner(
+    source: &Path,
+    destination: &Path,
+    fast_clones: bool,
+) -> Result<(), String> {
     let metadata =
         fs::symlink_metadata(source).map_err(|_| "service update backup source is missing")?;
     if !metadata.is_dir()
@@ -153,13 +255,16 @@ pub(super) fn copy_private_tree(source: &Path, destination: &Path) -> Result<(),
         let kind = fs::symlink_metadata(&from)
             .map_err(|_| "service update backup source is unreadable")?;
         if kind.is_dir() {
-            copy_private_tree(&from, &to)?;
+            copy_private_tree_inner(&from, &to, fast_clones)?;
         } else if kind.is_file() {
-            copy_private_file(&from, &to)?;
+            copy_private_file_inner(&from, &to, true, !fast_clones)?;
         } else {
             return Err("service update backup source has an unsupported entry".into());
         }
     }
+    File::open(destination)
+        .and_then(|directory| directory.sync_all())
+        .map_err(|_| "service update backup directory sync failed".to_string())?;
     Ok(())
 }
 
