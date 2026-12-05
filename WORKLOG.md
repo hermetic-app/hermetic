@@ -5916,3 +5916,63 @@ Changes: removed the tracked `apps/macos`, `prototypes/macos-terminal`, and `cra
 Verification on arm64 macOS: `git show HEAD:apps/macos/Assets/HermeticIcon-paper-master.png | cmp - apps/tauri/assets/HermeticIcon-paper-master.png` confirmed identical master bytes. `sh scripts/sync-tauri-icon.sh` passed; `magick compare -metric AE` measured zero changed pixels in the PNG output, and the preexisting PNG bytes were retained. `cargo check -p hermetic-engine --offline` updated the lockfile only to remove `hermetic-ffi`. `cargo fmt --all`, full `make check` with approved unrestricted execution (needed for local Unix socket tests), `make doctor`, `sh -n scripts/check-toolchain.sh scripts/generate-app-icon.sh scripts/sync-tauri-icon.sh`, `git diff --check`, and a 78-link local Markdown check passed. The final-state `sh scripts/package-tauri-macos-dmg.sh --output-dir /private/tmp/hermetic-swift-removal-package` passed outside the sandbox: it rebuilt the frontend, both Rust sidecars, and Tauri app, then verified the DMG checksum, mounted contents, app identity, sidecar executables, and installer resources. The final artifact is `/private/tmp/hermetic-swift-removal-package/Hermetic-0.1.0-macos-arm64-20261205T061131Z.dmg`, a local unsigned test candidate. A static reference scan found no removed Swift/FFI paths in active manifests, scripts, or source.
 
 Risks and next action: Linux DEB verification requires Ubuntu and was not run here. The release source archive script reads `HEAD`, so it cannot validate these uncommitted deletions until they are committed; check the first archive from a revision containing this change. Signing, notarization, clean-target testing, and other release gates remain open. Continue with the documentation corrections and focused refactors identified in the audit; do not infer Linux or signed release readiness from this macOS build.
+
+### SECURITY-REVIEW-017 — 2026-12-05T07:47:48Z — non-execution exposure review
+
+Objective: list plausible user security exposures outside the acknowledged lack of command containment, grounded in the current Tauri frontend, operator service, MCP boundary, local storage, deep links, and release path.
+
+Status: in progress. This is a read-only review; no implementation changes are planned.
+
+Plan: trace trust boundaries and sensitive data paths, distinguish observed gaps from unverified threats, and report possible impact and conditions without claiming a complete penetration test.
+
+Status: complete for static review (2026-12-05T07:50:03Z).
+
+Findings: the operator socket's owner-only credential and the legacy stdio bridge use the OS account as the trust boundary, so an untrusted process running under that same account could bypass MCP-only authority limits. Any script executing in the Tauri webview can invoke registered custom commands, including operator effects; no untrusted HTML injection was demonstrated, but a renderer or dependency compromise would be consequential. Runbook source and metadata are stored in plaintext SQLite; runbook export is intentionally unmasked, while transcript masking is best effort. Upgrade backups retain database, capture, and operator/MCP credential copies; retention does not erase backups or underlying SQLite/SSD data. The MCP socket handles connections serially with a ten-second read timeout and bounded request size, making same-user denial of service possible. Paired clients can submit bounded requests repeatedly while retention remains advisory, creating storage pressure. Deep links select a version but do not authorize actions; crafted links or terminal control output could still mislead an operator. Unsigned local artifacts and the open signed-helper/Keychain upgrade gate leave package tampering and clean-install behavior unvalidated for public distribution.
+
+Evidence: read-only inspection of `apps/tauri/src-tauri` configuration and commands, frontend rendering and effect state, `crates/hermetic-engine` operator service/capture/disclosure, `crates/hermetic-agent` socket and grants, `crates/hermetic-mcp`, supervision/upgrade backup code, and release documentation. Tauri's current primary capability documentation confirms that registered custom commands are available to app webviews by default. No exploit, penetration test, dependency audit, live credential access, normal-account mutation, or build was performed. No implementation changes were made; this worklog entry is the only intended diff.
+
+Next action: define whether locally running MCP clients and other same-user processes are trusted. If they are not, strengthen the operator boundary with OS process isolation or a distinct privileged broker before release. Independently complete signed distribution and two-build Keychain validation; then review backup retention and webview-origin defenses. Treat the other findings as risk cases to test and prioritize, not confirmed exploits.
+
+### SECURITY-DOCS-018 — 2026-12-05T07:55:19Z — user-facing trust boundaries
+
+Objective: document the security limits that follow from Hermetic's local approval-and-evidence design, while keeping app hardening and distribution requirements as release work rather than assigning them to the user.
+
+Status: in progress.
+
+Plan: add a short trust summary to the root README and practical operator guidance near the top of the current Tauri app guide. Qualify MCP authority claims as protocol boundaries, explain same-account trust, plaintext source, masking and disclosure copies, terminal/deep-link display trust, storage/backup retention, and unsigned test candidates. Check links and diff; no runtime code changes or broad test run are needed for this documentation task.
+
+Status: complete (2026-12-05T07:56:32Z).
+
+Decision: user guidance should state the limits that follow from local account and data handling without presenting app/webview compromise or unsigned distribution as the operator's responsibility. Scope MCP claims to the Hermetic API, since same-account filesystem and process access is outside that protocol boundary. Put the summary near the top of the public README and the practical detail near the top of the current Tauri guide.
+
+Changes: `README.md` adds a short Security and trust section, links the Tauri guide, and clarifies that MCP lacks approval/execution operations through its API. `apps/tauri/README.md` explains same-account trust, sensitive source and exports, best-effort masking and recipient copies, untrusted review links/live terminal display, advisory retention and private backups, repeated-client resource use, and the unsigned release gate. No runtime code or accepted product behavior changed.
+
+Verification: `git diff --check` passed; a local Markdown link-and-heading check found all 78 links in the two edited README files resolve. The changed text was reviewed against the security review and current implementation paths. No build, UI, or runtime test was run for this documentation-only task.
+
+Risk and next action: these disclosures do not close the product-security findings or release gates. Decide and document the same-account trust model explicitly for the release, then complete signed distribution, webview hardening review, clean-target validation, and two-build Keychain upgrade checks before a public security claim.
+
+### SERVICE-BACKUP-019 — 2026-12-05 — retain one previous data snapshot
+
+Objective: cap service-upgrade data backups at the immediately previous snapshot, matching the user's retention decision.
+
+Status: in progress.
+
+Plan: prune older private upgrade snapshots after a verified service switch or successful rollback on macOS and Linux, preserve backups when rollback fails, cover the manual macOS switch, update operator documentation, and test the pruning rules with disposable fixtures.
+
+Status: complete (2026-12-05T08:02:02Z).
+
+Decision: retain the newest complete private upgrade snapshot; prune only recognized owner-private backup directories after a verified switch or a successful rollback. Preserve all recovery copies if rollback cannot complete. Treat pruning errors as visible diagnostics without reversing an otherwise healthy service switch. Existing account backups are not touched by this code change until a later upgrade.
+
+Changes: `crates/hermetic-service-supervision/src/upgrade_state.rs` adds shared snapshot pruning and a disposable retention test. `upgrade.rs` and `linux.rs` invoke it on successful switches and rollbacks. `scripts/upgrade-tauri-macos-service.sh` applies the same policy to its legacy backup names. `apps/tauri/README.md` and ADR 0029 describe the one-snapshot rule and recovery exceptions. No personal runtime data was changed.
+
+Verification: `cargo test -p hermetic-service-supervision --lib` passed (3 tests) on arm64 macOS; `sh -n scripts/upgrade-tauri-macos-service.sh` and `git diff --check` passed. A managed service-switch fixture and a Linux target run were not executed for this scoped change.
+
+Risk and next action: backup removal is best effort; inaccessible or unexpected entries remain, and a failed rollback deliberately retains all copies. Existing backups will be pruned on the next successful service update. Recheck the one-snapshot count in a disposable managed-upgrade fixture before release packaging.
+
+### SECURITY-NOTE-020 — 2026-12-05 — webview risk clarification
+
+Objective: record the distinction between a compromised frontend dependency and content injection in the current Tauri UI.
+
+Status: complete. A static pass found runbook source rendered as React text, terminal bytes sent to xterm with link activation disabled, review links reduced to a version UUID, and result previews shown as text. No current content-to-script path was identified. The Tauri guide now states that conclusion alongside the remaining risk from compromised bundled code or a future rendering flaw. No runtime code changed.
+
+Verification: reviewed `source-highlight.tsx`, `terminal-view.tsx`, `review-links.ts`, `result-controls.tsx`, Tauri command registration, and the app CSP. This is source inspection, not a penetration test.

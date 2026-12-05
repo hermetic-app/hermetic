@@ -74,6 +74,20 @@ else
 fi
 stopped=0
 switched=0
+prune_backups() {
+  if [ "$root" != "$normal_root" ]; then return; fi
+  for candidate in "$backup_parent"/upgrade-* "$backup_parent"/upgrade.??????; do
+    if [ "$candidate" = "$backup" ] || [ ! -d "$candidate" ] || [ -L "$candidate" ]; then continue; fi
+    case "$(basename "$candidate")" in
+      upgrade-????????-????-????-????-????????????) case "$(basename "$candidate")" in *[!0-9a-fA-F-]*) continue ;; esac ;;
+      upgrade.??????) case "$(basename "$candidate")" in *[!0-9A-Za-z.]* ) continue ;; esac ;;
+      *) continue ;;
+    esac
+    if [ "$(stat -f %Su "$candidate")" != "$(id -un)" ] || [ "$(stat -f %Lp "$candidate")" != 700 ]; then continue; fi
+    if [ ! -f "$candidate/hermetic.sqlite3" ] || [ -L "$candidate/hermetic.sqlite3" ]; then continue; fi
+    rm -R "$candidate" || echo "could not remove old service backup: $candidate" >&2
+  done
+}
 rollback() {
   result=$?
   trap - EXIT HUP INT TERM
@@ -85,6 +99,8 @@ rollback() {
     fi
     if ! launchctl bootstrap "gui/$(id -u)" "$plist"; then
       echo "old service could not be restarted; backup: $backup" >&2
+    else
+      prune_backups
     fi
   fi
   exit "$result"
@@ -109,4 +125,5 @@ switched=1
 )
 test "$(plutil -extract ProgramArguments.0 raw -o - "$plist")" = "$new_helper"
 launchctl print "$target" >/dev/null
+prune_backups
 echo "service switch complete; private backup: $backup"

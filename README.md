@@ -16,6 +16,14 @@ Hermetic is a human-operated runbook application for shell commands supplied in 
 - Results are withheld by default and can be disclosed per step or as frozen bundles.
 - Retention is configurable; deletion requires a confirmation dialog.
 
+## Security and trust
+
+Hermetic separates agent submission from human approval and result disclosure. It is not a sandbox: approved commands run with the operator's account privileges. MCP project grants restrict what a paired client can do through Hermetic's MCP API; they do not isolate another process running under the same operating-system account. Use Hermetic with local software and an account you trust.
+
+Keep secret values out of runbook Markdown. Source and metadata are retained in the local database, while terminal capture is encrypted. Masking of live output, disclosures, and run exports is best effort, and a runbook-only export includes its source. Inspect every preview before sharing it; revocation cannot retract a copy already received. Review links can direct attention, and terminal output can alter the live display; neither is an approval from Hermetic. Retention cleanup is logical and may leave data in backups or storage remnants. See the [Tauri guide's security and trust section](apps/tauri/README.md#security-and-trust) for practical details.
+
+Current unsigned packages are local test candidates. Signed distribution, clean-target validation, and helper Keychain upgrade checks remain release gates.
+
 ## Read first
 
 | File | Purpose |
@@ -61,8 +69,8 @@ Tauri frontend checks are `npm run format:check` and `npm run build` from `apps/
 Pair an MCP client in Tauri's **MCP clients** view by entering an installation name and choosing any existing-project grants. Hermetic writes an owner-only per-client credential file and displays a configuration containing paths—not the credential. A placeholder-only example is committed at [docs/examples/hermetic-mcp-config.json](docs/examples/hermetic-mcp-config.json). Authorized clients can resolve explicit project IDs with `get_project`.
 
 Runbook submissions may suggest an initial working directory. The macOS app visibly prefills that
-path, but the operator can override it before approval; MCP clients still cannot prepare, approve,
-or execute a run.
+path, but the operator can override it before approval; Hermetic's MCP API does not provide
+prepare, approval, or execution commands.
 
 Execution uses the macOS account home by default, a private per-run temporary directory, and
 `/bin/bash --noprofile --norc`. **Project settings → Shell settings** accepts additional absolute tool-search
@@ -73,7 +81,7 @@ sandbox or access-control boundary, and it never sources user shell startup file
 
 The current operator workflow is in the [Tauri app guide](apps/tauri/README.md). After an operator releases a snapshot, the paired client can discover its complete ID with `list_run_disclosures` and retrieve its fixed content with `get_run_results`. The release confirmation also displays and can copy the complete ID for operator diagnostics.
 
-The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run and client-bound disclosure lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without an active snapshot released to that paired client it returns `results_withheld`; revocation and confirmed content deletion are explicit. It exposes no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant tool.
+The bundled `hermetic-mcp` exposes capabilities, bounded project/session/runbook/environment/run and client-bound disclosure lists, idempotent creation/submission, immutable retrieval/diffs, review status, public run status, and paginated retrieval of one named operator-released snapshot. Without an active snapshot released to that paired client it returns `results_withheld`; revocation and confirmed content deletion are explicit. Its MCP tools expose no approval, execution, terminal, environment-value mutation, deletion, generic file/SQL, raw-output, or disclosure-grant operation.
 
 Use **Results: release and export** in Active or Run history to choose the receiving client and completed attempts. Hermetic shows the exact sanitized payload and hash before release. Snapshots never grow with later attempts or notes. Revocation blocks future retrieval but cannot retract copies already received, and best-effort masking cannot guarantee transformed secrets are absent.
 

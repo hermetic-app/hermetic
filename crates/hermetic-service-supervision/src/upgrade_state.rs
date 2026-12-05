@@ -16,6 +16,86 @@ use super::private_directory;
 
 pub(super) const DEFERRED: &str = "service update waiting";
 
+pub(super) fn prune_upgrade_backups(keep: &Path) -> Result<(), String> {
+    let parent = keep.parent().ok_or("service backup has no parent")?;
+    private_directory(parent)?;
+    private_directory(keep)?;
+    for entry in fs::read_dir(parent).map_err(|_| "service backups are unreadable")? {
+        let entry = entry.map_err(|_| "service backups are unreadable")?;
+        let path = entry.path();
+        if path == keep {
+            continue;
+        }
+        let name = entry.file_name();
+        let Some(name) = name.to_str() else { continue };
+        let managed = name
+            .strip_prefix("upgrade-")
+            .is_some_and(|id| uuid::Uuid::parse_str(id).is_ok());
+        let legacy = name
+            .strip_prefix("upgrade.")
+            .is_some_and(|id| id.len() == 6 && id.bytes().all(|byte| byte.is_ascii_alphanumeric()));
+        if !managed && !legacy {
+            continue;
+        }
+        let metadata = fs::symlink_metadata(&path).map_err(|_| "service backup is unavailable")?;
+        if !metadata.is_dir()
+            || metadata.uid() != unsafe { libc::geteuid() }
+            || metadata.permissions().mode() & 0o077 != 0
+        {
+            continue;
+        }
+        let database = path.join("hermetic.sqlite3");
+        let Ok(database_metadata) = fs::symlink_metadata(&database) else {
+            continue;
+        };
+        if !database_metadata.is_file()
+            || database_metadata.uid() != unsafe { libc::geteuid() }
+            || database_metadata.permissions().mode() & 0o077 != 0
+        {
+            continue;
+        }
+        fs::remove_dir_all(&path).map_err(|_| "old service backup could not be removed")?;
+    }
+    File::open(parent)
+        .and_then(|file| file.sync_all())
+        .map_err(|_| "service backup directory could not be synced".into())
+}
+
+#[cfg(test)]
+mod backup_retention_tests {
+    use super::*;
+    use std::os::unix::fs::symlink;
+
+    #[test]
+    fn keeps_newest_private_snapshot_and_ignores_unrecognized_entries() {
+        let root = tempfile::tempdir().unwrap();
+        let parent = root.path().join("service-backups");
+        private_directory(&parent).unwrap();
+        let snapshot = |name: &str| {
+            let path = parent.join(name);
+            private_directory(&path).unwrap();
+            let database = path.join("hermetic.sqlite3");
+            fs::write(&database, b"fixture").unwrap();
+            fs::set_permissions(&database, fs::Permissions::from_mode(0o600)).unwrap();
+            path
+        };
+        let old = snapshot("upgrade-11111111-1111-4111-8111-111111111111");
+        let legacy = snapshot("upgrade.abc123");
+        let keep = snapshot("upgrade-22222222-2222-4222-8222-222222222222");
+        let unrelated = snapshot("notes");
+        let linked = parent.join("upgrade-33333333-3333-4333-8333-333333333333");
+        symlink(&old, &linked).unwrap();
+
+        prune_upgrade_backups(&keep).unwrap();
+
+        assert!(keep.exists());
+        assert!(!old.exists());
+        assert!(!legacy.exists());
+        assert!(unrelated.exists());
+        assert!(linked.symlink_metadata().is_ok());
+    }
+}
+
 pub(super) struct UpgradeLock(File);
 
 impl UpgradeLock {

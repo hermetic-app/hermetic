@@ -13,7 +13,7 @@ use sha2::{Digest, Sha256};
 
 use super::upgrade_state::{
     DEFERRED, UpgradeLock, backup_database, check_quiescent, copy_private_file, copy_private_tree,
-    owned_file, restore_database,
+    owned_file, prune_upgrade_backups, restore_database,
 };
 use super::{ServicePaths, health, hex_prefix, installed_helper, private_directory};
 
@@ -358,16 +358,28 @@ pub fn ensure_service_managed_for_operator(
         ensure_service(&root, fake, bundled_helper)
     })();
     match result {
-        Ok(paths) => Ok((paths, None)),
+        Ok(paths) => {
+            if let Some(backup) = &backup_for_rollback {
+                if let Err(error) = prune_upgrade_backups(backup) {
+                    eprintln!("operator service backup cleanup: {error}");
+                }
+            }
+            Ok((paths, None))
+        }
         Err(error) => {
             stop_unit(&unit, &desired).map_err(|reason| format!("Service update failed: {error}. Rollback could not stop the replacement: {reason}"))?;
-            if let Some(backup) = backup_for_rollback {
-                restore_database(&database, &backup).map_err(|reason| {
+            if let Some(backup) = &backup_for_rollback {
+                restore_database(&database, backup).map_err(|reason| {
                     format!("Service update failed: {error}. Database rollback failed: {reason}")
                 })?;
             }
             let restored = ensure_service(&root, fake, &old)
                 .map_err(|reason| format!("Service update failed: {error}. Previous helper could not be restarted: {reason}"))?;
+            if let Some(backup) = &backup_for_rollback {
+                if let Err(cleanup_error) = prune_upgrade_backups(backup) {
+                    eprintln!("operator service backup cleanup: {cleanup_error}");
+                }
+            }
             Ok((
                 restored,
                 Some(format!(

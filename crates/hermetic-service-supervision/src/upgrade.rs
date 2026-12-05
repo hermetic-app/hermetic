@@ -8,7 +8,7 @@ use sha2::{Digest, Sha256};
 
 use super::upgrade_state::{
     DEFERRED, UpgradeLock, backup_database, copy_private_capture_tree, copy_private_file,
-    copy_private_tree, private_file, quiescent, restore_database,
+    copy_private_tree, private_file, prune_upgrade_backups, quiescent, restore_database,
 };
 use super::{
     ServicePaths, ensure_service, health::service_info, hex_prefix, installed_helper,
@@ -342,6 +342,11 @@ fn ensure_service_managed_inner_timed(
     })();
     match result {
         Ok(service) => {
+            if let Some(backup) = &backup_for_rollback {
+                if let Err(error) = prune_upgrade_backups(backup) {
+                    eprintln!("operator service backup cleanup: {error}");
+                }
+            }
             if loaded_program(&target).ok().flatten().as_deref()
                 == Some(new_helper.to_string_lossy().as_ref())
             {
@@ -362,14 +367,14 @@ fn ensure_service_managed_inner_timed(
                 let staged = stage_plist(&plist_path, &old_expected)?;
                 fs::rename(&staged, &plist_path)
                     .map_err(|_| "old launch agent could not be restored")?;
-                if let Some(backup) = backup_for_rollback {
+                if let Some(backup) = &backup_for_rollback {
                     if loaded_program(&target)?.is_some() {
                         return Err(
                             "updated operator service is still running; database rollback refused"
                                 .into(),
                         );
                     }
-                    restore_database(&database, &backup)?;
+                    restore_database(&database, backup)?;
                 }
                 if !launchctl(&[
                     "bootstrap",
@@ -381,9 +386,16 @@ fn ensure_service_managed_inner_timed(
                 Ok::<(), String>(())
             })();
             match restore {
-                Ok(()) => Err(format!(
-                    "service update failed and old helper restored: {error}"
-                )),
+                Ok(()) => {
+                    if let Some(backup) = &backup_for_rollback {
+                        if let Err(cleanup_error) = prune_upgrade_backups(backup) {
+                            eprintln!("operator service backup cleanup: {cleanup_error}");
+                        }
+                    }
+                    Err(format!(
+                        "service update failed and old helper restored: {error}"
+                    ))
+                }
                 Err(restore_error) => Err(format!(
                     "service update failed: {error}; rollback failed: {restore_error}"
                 )),
