@@ -89,6 +89,9 @@ async fn official_client_submits_disconnects_reconnects_and_replays() -> Result<
     assert!(instructions.contains("no authorized project with that exact name exists"));
     assert!(instructions.contains("Do not silently create a project for an ambiguous name"));
     assert!(instructions.contains("Command execution hygiene"));
+    assert!(instructions.contains("may open a browser, URL, or GUI app"));
+    assert!(instructions.contains("describe that side effect and its known destination"));
+    assert!(instructions.contains("approval does not confine a command's external actions"));
     assert!(instructions.contains("git --no-pager diff"));
     assert!(instructions.contains("aws --no-cli-pager"));
     assert!(instructions.contains("Never invent a no-pager flag"));

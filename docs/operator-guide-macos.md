@@ -10,6 +10,13 @@ The earlier AppKit 0.1.0 candidate was unsigned, unnotarized, and tested on one 
 
 Hermetic executes approved commands with your macOS user privileges. It is an approval and evidence boundary, not a sandbox, rollback system, or guarantee that a command has no external side effects.
 
+Review a step's documented effects as well as its command text. A command can make network requests,
+start a local authentication callback, or ask the operating system to open a URL or another app
+without a separate Hermetic prompt. Agents should prefer a tool's documented mode that prints a URL
+or instructions for you to open manually when that mode suits the workflow. If an automatic launch
+is necessary, the runbook should say so before the step. Approval remains your decision about the
+command and its possible side effects; Hermetic does not confine the command after it starts.
+
 By default, runs receive the macOS account home and identity, a private per-run temporary directory,
 an explicit Bash shell without startup files, and a fixed system/common-tool PATH. Configure extra
 absolute tool directories and selected host-variable passthrough under **Settings › Execution**.

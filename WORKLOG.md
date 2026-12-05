@@ -5820,3 +5820,17 @@ Decision: include the workspace path only if it is absolute, verified as relevan
 Changes: `crates/hermetic-mcp/src/main.rs` updates the server-provided agent workflow and field description; `docs/operator-guide-macos.md` explains the rule; `crates/hermetic-mcp/tests/round_trip.rs` asserts the instructions sent to an MCP client contain the condition and omission rule.
 
 Verification on macOS: `cargo fmt --all -- --check`, `cargo test -p hermetic-mcp --test round_trip` (2 passed), `cargo clippy -p hermetic-mcp -- -D warnings`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The unsigned bundle at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app` contains the rebuilt MCP binary. No Tauri frontend or backend execution behavior changed. The next check for a live agent is to submit a runbook from a local shared workspace and inspect the operator's prefilled cwd, then repeat from a remote/container workspace and confirm no suggestion is supplied.
+
+### MCP-EXTERNAL-ACTIONS-011 — 2026-12-05T03:47:13Z — general external-app guidance
+
+Objective: document Hermetic's approved-command boundary and guide agents to make browser, URL, GUI, and authentication callback side effects visible in runbooks without assuming a specific CLI.
+
+Status: complete (2026-12-05T03:48:13Z).
+
+Plan: add a concise general authoring rule to the MCP instructions, explain the operator review responsibility in the guide, assert the instruction payload in the MCP round-trip test, and rebuild the bundled MCP binary. No runtime confinement or URL interception is intended.
+
+Decision: the agent should prefer a documented option that leaves a URL or instructions in terminal output when it suits the requested workflow. If another app must open or an authentication callback is required, the runbook prose should state that effect and any known destination before the executable step. Do not claim a separate Hermetic browser prompt or containment; the operator reviews and approves the command with those effects in mind.
+
+Changes: `crates/hermetic-mcp/src/main.rs` adds the general authoring instruction; `crates/hermetic-mcp/tests/round_trip.rs` checks that the connected client receives it; `docs/operator-guide-macos.md` explains the operator boundary and external effects.
+
+Verification on macOS: `cargo test -p hermetic-mcp --test round_trip` passed (2 tests), `cargo clippy -p hermetic-mcp -- -D warnings`, `cargo fmt --all -- --check`, `git diff --check`, and `npm run tauri build -- --bundles app` passed. The unsigned bundle at `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app` includes the rebuilt MCP binary. No live authentication command or personal project was run. A live agent authoring check remains optional; this change supplies guidance rather than runtime enforcement.
