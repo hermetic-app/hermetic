@@ -6,7 +6,7 @@ Status: accepted for the planned Tauri release, 6 December 2026.
 
 Publish macOS and Linux open-source packages without Apple Developer ID signing or notarization. Keep the macOS artifact clearly labelled unsigned. Provide checksums, source and build instructions, and guidance for the user-controlled Gatekeeper decision on a trusted download. Do not disable Gatekeeper globally or describe an unsigned artifact as Apple verified.
 
-Signing and notarization are not release gates. Clean-target installation, a second-account shared `/Applications` installation, two-build helper upgrades with retained Keychain and capture access, visible permission-prompt handling, and platform-specific validation remain gates. A draft CI artifact is not a public release until these checks pass and publication is authorized.
+Signing and notarization are not release gates. Clean-target installation, a second-account shared `/Applications` installation, two-build helper upgrades with retained Keychain and capture access, visible permission-prompt handling, and platform-specific validation remain stable-release gates. A draft CI artifact is not published automatically; the 0.9.0 beta may be published with clearly disclosed open validation after artifact review and authorization.
 
 ## Rationale and limits
 

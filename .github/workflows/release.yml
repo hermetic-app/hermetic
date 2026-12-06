@@ -1,4 +1,4 @@
-name: Release candidates
+name: Beta release artifacts
 
 on:
   push:
@@ -147,7 +147,7 @@ jobs:
           test "$(find . -maxdepth 1 -name '*-source.tar.gz' | wc -l)" -eq 1
           sha256sum -c -- *.sha256
           sha256sum -- *.dmg *.deb *.tar.gz > SHA256SUMS
-      - name: Attach unsigned candidates to draft
+      - name: Attach unsigned beta candidates to draft
         uses: softprops/action-gh-release@v3
         with:
           draft: true
@@ -156,8 +156,10 @@ jobs:
           generate_release_notes: true
           fail_on_unmatched_files: true
           body: |
-            Unsigned build candidates. macOS DMGs are not signed or notarized.
-            Validate installation and platform behavior before publishing this draft.
+            Unsigned Hermetic beta build candidates. macOS DMGs are not signed or notarized.
+            Clean-target installation, two-build Keychain and retained-data upgrades,
+            simultaneous UI actions, and destructive-action lost-reply behavior remain
+            open validation. Review these artifacts and their checksums before publishing.
           files: |
             dist/*.dmg
             dist/*.dmg.manifest.txt
