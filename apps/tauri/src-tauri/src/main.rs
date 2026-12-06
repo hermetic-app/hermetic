@@ -336,17 +336,10 @@ fn bundled_mcp_executable() -> Result<String, String> {
         .parent()
         .ok_or("Tauri executable has no parent")?
         .join("hermetic-mcp");
-    let metadata = fs::symlink_metadata(&path).map_err(|_| "bundled MCP helper is absent")?;
-    let owner = metadata.uid();
-    let mode = metadata.mode();
-    // SAFETY: geteuid takes no arguments.
-    let trusted_owner =
-        owner == unsafe { libc::geteuid() } || (cfg!(target_os = "linux") && owner == 0);
-    if !metadata.is_file()
-        || !trusted_owner
-        || mode & 0o111 == 0
-        || (cfg!(target_os = "linux") && mode & 0o022 != 0)
-    {
+    if !path.exists() {
+        return Err("bundled MCP helper is absent".into());
+    }
+    if !hermetic_service_supervision::trusted_bundled_executable(&path) {
         return Err("bundled MCP helper is not a trusted executable file".into());
     }
     Ok(path.to_string_lossy().into_owned())

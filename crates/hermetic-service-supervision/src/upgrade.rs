@@ -342,10 +342,10 @@ fn ensure_service_managed_inner_timed(
     })();
     match result {
         Ok(service) => {
-            if let Some(backup) = &backup_for_rollback {
-                if let Err(error) = prune_upgrade_backups(backup) {
-                    eprintln!("operator service backup cleanup: {error}");
-                }
+            if let Some(backup) = &backup_for_rollback
+                && let Err(error) = prune_upgrade_backups(backup)
+            {
+                eprintln!("operator service backup cleanup: {error}");
             }
             if loaded_program(&target).ok().flatten().as_deref()
                 == Some(new_helper.to_string_lossy().as_ref())
@@ -387,10 +387,10 @@ fn ensure_service_managed_inner_timed(
             })();
             match restore {
                 Ok(()) => {
-                    if let Some(backup) = &backup_for_rollback {
-                        if let Err(cleanup_error) = prune_upgrade_backups(backup) {
-                            eprintln!("operator service backup cleanup: {cleanup_error}");
-                        }
+                    if let Some(backup) = &backup_for_rollback
+                        && let Err(cleanup_error) = prune_upgrade_backups(backup)
+                    {
+                        eprintln!("operator service backup cleanup: {cleanup_error}");
                     }
                     Err(format!(
                         "service update failed and old helper restored: {error}"

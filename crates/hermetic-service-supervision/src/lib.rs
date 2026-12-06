@@ -172,18 +172,63 @@ fn private_directory(path: &Path) -> Result<(), String> {
     Ok(())
 }
 
-fn bundled_helper(helper: &Path) -> Result<PathBuf, String> {
-    let metadata = fs::symlink_metadata(helper).map_err(|_| "bundled operator helper is absent")?;
-    let owner = metadata.uid();
-    let mode = metadata.mode();
+/// Check a sidecar bundled beside the running desktop executable.
+///
+/// A macOS app in /Applications can be owned by its installer while another
+/// account runs it. Binding the sidecar to the desktop executable's owner
+/// accepts that installation without trusting a separately replaced sidecar.
+#[must_use]
+pub fn trusted_bundled_executable(path: &Path) -> bool {
+    let Ok(metadata) = fs::symlink_metadata(path) else {
+        return false;
+    };
+    if !metadata.is_file() {
+        return false;
+    }
     // SAFETY: geteuid takes no arguments.
-    let trusted_owner =
-        owner == unsafe { libc::geteuid() } || (cfg!(target_os = "linux") && owner == 0);
-    if !metadata.is_file()
-        || !trusted_owner
-        || mode & 0o111 == 0
-        || (cfg!(target_os = "linux") && mode & 0o022 != 0)
-    {
+    let current_uid = unsafe { libc::geteuid() };
+    let Ok(executable) = std::env::current_exe() else {
+        return false;
+    };
+    if path.parent() != executable.parent() {
+        return false;
+    }
+    let Ok(app_metadata) = fs::symlink_metadata(executable) else {
+        return false;
+    };
+    app_metadata.is_file()
+        && trusted_bundled_file_permissions(
+            metadata.uid(),
+            metadata.mode(),
+            app_metadata.uid(),
+            app_metadata.mode(),
+            current_uid,
+            cfg!(target_os = "linux"),
+        )
+}
+
+fn trusted_bundled_file_permissions(
+    owner: u32,
+    mode: u32,
+    app_owner: u32,
+    app_mode: u32,
+    current_uid: u32,
+    linux: bool,
+) -> bool {
+    if mode & 0o111 == 0 || mode & 0o022 != 0 {
+        return false;
+    }
+    if linux {
+        return owner == current_uid || owner == 0;
+    }
+    owner == app_owner && app_mode & 0o111 != 0 && app_mode & 0o022 == 0
+}
+
+fn bundled_helper(helper: &Path) -> Result<PathBuf, String> {
+    if !helper.exists() {
+        return Err("bundled operator helper is absent".into());
+    }
+    if !trusted_bundled_executable(helper) {
         return Err("bundled operator helper is not a trusted executable file".into());
     }
     Ok(helper.to_path_buf())
@@ -520,4 +565,38 @@ pub fn fake_secrets_requested() -> bool {
             .ok()
             .as_deref()
             == Some("1")
+}
+
+#[cfg(test)]
+mod bundled_file_tests {
+    use super::trusted_bundled_file_permissions;
+
+    #[test]
+    fn macos_shared_install_accepts_matching_app_owner_only() {
+        assert!(trusted_bundled_file_permissions(
+            501, 0o100755, 501, 0o100755, 502, false
+        ));
+        assert!(!trusted_bundled_file_permissions(
+            503, 0o100755, 501, 0o100755, 502, false
+        ));
+        assert!(!trusted_bundled_file_permissions(
+            501, 0o100775, 501, 0o100755, 502, false
+        ));
+        assert!(!trusted_bundled_file_permissions(
+            501, 0o100755, 501, 0o100777, 502, false
+        ));
+    }
+
+    #[test]
+    fn linux_keeps_user_or_root_ownership_rule() {
+        assert!(trusted_bundled_file_permissions(
+            502, 0o100755, 501, 0o100755, 502, true
+        ));
+        assert!(trusted_bundled_file_permissions(
+            0, 0o100755, 501, 0o100755, 502, true
+        ));
+        assert!(!trusted_bundled_file_permissions(
+            501, 0o100755, 501, 0o100755, 502, true
+        ));
+    }
 }

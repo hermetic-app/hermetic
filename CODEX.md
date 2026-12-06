@@ -55,7 +55,7 @@ After editing Tauri TS or TSX, run `npm run format` from `apps/tauri`; before ha
 
 Check both happy paths and the material failure paths named by the stage. Once relevant checks pass, avoid repeating broad unrelated suites without a reason. Record failures and not-run checks with the exact limitation. Work on other authorized independent tasks when a toolchain or credential is unavailable.
 
-Prototype gates P1–P7 and product criteria 1–26 must have evidence in docs/validation/ before release claims. Signing credentials and clean-machine validation may remain blocked; an unsigned artifact must be labelled accordingly. Publishing, production interactions, or use of real credentials needs actual authorization; local reversible implementation does not need an extra approval ceremony.
+Prototype gates P1–P7 and product criteria 1–26 must have evidence in docs/validation/ before release claims. The planned open-source distribution is unsigned under [ADR 0035](docs/decisions/0035-unsigned-open-source-release.md); label artifacts accordingly and validate clean-target installation and helper/Keychain continuity. Publishing, production interactions, or use of real credentials needs actual authorization; local reversible implementation does not need an extra approval ceremony.
 
 ## WORKLOG.md contract
 

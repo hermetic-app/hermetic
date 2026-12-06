@@ -4,7 +4,7 @@ This document preserves the detailed project, operator, and development informat
 
 Hermetic is a human-operated runbook application for shell commands supplied in Markdown. Agents submit documents through MCP; an operator reviews changes, chooses an environment, approves execution, and decides which results to return.
 
-**Current status:** Tauri is the only operator desktop app being developed for all supported platforms. The original Swift/AppKit app was never publicly released; its source has been removed from this checkout. Tauri currently has an unsigned local macOS candidate, not a beta release. An isolated real-Keychain and supervised-helper fixture passed on one development host, and an [unsigned Tauri ZIP](validation/tauri-unsigned-zip.md) is ready for a clean-account installation test. Clean-target, signed distribution, remaining UI fault, and platform validation are still needed. An unsigned Ubuntu 24.04 arm64 Debian package has passed local installation and launch checks. Clean-machine validation and wider Linux and Windows distribution remain open. See [ADR 0034](decisions/0034-tauri-only-operator-app.md) and the historical AppKit [acceptance matrix](validation/acceptance-matrix.md).
+**Current status:** Tauri is the only operator desktop app being developed for all supported platforms. The original Swift/AppKit app was never publicly released; its source has been removed from this checkout. Tauri currently has an unsigned local macOS candidate, not a beta release. An isolated real-Keychain and supervised-helper fixture passed on one development host, and an [unsigned Tauri ZIP](validation/tauri-unsigned-zip.md) is ready for a clean-account installation test. The planned open-source release is unsigned; clean-target installation, two-build helper/Keychain continuity, remaining UI fault, and platform validation are still needed. An unsigned Ubuntu 24.04 arm64 Debian package has passed local installation and launch checks. Clean-machine validation and wider Linux and Windows distribution remain open. See [ADR 0034](decisions/0034-tauri-only-operator-app.md) and the historical AppKit [acceptance matrix](validation/acceptance-matrix.md).
 
 ## Intended behavior
 
@@ -24,7 +24,7 @@ Hermetic separates agent submission from human approval and result disclosure. I
 
 Keep secret values out of runbook Markdown. Source and metadata are retained in the local database, while terminal capture is encrypted. Masking of live output, disclosures, and run exports is best effort, and a runbook-only export includes its source. Inspect every preview before sharing it; revocation cannot retract a copy already received. Review links can direct attention, and terminal output can alter the live display; neither is an approval from Hermetic. Retention cleanup is logical and may leave data in backups or storage remnants. See the [Tauri guide's security and trust section](../apps/tauri/README.md#security-and-trust) for practical details.
 
-Current unsigned packages are local test candidates. Signed distribution, clean-target validation, and helper Keychain upgrade checks remain release gates.
+Current unsigned packages are local test candidates. The planned public open-source packages remain unsigned. Clean-target validation, second-account installation, and two-build helper/Keychain upgrade checks remain release gates.
 
 ## Read first
 
@@ -54,7 +54,7 @@ cd ../..
 ./scripts/run-tauri-prototype.sh
 ```
 
-For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. For a CI-buildable drag-to-Applications DMG, use `./scripts/package-tauri-macos-dmg.sh` on a macOS runner. See the [Tauri app guide](../apps/tauri/README.md) for the exact fixture, packaging, and verification workflow. These local artifacts are not signed public releases.
+For an unsigned local macOS app bundle, use `./scripts/run-tauri-prototype.sh --bundle`; the result is `apps/tauri/src-tauri/target/release/bundle/macos/Hermetic.app`. For a checksummed unsigned ZIP intended for clean-account testing, use `./scripts/package-tauri-macos-zip.sh`. For a CI-buildable drag-to-Applications DMG, use `./scripts/package-tauri-macos-dmg.sh` on a macOS runner. See the [Tauri app guide](../apps/tauri/README.md) for the exact fixture, packaging, and verification workflow. These local artifacts are unreleased test candidates; [ADR 0035](decisions/0035-unsigned-open-source-release.md) records the planned unsigned public distribution.
 
 Pushing a `vX.Y.Z` tag matching the Rust workspace, Tauri, and npm versions runs the [release candidate workflow](../.github/workflows/release.yml). It builds separate unsigned macOS arm64 and x86_64 DMGs, Ubuntu 24.04 arm64 and amd64 DEBs, and a source archive containing the tracked build inputs. Checksums and the packages are attached to a **draft** GitHub release for review; the workflow does not sign, notarize, or publish it. The source archive includes the pinned Rust toolchain, Cargo manifests and lockfile, Tauri source and npm lockfile, assets, and packaging scripts. Extract it and run `npm ci` then `npm run tauri build -- --bundles app` from `apps/tauri` on macOS, or use `sh scripts/package-tauri-linux-deb.sh` from the archive root on Ubuntu 24.04. The code is licensed under [MIT](../LICENSE); third-party dependencies retain their own licenses.
 
@@ -97,7 +97,7 @@ Use **Management → Retention** to configure application-wide age/quota/per-run
 
 ## Troubleshooting
 
-- **The unsigned app is blocked:** do not disable Gatekeeper. Build it locally, or have an authorized release operator sign and notarize it, then validate on a clean Mac.
+- **The unsigned app is blocked:** verify the download's origin and checksum first. If you trust the build, macOS may offer **Open Anyway** under System Settings → Privacy & Security after the first launch attempt. A managed Mac may prohibit this. Do not disable Gatekeeper globally.
 - **MCP reports `service_unavailable`:** open Tauri to start the supervised helper, then use the exact executable/socket/credential-file paths produced by **MCP clients → Pair with selected grants**.
 - **Pairing or IPC fails:** confirm the credential path still exists and was produced for that client. Hermetic expects owner-only directory/file/socket permissions; revoke and pair again rather than copying credential contents into logs.
 - **A secure value is missing, denied, or the Keychain is locked:** execution fails closed before starting the shell. Resolve access in macOS and retry startup; Hermetic does not expose the value through agent APIs.
