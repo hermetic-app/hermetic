@@ -39,17 +39,17 @@ if [ "$build" -eq 1 ]; then
 fi
 
 info="$app/Contents/Info.plist"
-test -f "$info"
-test -x "$app/Contents/MacOS/hermetic-desktop"
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = com.hermetic.operator
-test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$info")" = Hermetic
+test -f "$info" || { echo "missing app Info.plist: $info" >&2; exit 1; }
+test -x "$app/Contents/MacOS/hermetic-desktop" || { echo "missing app executable: $app" >&2; exit 1; }
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = com.hermetic.operator || { echo 'unexpected app bundle identifier' >&2; exit 1; }
+test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$info")" = Hermetic || { echo 'unexpected app display name' >&2; exit 1; }
 version=$(/usr/libexec/PlistBuddy -c 'Print :CFBundleShortVersionString' "$info")
 architecture=$(uname -m)
 stamp=$(date -u +%Y%m%dT%H%M%SZ)
 mkdir -p "$output"
 output=$(CDPATH= cd -- "$output" && pwd)
 image="$output/Hermetic-$version-macos-$architecture-$stamp.dmg"
-test ! -e "$image"
+test ! -e "$image" || { echo "DMG already exists: $image" >&2; exit 1; }
 
 temporary=$(mktemp -d "${TMPDIR:-/private/tmp}/hermetic-dmg-build.XXXXXX")
 trap 'rm -rf "$temporary"' EXIT HUP INT TERM
@@ -57,9 +57,10 @@ stage="$temporary/stage"
 mkdir -p "$stage/.background"
 ditto "$app" "$stage/Hermetic.app"
 if ! codesign --verify --deep --strict "$stage/Hermetic.app" >/dev/null 2>&1; then
-  signature=$(codesign -dv --verbose=2 "$stage/Hermetic.app" 2>&1)
+  signature=$(codesign -dv --verbose=2 "$stage/Hermetic.app" 2>&1) || :
   case "$signature" in
-    *Signature=adhoc*)
+    *Signature=adhoc*|*'code object is not signed at all'*)
+      echo 'sealing unsigned or incomplete ad hoc app signature'
       for helper in operator-bridge hermetic-mcp; do
         codesign --force --sign - "$stage/Hermetic.app/Contents/MacOS/$helper"
       done
@@ -67,6 +68,7 @@ if ! codesign --verify --deep --strict "$stage/Hermetic.app" >/dev/null 2>&1; th
       ;;
     *)
       echo 'refusing to package an app with an invalid non-ad-hoc signature' >&2
+      printf '%s\n' "$signature" >&2
       exit 1
       ;;
   esac

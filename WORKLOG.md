@@ -6064,3 +6064,17 @@ Verification on arm64 macOS: `sh -n scripts/package-tauri-macos-dmg.sh scripts/v
 
 Next action: build a fresh 0.9.0 CI artifact from the corrected workflow and test its Gatekeeper alert on a clean macOS account or target. Keep unsigned/notarization limitations visible; do not infer that ad hoc signing alone makes Gatekeeper accept the download.
 
+### RELEASE-INTEL-SIGNATURE-029 — 2026-12-08T04:40:49Z — diagnose silent Intel CI packaging failure
+
+Objective: locate the macOS x86_64 release job's exit-1 path after the versioning/signature changes and correct packaging if the failure is reproducible. Status: in progress.
+
+Evidence at start: public Actions run 47986002581 for tag `v0.9.2` shows the Intel “Build and verify DMG” step failed while arm64, source, and both Linux jobs passed. GitHub denies unauthenticated access to the full step log. The package script captures `codesign -dv` output under `set -e` after a failed strict signature check; a local x86_64 Mach-O produced by `xcrun clang -arch x86_64` is unsigned and makes `codesign -dv --verbose=2` return 1 with “code object is not signed at all.” This is a concrete silent-exit path to test and fix; the exact CI line is not yet confirmed from the log.
+
+Status: complete for the reproducible silent-exit fix and local packaging check (2026-12-08T04:42:06Z). A new native Intel CI run remains to be observed.
+
+Decision and changes: the user's last step lines end immediately after Tauri reports a completed `Hermetic.app`, narrowing the failure to the post-build shell script. `scripts/package-tauri-macos-dmg.sh` now tolerates `codesign -dv` returning 1 for an unsigned Intel executable, seals unsigned and incomplete ad hoc bundles in a staging copy, and prints the rejected signature details for other failures. It also names failed app metadata checks that previously exited silently. `apps/tauri/README.md` describes both input signature states. No release version, installed app, or personal runtime data changed.
+
+Verification on arm64 macOS: `xcrun clang -arch x86_64` created a disposable unsigned Mach-O; `codesign -dv --verbose=2` returned 1 with “code object is not signed at all.” A copy of the local app with that x86_64 executable reproduced the unsigned app state, and `sh scripts/package-tauri-macos-dmg.sh --app /private/tmp/hermetic-intel-signature-fixture.xvFaL6/Hermetic.app` passed outside the sandbox. It sealed the staging app, then passed checksum, image, mounted-content, strict signature, and manifest verification for ignored `.build/tauri-release/Hermetic-0.1.0-macos-arm64-20261208T044131Z.dmg`. The filename reflects the arm64 test host, not the synthetic executable. `sh -n scripts/package-tauri-macos-dmg.sh scripts/verify-tauri-macos-dmg.sh` and `git diff --check` passed. Native Intel compilation/launch and a fresh GitHub Actions run were not performed locally.
+
+Next action: commit this packaging fix and rerun the `v0.9.2` macOS x86_64 job. If it still fails, the newly explicit script output should identify the next condition; obtain the authenticated step log before attributing a different failure.
+
