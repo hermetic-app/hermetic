@@ -6036,6 +6036,22 @@ Verification on arm64 macOS: `python3 scripts/check-release-version.py v0.9.0` p
 
 Next action: review and commit the 0.9.0 source, then push `v0.9.0` when ready to start the GitHub workflow. Inspect all draft artifacts, checksums, architecture results, and beta limitations before any separate publication action. Keep the clean-target and two-build unsigned upgrade checks open for stable-release claims.
 
+### RELEASE-VERSION-028 — 2026-12-08T04:13:58Z — centralize release version updates
+
+Objective: make the root Rust workspace version the one manually edited release version and synchronize the separate Tauri/npm manifests and lockfile records from it. Status: in progress.
+
+Plan: add a deterministic sync command, extend the tag gate to check all generated version records, document the bump procedure, and verify with a disposable version-change exercise plus locked build checks. Preserve dependency versions and unrelated source files.
+
+Status: complete for repository version tooling (2026-12-08). The root workspace was changed to 0.9.2 during this task; the sync command propagated that value to downstream build inputs.
+
+Decision: use root `Cargo.toml` `[workspace.package].version` as the sole manually edited release number. The Tauri crate is a separate Cargo workspace and npm has its own manifest and lockfile, so a deterministic sync command updates their required version fields while preserving pinned dependency versions. The existing tag gate now checks the root value, all downstream manifests, both npm root records, and local package records in both Cargo lockfiles.
+
+Changes: `scripts/release_version.py` implements version reading, sync, and drift checks; `scripts/sync-release-version.py` provides the bump command; `scripts/check-release-version.py` calls the shared checker. `scripts/package-tauri-source.sh` includes the version tooling in source archives. `apps/tauri/README.md` and `docs/project-details.md` explain the one-edit procedure; active guidance in those files and `README.md` no longer hardcodes the beta version. The root Cargo manifest and its lockfile changed to 0.9.2 during implementation; the sync command then updated the separate Tauri Rust/config and npm manifests and lockfiles to 0.9.2. Unrelated untracked site, media, and icon files were not edited.
+
+Verification on arm64 macOS: `python3 scripts/check-release-version.py v0.9.0` and an idempotent sync passed before the concurrent root version edit. A disposable copy changed only the root version to 0.9.1, confirmed the pre-sync mismatch, synchronized all records, verified `v0.9.1`, verified a second sync was byte-for-byte idempotent, and confirmed mismatched tag and Tauri Cargo lockfile records were rejected. `python3 -m py_compile` passed for all three version scripts. After the root became 0.9.2, `python3 -B scripts/sync-release-version.py`, `python3 -B scripts/check-release-version.py v0.9.2`, `cargo check --workspace --locked --offline`, `cargo check --manifest-path apps/tauri/src-tauri/Cargo.toml --locked --offline`, `npm run format:check`, `npm run build`, and `git diff --check` passed. No release tag, CI run, or publication was performed.
+
+Next action: for the next release, edit the root workspace version, run the sync and tag check commands, review the generated diff, and commit the versioned inputs before tagging. The version tooling does not address the outstanding macOS Gatekeeper launch test.
+
 ### RELEASE-MACOS-SIGNATURE-027 — 2026-12-08T03:45:54Z — diagnose CI macOS damaged-app alert
 
 Objective: investigate the reported macOS “Hermetic.app is damaged and can't be opened” alert for the GitHub Actions DMG and make the packaging check reject invalid bundle signatures. Status: in progress during diagnosis, complete for the local packaging correction; downloaded CI artifact and clean-target Gatekeeper behavior remain unverified.

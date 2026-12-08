@@ -1,32 +1,23 @@
 #!/usr/bin/env python3
-"""Check that a release tag matches every versioned build manifest."""
+"""Check that a release tag matches the workspace and generated build manifests."""
 
-import json
-import re
 import sys
-import tomllib
-from pathlib import Path
+
+from release_version import check
 
 
 def main() -> int:
-    if len(sys.argv) != 2 or not re.fullmatch(r"v[0-9]+\.[0-9]+\.[0-9]+", sys.argv[1]):
+    if len(sys.argv) != 2:
         print("expected a release tag like v1.2.3", file=sys.stderr)
         return 2
-    root = Path(__file__).resolve().parent.parent
-    expected = sys.argv[1][1:]
-    files = {
-        "Cargo.toml": tomllib.loads((root / "Cargo.toml").read_text())["workspace"]["package"]["version"],
-        "apps/tauri/src-tauri/Cargo.toml": tomllib.loads((root / "apps/tauri/src-tauri/Cargo.toml").read_text())["package"]["version"],
-        "apps/tauri/src-tauri/tauri.conf.json": json.loads((root / "apps/tauri/src-tauri/tauri.conf.json").read_text())["version"],
-        "apps/tauri/package.json": json.loads((root / "apps/tauri/package.json").read_text())["version"],
-        "apps/tauri/package-lock.json": json.loads((root / "apps/tauri/package-lock.json").read_text())["packages"][""]["version"],
-    }
-    mismatches = {name: value for name, value in files.items() if value != expected}
-    if mismatches:
-        for name, value in mismatches.items():
-            print(f"{name}: {value}; tag requires {expected}", file=sys.stderr)
+    try:
+        errors = check(tag=sys.argv[1])
+    except (KeyError, ValueError) as error:
+        errors = [str(error)]
+    if errors:
+        print("\n".join(errors), file=sys.stderr)
         return 1
-    print(f"Release version {expected} matches all build manifests")
+    print(f"Release version {sys.argv[1][1:]} matches all build manifests and lockfiles")
     return 0
 
 

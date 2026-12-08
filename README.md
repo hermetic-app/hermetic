@@ -4,7 +4,7 @@ Hermetic is a desktop app for reviewing and running Markdown runbooks submitted 
 
 ## Installation
 
-Hermetic 0.9.0 is currently in beta. Check releases for pre-built binaries.
+Hermetic is currently in beta. Check releases for pre-built binaries.
 
 - **macOS:** follow the [Tauri app guide](apps/tauri/README.md) to build and try the app locally.
 - **Ubuntu 24.04 arm64:** follow the [Debian package instructions](docs/validation/linux-tauri-deb.md).

@@ -17,6 +17,7 @@ git archive --format=tar.gz --prefix="Hermetic-$version/" --output="$output/$nam
   Cargo.toml Cargo.lock rust-toolchain.toml LICENSE README.md \
   crates apps/tauri \
   scripts/prepare-tauri-helper.sh \
+  scripts/release_version.py scripts/sync-release-version.py scripts/check-release-version.py \
   scripts/package-tauri-macos-dmg.sh scripts/verify-tauri-macos-dmg.sh \
   scripts/package-tauri-linux-deb.sh scripts/verify-tauri-linux-deb.sh \
   ':(exclude)crates/*/tests/**' ':(exclude)crates/*/examples/**'

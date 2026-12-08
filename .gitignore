@@ -40,3 +40,7 @@ Thumbs.db
 /apps/tauri/src-tauri/gen/
 /apps/tauri/src-tauri/binaries/
 
+
+website/
+media/
+
