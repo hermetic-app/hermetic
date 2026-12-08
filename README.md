@@ -9,7 +9,17 @@ Hermetic is currently in beta. Check releases for pre-built binaries.
 - **macOS:** follow the [Tauri app guide](apps/tauri/README.md) to build and try the app locally.
 - **Ubuntu 24.04 arm64:** follow the [Debian package instructions](docs/validation/linux-tauri-deb.md).
 
-Only install builds from a source you trust, and verify their published checksums. macOS may require an explicit [**Open Anyway** decision](https://support.apple.com/en-us/102445) in Privacy & Security for an unsigned download. Clean-account installation and helper-upgrade validation are still pending.
+Only install builds from a source you trust, and verify their published checksums. Clean-account installation and helper-upgrade validation are still pending.
+
+### Opening an unsigned macOS build
+
+The macOS beta is not notarized by Apple. After copying `Hermetic.app` to `/Applications`, macOS may say it cannot verify that the app is free of malware. If you trust the verified download:
+
+1. Try to open `/Applications/Hermetic.app` and dismiss the warning.
+2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway**.
+3. Authenticate if prompted, then click **Open** when the warning returns.
+
+**Open Anyway** is available for about an hour after the failed launch; if it is absent, try opening the app again and check Privacy & Security immediately. On macOS 15 and later, Control-click does not override this Gatekeeper warning. Use the [Apple first-launch instructions](https://support.apple.com/en-us/102445); do not disable Gatekeeper globally.
 
 ## What it does
 

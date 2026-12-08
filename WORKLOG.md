@@ -6078,3 +6078,17 @@ Verification on arm64 macOS: `xcrun clang -arch x86_64` created a disposable uns
 
 Next action: commit this packaging fix and rerun the `v0.9.2` macOS x86_64 job. If it still fails, the newly explicit script output should identify the next condition; obtain the authenticated step log before attributing a different failure.
 
+### RELEASE-GATEKEEPER-GUIDE-030 — 2026-12-08T05:03:08Z — document unsigned macOS first launch
+
+Objective: add the observed macOS 26 unsigned-app approval steps to the public README and align the Tauri app guide. Status: in progress. Documentation only; no application implementation changes planned.
+
+Status: complete for documentation (2026-12-08T05:03:37Z).
+
+Decision and evidence: the user confirmed that System Settings → Privacy & Security → Open Anyway opened the GitHub-built 0.9.2 app on macOS 26 after the first Gatekeeper warning. The installed app previously passed `codesign --verify --deep --strict`; this approval is for an ad hoc signed, unnotarized artifact, not an Apple notarization claim. Apple documents the Settings route and the roughly one-hour availability window; Control-click is not the current override path.
+
+Changes: `README.md` now gives the three first-launch steps, the timing if the button is absent, and the current Control-click limitation. `apps/tauri/README.md` links to those steps. No implementation changes.
+
+Verification: `git diff --check` passed, and the app-guide relative link points to the new README heading. No build or runtime test was run for this documentation-only change. The user-observed first launch is the runtime evidence; broader clean-target and helper-upgrade validation remain open.
+
+Next action: include this README change in the next source commit and keep the first-launch guidance aligned with future signing or notarization decisions.
+
