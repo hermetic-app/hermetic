@@ -56,6 +56,22 @@ trap 'rm -rf "$temporary"' EXIT HUP INT TERM
 stage="$temporary/stage"
 mkdir -p "$stage/.background"
 ditto "$app" "$stage/Hermetic.app"
+if ! codesign --verify --deep --strict "$stage/Hermetic.app" >/dev/null 2>&1; then
+  signature=$(codesign -dv --verbose=2 "$stage/Hermetic.app" 2>&1)
+  case "$signature" in
+    *Signature=adhoc*)
+      for helper in operator-bridge hermetic-mcp; do
+        codesign --force --sign - "$stage/Hermetic.app/Contents/MacOS/$helper"
+      done
+      codesign --force --sign - "$stage/Hermetic.app"
+      ;;
+    *)
+      echo 'refusing to package an app with an invalid non-ad-hoc signature' >&2
+      exit 1
+      ;;
+  esac
+fi
+codesign --verify --deep --strict "$stage/Hermetic.app"
 ln -s /Applications "$stage/Applications"
 cp "$repository_root/apps/tauri/dmg/background.png" "$stage/.background/background.png"
 cp "$repository_root/apps/tauri/dmg/layout.dsstore" "$stage/.DS_Store"
@@ -76,6 +92,7 @@ version=$version
 git_head=$(git -C "$repository_root" rev-parse HEAD)
 source_state=$source_state
 signing=not-asserted
+signature_verification=passed
 notarization=not-asserted
 EOF
 

@@ -20,6 +20,7 @@ field() { sed -n "s/^$1=//p" "$manifest"; }
 test "$(field artifact)" = "$name"
 test "$(field bundle_id)" = com.hermetic.operator
 test "$(field minimum_macos)" = 13.0
+test "$(field signature_verification)" = passed
 
 temporary=$(mktemp -d "${TMPDIR:-/private/tmp}/hermetic-dmg-verify.XXXXXX")
 mounted=0
@@ -41,6 +42,7 @@ test -f "$info"
 test -x "$root/Hermetic.app/Contents/MacOS/hermetic-desktop"
 test -x "$root/Hermetic.app/Contents/MacOS/operator-bridge"
 test -x "$root/Hermetic.app/Contents/MacOS/hermetic-mcp"
+codesign --verify --deep --strict "$root/Hermetic.app"
 test "$(readlink "$root/Applications")" = /Applications
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleIdentifier' "$info")" = "$(field bundle_id)"
 test "$(/usr/libexec/PlistBuddy -c 'Print :CFBundleDisplayName' "$info")" = Hermetic
