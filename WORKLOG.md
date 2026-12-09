@@ -6092,3 +6092,19 @@ Verification: `git diff --check` passed, and the app-guide relative link points 
 
 Next action: include this README change in the next source commit and keep the first-launch guidance aligned with future signing or notarization decisions.
 
+### SWIFT-CLEANUP-031 — 2026-12-09T02:29:25Z — remove remaining prototype metadata
+
+Objective: remove the orphaned Swift package resolution and ignore rules, and correct the active third-party notice after the Swift/AppKit source removal. Status: in progress.
+
+Plan: verify current tracked consumers, remove only the unused Swift package metadata and ignore rules, update the notice to describe current Cargo/npm lockfiles and release packaging, then inspect the diff and reference scan. No product code or historical evidence changes are planned.
+
+Status: complete (2026-12-09T02:29:55Z).
+
+Decision and evidence: `Package.resolved` was the only tracked Swift package file; the current Tauri build and release paths do not consume it. The two Swift-specific ignore rules named paths removed in SWIFT-REMOVAL-015. The active notice still claimed a generated SwiftTerm/Cargo inventory that current packaging does not create, so it now identifies the actual Rust and npm lockfiles and current notable frontend components. Historical stage, ADR, validation, and worklog references remain intact.
+
+Changes: deleted root `Package.resolved`; removed `/.swiftpm/` and `/prototypes/macos-terminal/.build/` from `.gitignore`; revised `THIRD-PARTY-NOTICES.md`. No product implementation changes. The unrelated untracked `apps/tauri/assets/HermeticIcon-large.png` was untouched.
+
+Verification: `rg` found no SwiftTerm, SwiftPM, `Package.resolved`, or `ThirdPartyComponents` references outside historical material and this worklog. `apps/tauri/package-lock.json` records MIT licenses for React, React DOM, and xterm.js. `git diff --check` passed. No build or runtime test was run because the changes affect unused metadata and notice text.
+
+Risk and next action: the notice remains a selective list, not a complete distribution-time license inventory. Review transitive licenses before public binary distribution.
+

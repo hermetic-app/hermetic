@@ -28,12 +28,10 @@ report.[0-9]*.[0-9]*.[0-9]*.[0-9]*.json
 .DS_Store
 Thumbs.db
 
-# Rust and Swift build output
+# Rust and desktop build output
 /target/
 /.build/
-/.swiftpm/
 /DerivedData/
-/prototypes/macos-terminal/.build/
 /apps/tauri/node_modules/
 /apps/tauri/dist/
 /apps/tauri/src-tauri/target/
