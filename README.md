@@ -13,7 +13,13 @@ Only install builds from a source you trust, and verify their published checksum
 
 ### Opening an unsigned macOS build
 
-The macOS beta is not notarized by Apple. After copying `Hermetic.app` to `/Applications`, macOS may say it cannot verify that the app is free of malware. If you trust the verified download:
+The macOS beta is not notarized by Apple. After copying `Hermetic.app` to `/Applications`, macOS may say it cannot verify that the app is free of malware. If you trust the source and have verified the download's checksum, you can remove quarantine from this app in Terminal before opening it:
+
+```sh
+xattr -dr com.apple.quarantine /Applications/Hermetic.app
+```
+
+This skips the quarantine-triggered Gatekeeper check for this copy of Hermetic; it does not sign, notarize, or verify the app. Do not use it for an unknown or unverified download. If the command fails or macOS still says it cannot verify the app, use the normal first-launch approval path:
 
 1. Try to open `/Applications/Hermetic.app` and dismiss the warning.
 2. Open **System Settings → Privacy & Security**, scroll down to **Security**, and click **Open Anyway**.
